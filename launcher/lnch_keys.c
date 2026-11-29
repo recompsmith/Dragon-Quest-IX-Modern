@@ -10,7 +10,7 @@ int keys_take_key(int action, int slot, SDL_Scancode sc, Uint16 mod) {
                  sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT;
     int key = (int)sc;
     if (!is_mod && action >= CA_N_DS)
-        key |= (mod & KMOD_CTRL ? CTL_MOD_CTRL : 0) | (mod & KMOD_ALT ? CTL_MOD_ALT : 0) | (mod & KMOD_SHIFT ? CTL_MOD_SHIFT : 0);
+        key |= (mod & SDL_KMOD_CTRL ? CTL_MOD_CTRL : 0) | (mod & SDL_KMOD_ALT ? CTL_MOD_ALT : 0) | (mod & SDL_KMOD_SHIFT ? CTL_MOD_SHIFT : 0);
     controls_set_key(action, slot, key);
     return KEYS_SET;
 }
@@ -22,7 +22,7 @@ int keys_take_pad(int action, int pad) {
 
 int keys_trigger(int axis, int value) {
     if (value <= 12000) return CTL_NONE;                     /* the same threshold as controls_pad_down */
-    return axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? CTL_PAD_LT : axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? CTL_PAD_RT : CTL_NONE;
+    return axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? CTL_PAD_LT : axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? CTL_PAD_RT : CTL_NONE;
 }
 
 int keys_save(void) { return controls_save(); }

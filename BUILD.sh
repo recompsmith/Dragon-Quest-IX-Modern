@@ -8,8 +8,8 @@
 #   ./BUILD.sh --prepare <ROM>  for RecompLauncher (recomplauncher.json "prepare"):
 #                               also prints "progress <0-1> <step>" lines
 #
-# It needs Python 3 and SDL2, which SteamOS and most desktops already have.
-# What else is missing (a C compiler, make, SDL2's headers, PyYAML) is fetched
+# It needs Python 3 and SDL3, which SteamOS and most desktops already have.
+# What else is missing (a C compiler, make, SDL3's headers, PyYAML) is fetched
 # once into build/linux-tools, for this folder only: nothing is installed in
 # the system and no password is asked. The result goes in the "game" folder:
 # run game/play.sh (or game/dqix).
