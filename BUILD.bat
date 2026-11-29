@@ -66,7 +66,7 @@ tasklist /FI "IMAGENAME eq pacman.exe" 2>nul | find /i "pacman.exe" >nul || if e
 rem (the game runs on SDL3 since v4.5; an SDL2 still installed is left alone: nothing to swap)
 "%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm --ignore mingw-w64-ucrt-x86_64-SDL2,mingw-w64-ucrt-x86_64-sdl2-compat"
 "%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm --ignore mingw-w64-ucrt-x86_64-SDL2,mingw-w64-ucrt-x86_64-sdl2-compat"
-"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -S --noconfirm --needed make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cc-libs mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-yaml"
+"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -S --noconfirm --needed make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cc-libs mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-yaml"
 if errorlevel 1 echo WARNING: the build tools could not be updated; building with the ones already installed.
 rem optional (townspeople in 3D): on its own, so that without it, or offline, nothing else changes
 "%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-cc-libs mingw-w64-ucrt-x86_64-python-numpy"
