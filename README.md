@@ -193,9 +193,11 @@ F10 bug report, Ctrl+G gold farming. Everything can be changed in
   TitanFr199): the build tools are fully updated first, a lock left by a
   stopped build is removed, and the tools are checked before building. If you
   are stuck on an error, run the install again from the latest version.
-- **The game won't start after an update (error 0xc0000142, Windows)**: copy
+- **The game won't start after an update (error 0xc0000142, Windows)**: open
+  **DQIX Launcher.exe** at the top of the game's folder (from v4.4 it puts back
+  a file that works and repairs the game by itself). With an older one: copy
   **SDL2.dll** from the top of the game's folder into its **game** folder
-  (replace the file), then open **DQIX Launcher.exe**: it updates to v4.3.
+  (replace the file), then open **DQIX Launcher.exe**: it updates.
 - **In the game**: press **F10**, a report is saved in `game\reports\`.
 
 Ask your questions on [Discord](https://discord.gg/z9X9PH8AH4).
@@ -409,9 +411,11 @@ change dans **Jeu > Commandes**.
   retiré, et les outils sont vérifiés avant de compiler. Si vous restez bloqué
   sur une erreur, relancez l'installation depuis la dernière version.
 - **Le jeu ne démarre plus après une mise à jour (erreur 0xc0000142,
-  Windows)** : copiez **SDL2.dll** de la racine du dossier du jeu vers son
-  dossier **game** (remplacez le fichier), puis ouvrez **DQIX Launcher.exe** :
-  il passe en v4.3.
+  Windows)** : ouvrez **DQIX Launcher.exe** à la racine du dossier du jeu (à
+  partir de la v4.4, il remet un fichier qui marche et répare le jeu tout
+  seul). Avec un plus ancien : copiez **SDL2.dll** de la racine du dossier du
+  jeu vers son dossier **game** (remplacez le fichier), puis ouvrez **DQIX
+  Launcher.exe** : il se met à jour.
 - **Dans le jeu** : appuyez sur **F10**, un rapport est enregistré dans
   `game\reports\`.
 
