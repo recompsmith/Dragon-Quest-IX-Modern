@@ -198,6 +198,9 @@ F10 bug report, Ctrl+G gold farming. Everything can be changed in
   a file that works and repairs the game by itself). With an older one: copy
   **SDL2.dll** from the top of the game's folder into its **game** folder
   (replace the file), then open **DQIX Launcher.exe**: it updates.
+- **"libiconv-2.dll was not found" (v4.6, Windows)**: open **DQIX
+  Launcher.exe** at the top of the game's folder: it updates to v4.7, which
+  fixes it.
 - **"BUILD FAILED" with no reason above it (v4.5, Windows)**: open the
   launcher or the game: it updates to v4.6, which fixes it. Your game wasn't
   changed by the failed update.
@@ -419,6 +422,9 @@ change dans **Jeu > Commandes**.
   seul). Avec un plus ancien : copiez **SDL2.dll** de la racine du dossier du
   jeu vers son dossier **game** (remplacez le fichier), puis ouvrez **DQIX
   Launcher.exe** : il se met à jour.
+- **« libiconv-2.dll est introuvable » (v4.6, Windows)** : ouvrez **DQIX
+  Launcher.exe** à la racine du dossier du jeu : il se met à jour en v4.7, qui
+  corrige ça.
 - **« BUILD FAILED » sans raison au-dessus (v4.5, Windows)** : ouvrez le
   lanceur ou le jeu : il se met à jour en v4.6, qui corrige ça. La mise à jour
   ratée n'a rien changé à votre jeu.
