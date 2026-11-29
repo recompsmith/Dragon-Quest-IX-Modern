@@ -39,7 +39,7 @@ case "$(uname -s)" in MINGW*|MSYS*)
 esac
 [ -z "$NEED" ] || { echo "Missing build tools:$NEED. $FIX."; exit 1; }
 # SDL3: its flags from pkg-config, unless given (BUILD.sh's linux_tools.py, tests)
-SDL_CFLAGS="${SDL_CFLAGS-$(pkg-config --cflags sdl3 2>/dev/null)}"
+SDL_CFLAGS="${SDL_CFLAGS-$(pkg-config --cflags sdl3 2>/dev/null || true)}"   # (no pkg-config: none, MSYS2 finds /ucrt64/include)
 SDL_LIBS="${SDL_LIBS:-$(pkg-config --libs sdl3 2>/dev/null || echo -lSDL3)}"
 # a step's title; with DQIX_PROGRESS (BUILD.bat/BUILD.sh --prepare, for RecompLauncher)
 # also a "progress <0-1> <step>" line for the launcher's setup screen
