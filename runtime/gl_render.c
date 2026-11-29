@@ -189,8 +189,7 @@ static const char* FS_POLY =
     "uniform sampler2D u_tex;\n"
     "uniform int u_highlight; uniform int u_alphatest; uniform float u_aref; uniform int u_wbuf; uniform float u_edgew;\n"
     "uniform int u_part;\n"
-    "uniform int u_sharpa;\n"
-    "uniform int u_tileclamp;\n"                /* filtered textures (HD, smooth): never mixed with the far side of the texture (see below) */                    /* smooth textures: a texture whose texels are see-through or not (no alpha levels): cut at half */                       /* 0 every pixel; 1 only solid ones (alpha 31); 2 only see-through ones */
+    "uniform int u_sharpa;\n"                    /* smooth textures: a texture whose texels are see-through or not (no alpha levels): cut at half */                       /* 0 every pixel; 1 only solid ones (alpha 31); 2 only see-through ones */
     "uniform vec3 u_toon[32];\n"
     "void main() {\n"
     /* distance (in pixels) to each of the triangle's edges that is also an edge of
@@ -205,21 +204,7 @@ static const char* FS_POLY =
     "  if (mode == 2) { ivec3 t = ivec3(u_toon[vc.r] * 31.0 + 0.5); if (u_highlight == 0) vc = t; else vc = ivec3(vc.r); }\n"
     "  ivec3 c = vc; int a = pa;\n"
     "  if (textured) {\n"
-    /* A filtered texture repeats (GL_REPEAT), and at its edge the filter mixes
-     * in the texels of the opposite edge: where a polygon's texture ends at
-     * the texture's edge (a mountain's slope, a wall's top, most of the
-     * scenery: textures holding several pictures), a thin line of the other
-     * picture's colours ran along it (green, blue on the rocks). The DS shows
-     * each texel whole and never does that: the place looked up stays half a
-     * texel (as wide as the filter reaches at this distance) inside its own
-     * copy of the texture. */
-    "    vec4 t;\n"
-    "    if (u_tileclamp != 0) {\n"
-    "      vec2 sz = vec2(textureSize(u_tex, 0)); vec2 dx = dFdx(v_tex), dy = dFdy(v_tex);\n"
-    "      vec2 m = min(0.5 * max(max(abs(dx), abs(dy)) * sz, vec2(1.0)) / sz, vec2(0.5));\n"
-    "      vec2 tl = floor(v_tex);\n"
-    "      t = textureGrad(u_tex, tl + clamp(v_tex - tl, m, vec2(1.0) - m), dx, dy);\n"
-    "    } else t = texture(u_tex, v_tex);\n"
+    "    vec4 t = texture(u_tex, v_tex);\n"
     "    if (u_sharpa != 0) t.a = t.a >= 0.5 ? 1.0 : 0.0;\n"
     "    ivec3 tc = ivec3(t.rgb * 31.0 + 0.5); int ta = int(t.a * 31.0 + 0.5);\n"
     "    if (mode == 1) { c = (tc * ta + vc * (31 - ta)) / 31; a = pa; }\n"
@@ -1223,6 +1208,24 @@ static void pack_load_list(void) {
     hdsprite_update();
 }
 
+/* The pack's pictures were made by Real-ESRGAN from the texture padded by
+ * wrapping (textures-hd.c): their outermost row and column of pixels came out
+ * off, taking after the opposite edge, and most of all its see-through: a
+ * solid edge went see-through where the other edge is (a texture of rocks
+ * whose bottom is cut out: a line of what is behind, blue or green, along a
+ * mountain's slopes; the top of a far townsperson's head or of a found item's
+ * picture cut off), a see-through one solid. That row and column are a
+ * quarter of the DS texel they enlarge: they take the colour and alpha of the
+ * pixels next to them, of the same texel (1967 of the pack's 12944 pictures
+ * had it wrong, by up to 43% of their edge). */
+static void pack_fix_edges(uint8_t* px, int w, int h) {
+    if (w < 8 || h < 8) return;
+    size_t row = (size_t)w * 4;
+    memcpy(px, px + row, row);
+    memcpy(px + (size_t)(h - 1) * row, px + (size_t)(h - 2) * row, row);
+    for (int y = 0; y < h; y++) { uint8_t* r = px + (size_t)y * row; memcpy(r, r + 4, 4); memcpy(r + row - 4, r + row - 8, 4); }
+}
+
 /* The HD texture for this picture, loaded into the GPU the first time (0 if none). */
 static GLuint pack_texture(uint64_t key) {
     PackTex* t = pack_find(key, 0);
@@ -1233,6 +1236,8 @@ static GLuint pack_texture(uint64_t key) {
     int w, h, ch;
     uint8_t* px = stbi_load(t->path, &w, &h, &ch, 4);
     if (!px) { fprintf(stderr, "HD textures: can't read %s\n", t->path); t->w = -1; return 0; }
+    { static int fx = -1; if (fx < 0) fx = !getenv("DQIX_PACK_EDGES") || atoi(getenv("DQIX_PACK_EDGES")) != 0;   /* tests: 0 as made */
+      if (fx) pack_fix_edges(px, w, h); }
     if (g_pack_live >= PACK_LIVE_MAX) {                        /* too many in the GPU: let the least recently used one go */
         PackTex* lru = NULL;
         for (int i = 0; i < g_pack_cap; i++) if (g_pack[i].tex && g_pack[i].used != g_frameno && (!lru || g_pack[i].used < lru->used)) lru = &g_pack[i];
@@ -2049,8 +2054,6 @@ static void gl_render_(const Frame3D* f) {
     p_glUniform3fv(p_glGetUniformLocation(prog_poly, "u_toon"), 32, toon);
     GLint loc_texsize = p_glGetUniformLocation(prog_poly, "u_texsize");
     GLint loc_sharpa = p_glGetUniformLocation(prog_poly, "u_sharpa");
-    GLint loc_tileclamp = p_glGetUniformLocation(prog_poly, "u_tileclamp");
-    static int tclamp = -1; if (tclamp < 0) tclamp = getenv("DQIX_TILECLAMP") ? atoi(getenv("DQIX_TILECLAMP")) : 1;   /* tests: 0 as before */
     GLint loc_part = p_glGetUniformLocation(prog_poly, "u_part");
     p_glUniform1i(loc_part, 0);
     p_glEnable(GL_DEPTH_TEST);
@@ -2081,7 +2084,6 @@ static void gl_render_(const Frame3D* f) {
         p_glBindSampler(0, samplers[b->sampler]);
         p_glUniform2f(loc_texsize, b->tw, b->th);
         p_glUniform1i(loc_sharpa, (g_smooth || b->sampler >= 9) && b->alpha1);
-        p_glUniform1i(loc_tileclamp, tclamp && (g_smooth || b->sampler >= 9));
         p_glDepthFunc(b->depth_eq ? GL_EQUAL : GL_LESS);
         p_glDepthMask(b->depth_write ? GL_TRUE : GL_FALSE);
         GLenum prim = b->lines ? GL_LINES : GL_TRIANGLES;
