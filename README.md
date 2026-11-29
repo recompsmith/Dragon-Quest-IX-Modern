@@ -16,7 +16,7 @@ dumped from your cartridge.
 **This repository contains no game data**: no code, graphics, music or ROM.
 It isn't an emulator: the game's ARM code is **recompiled into C** and linked
 to a runtime that rebuilds the DS hardware (2D, 3D, sound, cartridge, input)
-with SDL2 and OpenGL.
+with SDL3 and OpenGL.
 
 Built on [dqix-enhanced](https://github.com/sackchief/dqix-enhanced) by **sackchief**, the original project (USA
 ROM only), which this repository is a fork of. Since 19 October 2026 (his
@@ -64,8 +64,8 @@ Claude.
 - **PC-style start**: the logos are skipped.
 - **Launcher**: news, updates, the HD pack, options and keys in one window;
   PLAY starts the game once everything is ready. On Windows the game and the
-  launcher start again after an update (SDL2.dll and SDL3.dll both beside the
-  game).
+  launcher start again after an update (SDL3.dll beside the game; the
+  launcher checks the game starts after every update and repairs it if not).
 - **Modern title screen**: the opening movie plays behind "Start your
   adventure", and the adventure log menu sits small at the bottom right.
   **HD title picture** with the logo in the game's language (with the HD
@@ -221,7 +221,7 @@ partir de la ROM que vous avez extraite de votre cartouche.
 **Ce dépôt ne contient aucune donnée du jeu** : ni code, ni graphismes, ni musique, ni ROM.
 Ce n'est pas un émulateur : le code ARM du jeu est **recompilé en C**, puis lié
 à un runtime qui recrée le matériel de la DS (2D, 3D, son, cartouche, entrées)
-avec SDL2 et OpenGL.
+avec SDL3 et OpenGL.
 
 Construit sur [dqix-enhanced](https://github.com/sackchief/dqix-enhanced) de **sackchief**, le projet d'origine
 (ROM américaine seulement), dont ce dépôt est un fork. Depuis le 19 octobre
@@ -270,8 +270,8 @@ avec l'aide de Claude.
 - **Démarrage façon PC** : les logos sont passés.
 - **Lanceur** : actualités, mises à jour, pack HD, options et touches dans une
   seule fenêtre ; JOUER lance le jeu quand tout est prêt. Sous Windows, le jeu
-  et le lanceur redémarrent après une mise à jour (SDL2.dll et SDL3.dll tous
-  deux à côté du jeu).
+  et le lanceur redémarrent après une mise à jour (SDL3.dll à côté du jeu ; le
+  lanceur vérifie que le jeu démarre après chaque mise à jour et le répare sinon).
 - **Écran titre moderne** : le film d'ouverture joue derrière « Commencer
   l'aventure », et le menu du journal d'aventure se place en petit en bas à
   droite. **Image du titre en HD** avec le logo dans la langue du jeu (avec le
