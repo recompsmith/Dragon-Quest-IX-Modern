@@ -17,17 +17,16 @@ gcc -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra -O1 -I "$ROOT/launcher" -I "$ROOT/r
     -o "$T/t_launcher" "$ROOT/tests/launcher/t_launcher.c" $SRC "$ROOT/runtime/update.c" $LIBS
 mkdir -p "$T/work"
 "$T/t_launcher" "$T/work"
-# the key screen's logic, over the game's runtime/controls.c: SDL2 needed (key names).
-# Linux only: on Windows, MSYS2's SDL2.dll is sdl2-compat and opens an error window
-# without SDL3 (the launcher's own SDL2 is tested by t_work_wine.sh)
+# the key screen's logic, over the game's runtime/controls.c: SDL3 needed (key names).
+# Linux only (on Windows the launcher's SDL3 is tested by t_work_wine.sh)
 case "$(uname -s)" in
 Linux)
-    if command -v sdl2-config >/dev/null; then
+    if pkg-config --exists sdl3 2>/dev/null; then
         # shellcheck disable=SC2046
-        gcc -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra -O1 -I "$ROOT/launcher" -I "$ROOT/runtime" $(sdl2-config --cflags) \
-            -o "$T/t_keys" "$ROOT/tests/launcher/t_keys.c" "$ROOT/launcher/lnch_keys.c" "$ROOT/runtime/controls.c" $(sdl2-config --libs)
+        gcc -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra -O1 -I "$ROOT/launcher" -I "$ROOT/runtime" $(pkg-config --cflags sdl3) \
+            -o "$T/t_keys" "$ROOT/tests/launcher/t_keys.c" "$ROOT/launcher/lnch_keys.c" "$ROOT/runtime/controls.c" $(pkg-config --libs sdl3)
         mkdir -p "$T/keys"
         "$T/t_keys" "$T/keys"
-    else echo "skip t_keys (no sdl2-config: libsdl2-dev)"; fi ;;
+    else echo "skip t_keys (no SDL3: pkg-config sdl3)"; fi ;;
 *) echo "skip t_keys (Linux only)" ;;
 esac
