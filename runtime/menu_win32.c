@@ -313,13 +313,34 @@ static void note_text(int id, const char* text) {
 }
 
 #ifdef _WIN32
-#include "SDL_syswm.h"
 #include <string.h>
 #include <wchar.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 static HWND g_hwnd;
+/* SDL3: the window's HWND is one of its properties */
+static HWND hwnd_of(SDL_Window* win) {
+    return win ? (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL) : NULL;
+}
+/* SDL3 has no SDL_SYSWMEVENT: the menu bar's WM_COMMAND is caught as it is
+ * pumped and becomes an event of ours (menu_command reads it) */
+static Uint32 g_menu_event;
+static HWND g_hwnd2;
+static bool SDLCALL menu_hook(void* u, MSG* m) {
+    (void)u;
+    if (m->message == WM_COMMAND && HIWORD(m->wParam) == 0 && m->lParam == 0 && (m->hwnd == g_hwnd || m->hwnd == g_hwnd2) && g_menu_event) {
+        SDL_Event e; SDL_zero(e);
+        e.type = g_menu_event; e.user.code = LOWORD(m->wParam);
+        SDL_PushEvent(&e);
+    }
+    return true;
+}
+static void menu_hook_on(void) {
+    if (g_menu_event) return;
+    g_menu_event = SDL_RegisterEvents(1);
+    if (g_menu_event) SDL_SetWindowsMessageHook(menu_hook, NULL);
+}
 /* a text in the player's language (uitext.h); valid until 15 more calls */
 static const wchar_t* TW(const wchar_t* en) {
     static char u8[8192];
@@ -335,17 +356,15 @@ static const wchar_t* TW(const wchar_t* en) {
 
 
 void menu_init(SDL_Window* win, const char* const* shell_names, int n_shells, int all) {
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
     HMENU old = g_bar;                                /* built again: the language changed */
     g_bar = NULL;
-    if (SDL_GetWindowWMInfo(win, &info) && info.subsystem == SDL_SYSWM_WINDOWS) { g_hwnd = info.info.win.window; g_bar = CreateMenu(); }
+    if (hwnd_of(win)) { g_hwnd = hwnd_of(win); g_bar = CreateMenu(); }
     build(all, shell_names, n_shells);                /* (the in-game menu needs it even without a bar) */
     if (!g_bar) return;
 
     SetMenu(g_hwnd, g_bar);
     if (old) DestroyMenu(old);
-    SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+    menu_hook_on();
 }
 
 void menu_show(int on) {
@@ -353,17 +372,13 @@ void menu_show(int on) {
 }
 
 /* The second window (two windows): a bar with one command, fullscreen. */
-static HWND g_hwnd2;
 static HMENU g_bar2;
 void menu_init_second(SDL_Window* win) {
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    g_hwnd2 = NULL;
-    if (!win || !SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return;
-    g_hwnd2 = info.info.win.window;
+    g_hwnd2 = hwnd_of(win);
+    if (!g_hwnd2) return;
     if (!g_bar2) { g_bar2 = CreateMenu(); AppendMenuW(g_bar2, MF_STRING, (UINT_PTR)MI_FULL2, TW(L"&Fullscreen (F11)")); }
     SetMenu(g_hwnd2, g_bar2);
-    SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+    menu_hook_on();
 }
 void menu_show_second(int on) {
     if (g_hwnd2 && IsWindow(g_hwnd2)) SetMenu(g_hwnd2, on ? g_bar2 : NULL);
@@ -389,10 +404,8 @@ void menu_set_text(int id, const char* text) {
 }
 
 int menu_command(const SDL_Event* e) {
-    if (e->type != SDL_SYSWMEVENT || (!g_bar && !g_bar2)) return 0;
-    const SDL_SysWMmsg* m = e->syswm.msg;
-    if (m->subsystem != SDL_SYSWM_WINDOWS || m->msg.win.msg != WM_COMMAND || HIWORD(m->msg.win.wParam) != 0) return 0;
-    return LOWORD(m->msg.win.wParam);
+    if (!g_menu_event || e->type != g_menu_event || (!g_bar && !g_bar2)) return 0;
+    return e->user.code;
 }
 
 /* The monitor's EDID (in the registry under its device id) holds its
@@ -408,11 +421,10 @@ typedef struct {
     UINT32 colorEncoding, bitsPerColorChannel;
 } DqixAdvancedColor;
 int display_hdr_on(SDL_Window* win) {
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return 0;
+    HWND hw = hwnd_of(win);
+    if (!hw) return 0;
     MONITORINFOEXW mi; mi.cbSize = sizeof mi;
-    if (!GetMonitorInfoW(MonitorFromWindow(info.info.win.window, MONITOR_DEFAULTTONEAREST), (MONITORINFO*)&mi)) return 0;
+    if (!GetMonitorInfoW(MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST), (MONITORINFO*)&mi)) return 0;
     UINT32 np = 0, nm = 0;
     if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS || !np) return 0;
     DISPLAYCONFIG_PATH_INFO* paths = calloc(np, sizeof *paths);
@@ -436,10 +448,9 @@ int display_hdr_on(SDL_Window* win) {
 }
 
 float display_mm_per_pixel(SDL_Window* win) {
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return 0;
-    HMONITOR mon = MonitorFromWindow(info.info.win.window, MONITOR_DEFAULTTONEAREST);
+    HWND hw = hwnd_of(win);
+    if (!hw) return 0;
+    HMONITOR mon = MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST);
     MONITORINFOEXW mi; mi.cbSize = sizeof mi;
     if (!GetMonitorInfoW(mon, (MONITORINFO*)&mi)) return 0;
     DEVMODEW dm; memset(&dm, 0, sizeof dm); dm.dmSize = sizeof dm;
@@ -627,10 +638,9 @@ int choice_box(SDL_Window* win, const char* title, const char* text, const char*
                const char* check, int* checked) {
     if (n < 1 || n > 8) return -1;
     title = T(title); text = T(text); if (check) check = T(check);     /* in the player's language */
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
+    HWND hw = hwnd_of(win);
     HWND parent = NULL;
-    if (win && SDL_GetWindowWMInfo(win, &info) && info.subsystem == SDL_SYSWM_WINDOWS) parent = info.info.win.window;
+    if (hw) parent = hw;
     static WORD buf[16384];
     memset(buf, 0, sizeof buf);
     DLGTEMPLATE* d = (DLGTEMPLATE*)align4(buf);
@@ -662,9 +672,8 @@ int choice_box(SDL_Window* win, const char* title, const char* text, const char*
 }
 
 char* ask_text(SDL_Window* win, const char* title, const char* prompt) {
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return NULL;
+    HWND hw = hwnd_of(win);
+    if (!hw) return NULL;
     wchar_t wtitle[200], wprompt[1000];
     MultiByteToWideChar(CP_UTF8, 0, T(title), -1, wtitle, 200);
     MultiByteToWideChar(CP_UTF8, 0, T(prompt), -1, wprompt, 1000);
@@ -682,7 +691,7 @@ char* ask_text(SDL_Window* win, const char* title, const char* prompt) {
     p = put_item(p, WS_TABSTOP | BS_DEFPUSHBUTTON, 213, 208, 60, 15, IDOK, 0x80, TW(L"Save"));
     p = put_item(p, WS_TABSTOP | BS_PUSHBUTTON, 277, 208, 56, 15, IDCANCEL, 0x80, TW(L"Skip"));
     g_text_out = NULL;
-    INT_PTR r = DialogBoxIndirectParamW(GetModuleHandleW(NULL), d, info.info.win.window, text_proc, 0);
+    INT_PTR r = DialogBoxIndirectParamW(GetModuleHandleW(NULL), d, hw, text_proc, 0);
     if (r != 1 || !g_text_out) { free(g_text_out); g_text_out = NULL; return NULL; }
     int n = WideCharToMultiByte(CP_UTF8, 0, g_text_out, -1, NULL, 0, NULL, NULL);
     char* out = malloc((size_t)(n > 0 ? n : 1));
@@ -740,9 +749,8 @@ static INT_PTR CALLBACK ses_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 int session_window_open(SDL_Window* win) {
     if (g_ses) return 1;
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return 0;
+    HWND hw = hwnd_of(win);
+    if (!hw) return 0;
     static WORD buf[4096];
     memset(buf, 0, sizeof buf);
     DLGTEMPLATE* d = (DLGTEMPLATE*)align4(buf);
@@ -761,7 +769,7 @@ int session_window_open(SDL_Window* win) {
     p = put_item(p, 0, 8, 210, 254, 34, ID_STATUS, 0x82, L"");
     p = put_item(p, WS_TABSTOP | BS_DEFPUSHBUTTON, 118, 254, 84, 17, ID_START, 0x80, L"Start the game");
     p = put_item(p, WS_TABSTOP | BS_PUSHBUTTON, 208, 254, 54, 17, IDCANCEL, 0x80, L"Cancel");
-    g_ses = CreateDialogIndirectParamW(GetModuleHandleW(NULL), d, info.info.win.window, ses_proc, 0);
+    g_ses = CreateDialogIndirectParamW(GetModuleHandleW(NULL), d, hw, ses_proc, 0);
     if (!g_ses) return 0;
     /* a bigger, bolder address */
     HFONT f = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
@@ -847,9 +855,8 @@ static INT_PTR CALLBACK vol_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 void volume_window_open(SDL_Window* win, int* volume, int* mute) {
     g_vol_val = volume; g_vol_mute = mute;
     if (g_vol) { vol_show(g_vol); SetForegroundWindow(g_vol); return; }
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return;
+    HWND hw = hwnd_of(win);
+    if (!hw) return;
     static WORD buf[1024];
     memset(buf, 0, sizeof buf);
     DLGTEMPLATE* d = (DLGTEMPLATE*)align4(buf);
@@ -863,7 +870,7 @@ void volume_window_open(SDL_Window* win, int* volume, int* mute) {
     p = put_item(p, 0, 182, 11, 32, 10, ID_VOL_TEXT, 0x82, L"");
     p = put_item(p, WS_TABSTOP | BS_AUTOCHECKBOX, 8, 30, 120, 12, ID_VOL_MUTE, 0x80, TW(L"Mute"));
     p = put_item(p, WS_TABSTOP | BS_DEFPUSHBUTTON, 160, 48, 54, 15, IDOK, 0x80, TW(L"Close"));
-    g_vol = CreateDialogIndirectParamW(GetModuleHandleW(NULL), d, info.info.win.window, vol_proc, 0);
+    g_vol = CreateDialogIndirectParamW(GetModuleHandleW(NULL), d, hw, vol_proc, 0);
 }
 void volume_window_refresh(void) { if (g_vol) { SetScrollPos(GetDlgItem(g_vol, ID_VOL_BAR), SB_CTL, *g_vol_val, TRUE); vol_show(g_vol); } }
 
@@ -969,9 +976,8 @@ static INT_PTR CALLBACK ctl_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 void controls_window_open(SDL_Window* win) {
     if (g_ctlw) { SetForegroundWindow(g_ctlw); return; }
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS) return;
+    HWND hw = hwnd_of(win);
+    if (!hw) return;
     static WORD buf[4096];
     memset(buf, 0, sizeof buf);
     DLGTEMPLATE* d = (DLGTEMPLATE*)align4(buf);
@@ -995,7 +1001,7 @@ void controls_window_open(SDL_Window* win) {
     p = put_item(p, WS_TABSTOP | BS_PUSHBUTTON, 8, 266, 100, 15, ID_CTL_DEFAULTS, 0x80, TW(L"Restore defaults"));
     p = put_item(p, SS_LEFTNOWORDWRAP, 114, 269, 218, 9, ID_CTL_STATUS, 0x82, L"");
     p = put_item(p, WS_TABSTOP | BS_DEFPUSHBUTTON, 338, 266, 54, 15, IDOK, 0x80, TW(L"Close"));
-    g_ctlw = CreateDialogIndirectParamW(GetModuleHandleW(NULL), d, info.info.win.window, ctl_proc, 0);
+    g_ctlw = CreateDialogIndirectParamW(GetModuleHandleW(NULL), d, hw, ctl_proc, 0);
 }
 int controls_window_request(int* action, int* what) {
     if (g_ctl_req == -2) { g_ctl_req = -1; return 2; }
