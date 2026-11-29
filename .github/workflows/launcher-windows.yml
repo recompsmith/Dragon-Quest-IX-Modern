@@ -28,7 +28,7 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc zip
+          install: mingw-w64-ucrt-x86_64-gcc zip diffutils   # (cmp: the tests compare DLLs)
       - name: "SDL3 from libsdl-org's release (the one the release zips ship)"
         shell: bash
         env:
