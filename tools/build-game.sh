@@ -138,8 +138,11 @@ MINGW*|MSYS*)
         # the shortcuts' icon read again from the new program (Windows 10/11; harmless if missing)
         cmd //c "ie4uinit.exe -show" >/dev/null 2>&1 || true
     fi
-    # only when it changed: the game left open keeps it locked
-    cmp -s /ucrt64/bin/SDL2.dll game/SDL2.dll || cp /ucrt64/bin/SDL2.dll game/ ;;
+    # only when it changed: the game left open keeps it locked. MSYS2's SDL2.dll
+    # is now sdl2-compat, SDL2 over SDL3: without SDL3.dll beside it the game
+    # and dqix-launcher.exe don't start (0xc0000142)
+    cmp -s /ucrt64/bin/SDL2.dll game/SDL2.dll || cp /ucrt64/bin/SDL2.dll game/
+    if [ -f /ucrt64/bin/SDL3.dll ]; then cmp -s /ucrt64/bin/SDL3.dll game/SDL3.dll || cp /ucrt64/bin/SDL3.dll game/; fi ;;
 *)
     EXE=game/dqix
     # no make (SteamOS on the Steam Deck): tools/build_nomake.py does build.mk's work
