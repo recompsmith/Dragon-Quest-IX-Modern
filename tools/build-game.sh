@@ -164,7 +164,7 @@ MINGW*|MSYS*)
     RP=; RPMK=
     if [ -n "$DQIX_SDL3_SO" ]; then
         mkdir -p game && cp -f "$DQIX_SDL3_SO" game/libSDL3.so.0
-        RP='-Wl,-rpath,$ORIGIN'; RPMK='-Wl,-rpath,$$ORIGIN'
+        RP='-Wl,-rpath,$ORIGIN'; RPMK='-Wl,-rpath,\$$ORIGIN'   # (make: $$, then the recipe's shell: \$)
     fi
     case "$MK" in make*) LDF="$RPMK" ;; *) LDF="$RP" ;; esac
     $MK GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
