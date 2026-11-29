@@ -2,7 +2,7 @@
  * owns the settings; this file only builds the menu, reports which item was
  * chosen, and shows check marks. Elsewhere the functions do nothing. */
 #pragma once
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 enum {
     MI_PAUSE = 100, MI_TURBO, MI_SHOT, MI_REPORT, MI_EXIT, MI_DLC,

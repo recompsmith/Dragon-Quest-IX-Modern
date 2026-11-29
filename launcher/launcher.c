@@ -13,8 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
-#define SDL_MAIN_HANDLED                 /* our own main(): no SDL2main to link */
-#include <SDL.h>
+#define SDL_MAIN_HANDLED                 /* our own main(): SDL_main.h not used */
+#include <SDL3/SDL.h>
 #include "lnch.h"
 #include "lnch_ui.h"
 #include "lnch_work.h"
@@ -47,7 +47,7 @@ static int g_options, g_lang_menu, g_drag_volume;
 /* the key screen (in the options): 1 keyboard, 2 controller; the action whose
  * key (slot 0/1) or button (slot 2) is being asked, or -1 */
 static int g_keys, g_keys_top, g_cap = -1, g_cap_slot;
-static SDL_GameController* g_pad;
+static SDL_Gamepad* g_pad;
 static int g_size;                       /* the window: 100, 125 or 150 % of 1100x674; 0 = fit the screen */
 static float S = 1, OX, OY;              /* logical 1100x674 -> pixels */
 
@@ -85,21 +85,35 @@ static int size_read(void) {
     free(t);
     return s == 100 || s == 125 || s == 150 ? s : 0;
 }
+/* the monitor's scale (Windows' 125 %, 150 %...): SDL3 draws on real pixels,
+ * where SDL2's launcher was stretched by Windows; sizes are multiplied by it,
+ * so the window keeps the size it had, now sharp */
+static SDL_DisplayID size_display(void) {
+    SDL_DisplayID d = g_win ? SDL_GetDisplayForWindow(g_win) : 0;
+    return d ? d : SDL_GetPrimaryDisplay();
+}
+static float size_scale(void) {
+    float k = SDL_GetDisplayContentScale(size_display());
+    return k >= 1.0f && k <= 4.0f ? k : 1.0f;
+}
 /* the size asked, or the biggest that leaves room around it on this screen */
 static int size_fit(int asked) {
     SDL_Rect u;
-    if (SDL_GetDisplayUsableBounds(g_win ? SDL_GetWindowDisplayIndex(g_win) : 0, &u) != 0) return asked ? asked : 100;
+    if (!SDL_GetDisplayUsableBounds(size_display(), &u)) return asked ? asked : 100;
+    float k = size_scale();
     static const int SZ[] = {150, 125, 100};
     for (int i = 0; i < 3; i++)
-        if ((!asked || SZ[i] <= asked) && 1100 * SZ[i] <= u.w * 85 && 674 * SZ[i] <= u.h * 92) return SZ[i];
+        if ((!asked || SZ[i] <= asked) && 1100 * SZ[i] * k <= u.w * 85 && 674 * SZ[i] * k <= u.h * 92) return SZ[i];
     return 100;
 }
 static void size_apply(void) {
-    if (SDL_GetWindowFlags(g_win) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) return;
+    if (SDL_GetWindowFlags(g_win) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) return;
     int s = size_fit(g_size);
-    SDL_SetWindowSize(g_win, 1100 * s / 100, 674 * s / 100);
-    int d = SDL_GetWindowDisplayIndex(g_win);              /* the screen it is on, not always the first */
-    SDL_SetWindowPosition(g_win, SDL_WINDOWPOS_CENTERED_DISPLAY(d < 0 ? 0 : d), SDL_WINDOWPOS_CENTERED_DISPLAY(d < 0 ? 0 : d));
+    float k = size_scale();
+    SDL_SetWindowMinimumSize(g_win, (int)(960 * k), (int)(588 * k));
+    SDL_SetWindowSize(g_win, (int)(1100 * s * k / 100), (int)(674 * s * k / 100));
+    SDL_DisplayID d = size_display();                    /* the screen it is on, not always the first */
+    SDL_SetWindowPosition(g_win, (int)SDL_WINDOWPOS_CENTERED_DISPLAY(d), (int)SDL_WINDOWPOS_CENTERED_DISPLAY(d));
 }
 static void set_language(int l) {
     g_lang = l;
@@ -325,7 +339,9 @@ static void keys_open(int which) {
     g_keys = which; g_keys_top = 0; g_cap = -1;
     controls_load();                                     /* controls.ini of this game folder, or the game's defaults */
     ui_lang_load(g_lang);
-    if (!g_pad) for (int i = 0; i < SDL_NumJoysticks() && !g_pad; i++) if (SDL_IsGameController(i)) g_pad = SDL_GameControllerOpen(i);
+    if (!g_pad) { int n = 0; SDL_JoystickID* ids = SDL_GetGamepads(&n);
+        for (int i = 0; ids && i < n && !g_pad; i++) g_pad = SDL_OpenGamepad(ids[i]);
+        SDL_free(ids); }
     controls_pad_detect(g_pad);
 }
 static void keys_done(int r) {                           /* after a key or button was pressed for g_cap */
@@ -436,18 +452,17 @@ static void window_icon(void) {
             unsigned char v = b[0x20 + t * 32 + (sy & 7) * 4 + (sx & 7) / 2];
             px[y * N + x] = pal[(sx & 1) ? v >> 4 : v & 15];
         }
-    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(px, N, N, 32, N * 4, SDL_PIXELFORMAT_ARGB8888);
-    if (s) { SDL_SetWindowIcon(g_win, s); SDL_FreeSurface(s); }
+    SDL_Surface* s = SDL_CreateSurfaceFrom(N, N, SDL_PIXELFORMAT_ARGB8888, px, N * 4);
+    if (s) { SDL_SetWindowIcon(g_win, s); SDL_DestroySurface(s); }
 }
 
 /* ---- actions */
-static void open_url(const char* u) { if (SDL_OpenURL(u)) fprintf(stderr, "launcher: can't open %s\n", u); }
+static void open_url(const char* u) { if (!SDL_OpenURL(u)) fprintf(stderr, "launcher: can't open %s\n", u); }
 static void open_here(const char* rel) {
-    char* base = SDL_GetBasePath();
+    const char* base = SDL_GetBasePath();                /* (SDL3: SDL's own string, not freed) */
     char u[2048];
     snprintf(u, sizeof u, "file:///%s%s", base ? base : "", rel);
     for (char* c = u; *c; c++) if (*c == '\\') *c = '/';
-    SDL_free(base);
     open_url(u);
 }
 
@@ -503,7 +518,7 @@ static void action(int a) {
     }
     case A_VERIFY: case A_RETRY: work_start(); break;
     case A_PLAY:
-        if (start_game()) { SDL_Event q; q.type = SDL_QUIT; SDL_PushEvent(&q); }
+        if (start_game()) { SDL_Event q; q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q); }
         else {                                            /* antivirus, a path too long...: said, the launcher stays */
             char why[32], t[200];
 #ifdef _WIN32
@@ -672,9 +687,8 @@ static int to_own_folder(void) {
     *s = 0;
     if (!SetCurrentDirectoryW(dir)) return 0;
 #else
-    char* b = SDL_GetBasePath();
+    const char* b = SDL_GetBasePath();
     int ok = b && chdir(b) == 0;
-    SDL_free(b);
     if (!ok) return 0;
 #endif
     if (!file_here("BUILD.bat") && !file_here("BUILD.sh")) return 1;   /* the game folder already */
@@ -684,7 +698,7 @@ static int to_own_folder(void) {
     if (file_here(LAUNCHER_EXE)) {
         /* The rescuer: it may not start (a DLL beside it that can't load:
          * v4.2's sdl2-compat SDL2.dll without its SDL3.dll, 0xc0000142; a
-         * file missing...). Then our own SDL2.dll, which works (we run on
+         * file missing...). Then our own SDL3.dll, which works (we run on
          * it), goes beside it and it is tried once more; if it still won't,
          * this one works here instead, and its update puts the folder right */
         if (handover_ok()) return 2;
@@ -757,29 +771,28 @@ static int single_instance(void) {
 
 int main(int argc, char** argv) {
     if (argc > 1 && !strcmp(argv[1], "--selftest")) return 0;   /* lnch_work.c: it starts at all (its DLLs load) */
-    SDL_SetMainReady();
     if (getenv("DQIX_LAUNCHER_HEADLESS")) return headless();
     int where = to_own_folder();
     if (where == 2) return 0;                            /* the game folder's launcher took over */
     if (!where) { fprintf(stderr, "launcher: can't go to its own folder\n"); return start_game() ? 0 : 1; }
     if (!getenv("DQIX_LAUNCHER_SHOT") && !single_instance()) return 0;
     /* any failure to show the window: the game starts as before (dqix handed over to us) */
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "launcher: SDL: %s\n", SDL_GetError()); return start_game() ? 0 : 1; }
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) { fprintf(stderr, "launcher: SDL: %s\n", SDL_GetError()); return start_game() ? 0 : 1; }
     settings_read();
     tr_set_language(g_lang);
     g_m.lock = SDL_CreateMutex();
     const char* d = getenv("DQIX_LAUNCHER_DEMO");
     const char* shot = getenv("DQIX_LAUNCHER_SHOT");
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-    g_win = SDL_CreateWindow("Dragon Quest IX Modern", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1100, 674,
-                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (shot ? SDL_WINDOW_HIDDEN : 0));
+    g_win = SDL_CreateWindow("Dragon Quest IX Modern", 1100, 674,
+                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (shot ? SDL_WINDOW_HIDDEN : 0));
     if (!g_win) { fprintf(stderr, "launcher: window: %s\n", SDL_GetError()); return start_game() ? 0 : 1; }
     SDL_SetWindowMinimumSize(g_win, 960, 588);
     window_icon();
     g_size = size_read();
     if (!shot) size_apply();
-    g_ren = SDL_CreateRenderer(g_win, -1, shot ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
+    g_ren = SDL_CreateRenderer(g_win, shot ? SDL_SOFTWARE_RENDERER : NULL);
+    if (!g_ren) g_ren = SDL_CreateRenderer(g_win, SDL_SOFTWARE_RENDERER);
+    else if (!shot) SDL_SetRenderVSync(g_ren, 1);
     if (!g_ren || !ui_init(g_ren)) { fprintf(stderr, "launcher: can't draw (fonts/Marcellus.ttf and fonts/Nunito.ttf needed)\n"); return start_game() ? 0 : 1; }
     if (d) demo(d);
     else { work_init(NOTES_LANG[g_lang]); work_start(); if (g_settings_unreadable) say_failed(tr("err_settings_read")); }
@@ -788,50 +801,52 @@ int main(int argc, char** argv) {
         Uint32 t0 = SDL_GetTicks();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) run = 0;
-            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) ui_forget_fonts();
-            else if (e.type == SDL_MOUSEMOTION) { g_mx = e.motion.x; g_my = e.motion.y; if (g_drag_volume) volume_from_mouse(g_mx); }
-            else if (e.type == SDL_MOUSEWHEEL && g_options && g_keys) keys_scroll(-e.wheel.y * 2);
-            else if (g_cap >= 0 && e.type == SDL_KEYDOWN) {                     /* the key screen asked for a key */
+            if (e.type == SDL_EVENT_QUIT) run = 0;
+            else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) ui_forget_fonts();
+            else if (e.type == SDL_EVENT_MOUSE_MOTION) { g_mx = e.motion.x; g_my = e.motion.y; if (g_drag_volume) volume_from_mouse(g_mx); }
+            else if (e.type == SDL_EVENT_MOUSE_WHEEL && g_options && g_keys) keys_scroll(-e.wheel.integer_y * 2);
+            else if (g_cap >= 0 && e.type == SDL_EVENT_KEY_DOWN) {                     /* the key screen asked for a key */
                 if (!e.key.repeat) {
-                    if (g_cap_slot < 2) keys_done(keys_take_key(g_cap, g_cap_slot, e.key.keysym.scancode, e.key.keysym.mod));
-                    else if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) keys_done(KEYS_CANCELLED);   /* a button asked: only Esc */
+                    if (g_cap_slot < 2) keys_done(keys_take_key(g_cap, g_cap_slot, e.key.scancode, e.key.mod));
+                    else if (e.key.scancode == SDL_SCANCODE_ESCAPE) keys_done(KEYS_CANCELLED);   /* a button asked: only Esc */
                 }
-            } else if (g_cap >= 0 && e.type == SDL_CONTROLLERBUTTONDOWN) {
-                if (g_cap_slot == 2) keys_done(keys_take_pad(g_cap, e.cbutton.button));
-            } else if (g_cap >= 0 && e.type == SDL_CONTROLLERAXISMOTION) {
-                int t = keys_trigger(e.caxis.axis, e.caxis.value);
+            } else if (g_cap >= 0 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                if (g_cap_slot == 2) keys_done(keys_take_pad(g_cap, e.gbutton.button));
+            } else if (g_cap >= 0 && e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+                int t = keys_trigger(e.gaxis.axis, e.gaxis.value);
                 if (g_cap_slot == 2 && t != CTL_NONE) keys_done(keys_take_pad(g_cap, t));
-            } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
                 int a = hit_at(e.button.x, e.button.y);
                 if (g_cap >= 0 && (a < A_KEYCELL || a >= A_KEYCELL + CA_N * 3)) g_cap = -1;   /* a click elsewhere: not changed */
                 if (a == A_NONE) g_lang_menu = 0; else action(a);
                 if (a == A_VOLUME) volume_from_mouse(e.button.x);
-            } else if (e.type == SDL_MOUSEBUTTONUP && g_drag_volume) {
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && g_drag_volume) {
                 char v[8]; snprintf(v, sizeof v, "%d", g_volume);
                 if (!settings_set("volume", v)) settings_read();   /* not written: back to the file's */
                 g_drag_volume = 0;
-            } else if (e.type == SDL_CONTROLLERDEVICEADDED) {
-                SDL_GameController* p = SDL_GameControllerOpen(e.cdevice.which);
+            } else if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
+                SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which);
                 if (!g_pad && p) { g_pad = p; controls_pad_detect(p); }    /* the key screen shows its buttons' names */
-            } else if (e.type == SDL_CONTROLLERDEVICEREMOVED && g_pad && SDL_GameControllerFromInstanceID(e.cdevice.which) == g_pad) {
-                SDL_GameControllerClose(g_pad); g_pad = NULL;
-                for (int i = 0; i < SDL_NumJoysticks() && !g_pad; i++) if (SDL_IsGameController(i)) g_pad = SDL_GameControllerOpen(i);
+            } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && g_pad && SDL_GetGamepadFromID(e.gdevice.which) == g_pad) {
+                SDL_CloseGamepad(g_pad); g_pad = NULL;
+                { int n = 0; SDL_JoystickID* ids = SDL_GetGamepads(&n);   /* another one still plugged in */
+                  for (int i = 0; ids && i < n && !g_pad; i++) g_pad = SDL_OpenGamepad(ids[i]);
+                  SDL_free(ids); }
                 controls_pad_detect(g_pad);
             }
-            else if ((e.type == SDL_KEYDOWN && !e.key.repeat) || e.type == SDL_CONTROLLERBUTTONDOWN) {   /* a key held after it was given: not PLAY */
-                int k = e.type == SDL_KEYDOWN ? e.key.keysym.sym : -1, b = e.type == SDL_CONTROLLERBUTTONDOWN ? e.cbutton.button : -1;
+            else if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {   /* a key held after it was given: not PLAY */
+                int k = e.type == SDL_EVENT_KEY_DOWN ? e.key.key : -1, b = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? e.gbutton.button : -1;
                 if (g_options && g_keys && (k == SDLK_DOWN || k == SDLK_UP || k == SDLK_PAGEDOWN || k == SDLK_PAGEUP))
                     keys_scroll(k == SDLK_DOWN ? 1 : k == SDLK_UP ? -1 : k == SDLK_PAGEDOWN ? KEY_ROWS : -KEY_ROWS);
-                else if (k == SDLK_ESCAPE || b == SDL_CONTROLLER_BUTTON_B) { if (g_keys) g_keys = 0; else g_options = 0; g_lang_menu = 0; }
-                else if (k == SDLK_RETURN || b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START) {
+                else if (k == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST) { if (g_keys) g_keys = 0; else g_options = 0; g_lang_menu = 0; }
+                else if (k == SDLK_RETURN || b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_START) {
                     SDL_LockMutex(g_m.lock); int can = lstate_can_play(&g_m.st) && !g_m.busy; SDL_UnlockMutex(g_m.lock);
                     if (can) action(A_PLAY);
-                } else if (b == SDL_CONTROLLER_BUTTON_Y) g_options = !g_options;
+                } else if (b == SDL_GAMEPAD_BUTTON_NORTH) g_options = !g_options;
             }
         }
         if (!d) work_poll();
-        SDL_GetRendererOutputSize(g_ren, &W, &H);
+        SDL_GetCurrentRenderOutputSize(g_ren, &W, &H);
         draw(W, H);
         if (shot && ++frames == 2) {
             if (!ui_save_png(shot, W, H)) { fprintf(stderr, "launcher: can't save %s\n", shot); return 1; }

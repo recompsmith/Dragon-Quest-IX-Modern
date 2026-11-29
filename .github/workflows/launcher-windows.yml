@@ -29,15 +29,15 @@ jobs:
         with:
           msystem: UCRT64
           install: mingw-w64-ucrt-x86_64-gcc zip
-      - name: "SDL2 from libsdl-org's release (the real SDL2, not MSYS2's compatibility one)"
+      - name: "SDL3 from libsdl-org's release (the one the release zips ship)"
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download release-2.30.9 --repo libsdl-org/SDL --pattern 'SDL2-devel-2.30.9-mingw.tar.gz' --dir sdl
-          echo "b188d165dc4a0372042bff3d0c18e9bb90772581e92a7b8b47b521b47714f75c *sdl/SDL2-devel-2.30.9-mingw.tar.gz" | sha256sum -c   # pinned: the file the release zips also ship
-          tar -xzf sdl/SDL2-devel-2.30.9-mingw.tar.gz -C sdl
+          gh release download release-3.4.20 --repo libsdl-org/SDL --pattern 'SDL3-devel-3.4.20-mingw.tar.gz' --dir sdl
+          echo "d2d3bf3fb97a90b22e908a306d7362631ef1bab229d988fe6669595dc29cd9ed *sdl/SDL3-devel-3.4.20-mingw.tar.gz" | sha256sum -c   # pinned
+          tar -xzf sdl/SDL3-devel-3.4.20-mingw.tar.gz -C sdl
       - name: Logic tests
         run: sh tests/launcher/run.sh
       - name: The work (update, build, first launch)
-        run: DQIX_CI_WINDOWS=1 sh tests/launcher/t_work_wine.sh "$PWD/sdl/SDL2-2.30.9/x86_64-w64-mingw32"
+        run: DQIX_CI_WINDOWS=1 sh tests/launcher/t_work_wine.sh "$PWD/sdl/SDL3-3.4.20/x86_64-w64-mingw32"

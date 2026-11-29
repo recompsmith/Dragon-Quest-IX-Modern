@@ -3,14 +3,15 @@
 """The build tools BUILD.sh needs that this Linux doesn't have, fetched into
 build/linux-tools/ for this folder only (nothing installed in the system, no
 administrator password). It is how the game builds on a Steam Deck, whose
-SteamOS has Python and SDL2 but no C compiler, no make and no SDL2 headers.
+SteamOS has Python and SDL3 but no C compiler, no make and no SDL3 headers.
 
   tools/linux_tools.py <dir>
 
 Prints shell lines (export ...) for BUILD.sh to run. Each piece is fetched
 only when missing, once, and checked against its SHA-256:
   PyYAML     the recompiler reads the symbol map with it (its pure-Python part)
-  SDL2       its headers, to compile against the SDL2 the system already has
+  SDL3       its headers, to compile against the SDL3 the system already has
+             (else the one Steam brings, copied beside the game)
   Zig        a C compiler in one folder (about 80 MB), when there's no gcc/cc
 """
 import ctypes.util, hashlib, io, os, shutil, stat, subprocess, sys, tarfile, urllib.request, zipfile
@@ -21,8 +22,8 @@ os.makedirs(D, exist_ok=True)
 YAML = ("https://files.pythonhosted.org/packages/75/e4/2c27590dfc9992f73aabbeb9241ae20220bd9452df27483b6e56d3975cc5/"
         "PyYAML-6.0.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
         "3ad2a3decf9aaba3d29c8f537ac4b243e36bef957511b4766cb0057d32b0be85")
-SDL = ("https://github.com/libsdl-org/SDL/releases/download/release-2.28.5/SDL2-2.28.5.tar.gz",
-       "332cb37d0be20cb9541739c61f79bae5a477427d79ae85e352089afdaf6666e4")
+SDL = ("https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz",
+       "f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f")
 ZIG = ("https://files.pythonhosted.org/packages/0c/b7/ecfdce6368cc3664d301f7f52db4fe1004aa7da7a12c4a9bf1de534ff6ab/"
        "ziglang-0.13.0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl",
        "3ce0c9f16547e5d61b32e0d226926e9a2552ef4b91fccf7ab5ea1a623a77824b")
@@ -59,29 +60,41 @@ except ImportError:
                 z.extract(n, py)
     out.append(f'export PYTHONPATH="{py}${{PYTHONPATH:+:$PYTHONPATH}}"')
 
-# SDL2: the system's library, with headers from SDL's own source release
-if subprocess.run("sdl2-config --cflags", shell=True, capture_output=True).returncode != 0:
-    lib = ctypes.util.find_library("SDL2-2.0") or ctypes.util.find_library("SDL2")
-    if not lib:
-        sys.exit("   SDL2 isn't on this computer: install your distribution's SDL2 package (libsdl2 / SDL2), then run BUILD.sh again")
+# SDL3: the system's library, with headers from SDL's own source release.
+# Not in the system (an older SteamOS): the copy Steam itself brings, put
+# beside the game by build-game.sh (DQIX_SDL3_SO)
+if subprocess.run("pkg-config --cflags sdl3", shell=True, capture_output=True).returncode != 0:
+    lib = ctypes.util.find_library("SDL3")
     path = None
-    for d in ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/lib64", "/lib"):
-        if os.path.exists(os.path.join(d, lib)):
-            path = os.path.join(d, lib)
-            break
+    if lib:
+        for d in ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/lib64", "/lib", "/usr/local/lib"):
+            if os.path.exists(os.path.join(d, lib)):
+                path = os.path.join(d, lib)
+                break
+    steam = None
     if not path:
-        sys.exit(f"   found SDL2 ({lib}) but not its folder; install your distribution's SDL2 development package")
-    inc = os.path.join(D, "SDL2", "include")
-    if not os.path.isfile(os.path.join(inc, "SDL.h")):
-        t = tarfile.open(fileobj=io.BytesIO(fetch("SDL2's headers", SDL)), mode="r:gz")
-        os.makedirs(inc, exist_ok=True)
+        home = os.path.expanduser("~")
+        for d in (".steam/root/ubuntu12_64", ".steam/steam/ubuntu12_64", ".local/share/Steam/ubuntu12_64",
+                  ".steam/root/ubuntu12_64/steam-runtime-sniper", ".local/share/Steam/ubuntu12_64/steam-runtime-sniper"):
+            f = os.path.join(home, d, "libSDL3.so.0")
+            if os.path.isfile(f):
+                path = steam = f
+                break
+    if not path:
+        sys.exit("   SDL3 isn't on this computer: install your distribution's SDL3 package (libsdl3 / sdl3), then run BUILD.sh again")
+    inc = os.path.join(D, "SDL3", "include")
+    if not os.path.isfile(os.path.join(inc, "SDL3", "SDL.h")):
+        t = tarfile.open(fileobj=io.BytesIO(fetch("SDL3's headers", SDL)), mode="r:gz")
+        os.makedirs(os.path.join(inc, "SDL3"), exist_ok=True)
         for m in t.getmembers():
             parts = m.name.split("/")
-            if len(parts) == 3 and parts[1] == "include" and m.isfile() and parts[2].endswith(".h"):
-                with open(os.path.join(inc, parts[2]), "wb") as f:
+            if len(parts) == 4 and parts[1] == "include" and parts[2] == "SDL3" and m.isfile() and parts[3].endswith(".h"):
+                with open(os.path.join(inc, "SDL3", parts[3]), "wb") as f:
                     f.write(t.extractfile(m).read())
     out.append(f'export SDL_CFLAGS="-I{inc} -D_REENTRANT"')
     out.append(f'export SDL_LIBS="{path} -lpthread -ldl"')
+    if steam:
+        out.append(f'export DQIX_SDL3_SO="{steam}"')
 
 # a C compiler
 if not (have("gcc") or have("cc") or have("clang")):

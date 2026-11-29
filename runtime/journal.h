@@ -55,7 +55,7 @@ void journal_toggle(void);
  * trophies, from the in-game menu): closed like the journal. */
 void journal_show(const JournalPage* p);
 int journal_input(int k);                          /* JK_ keys, and these: */
-int journal_typed(const char* utf8);               /* letters typed (SDL_TEXTINPUT), "\b" for backspace */
+int journal_typed(const char* utf8);               /* letters typed (SDL_EVENT_TEXT_INPUT), "\b" for backspace */
 int journal_searching(void);                       /* 1 when the page shown takes letters: they are not shortcuts then */
 enum { JK_TAB_PREV = 100, JK_TAB_NEXT, JK_CLOSE };
 const uint8_t* journal_picture(int w, int h, int* changed);   /* the window's picture (w x h drawable pixels), *changed 1 when redrawn */
