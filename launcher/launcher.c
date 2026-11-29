@@ -665,7 +665,21 @@ static int to_own_folder(void) {
         STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
         PROCESS_INFORMATION pi;
         char cmd[] = "\"" LAUNCHER_EXE "\"";
-        if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return 2; }
+        /* it may not start: a DLL beside it that can't load (MSYS2's
+         * sdl2-compat SDL2.dll without its SDL3.dll, v4.2: 0xc0000142).
+         * Without Windows' error window it ends at once; then this one,
+         * which has its own SDL2.dll, works here instead (and its update
+         * puts the game folder right) */
+        UINT em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        int ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+        SetErrorMode(em);
+        if (ok) {
+            CloseHandle(pi.hThread);
+            DWORD code = STILL_ACTIVE;
+            int ended = WaitForSingleObject(pi.hProcess, 4000) == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &code);
+            CloseHandle(pi.hProcess);
+            if (!ended || code == 0) return 2;
+        }
     }
 #else
     mkdir("game", 0755);
