@@ -794,6 +794,45 @@ static void bestiary_key(GlPresent* v, int id, int action, float x, float y, flo
 
 extern uint32_t g_engine_out[2][256 * 192];
 static void list_keys(uint16_t* keys, int* touch, int* tx, int* ty);
+static int g_skill;
+/* the skill points' page (skill_page): the party (in the order the game
+ * shows them), who is shown, the points added, the row; and keys pressed for
+ * the player: another character (Q / E, a click on their tab: B, the game
+ * asks "Cancel the allocation?", Yes, then down or up to them in "To whom?",
+ * A), every added point taken back (X: to each row, Left as many times) */
+static struct { int n, cur, added, row, add[5]; uint64_t at; float tab[4][4]; } g_skp;
+static struct { int n, i, t; uint16_t key[64]; uint8_t hold[64], gap[64]; } g_skm;
+static void skm_push(uint16_t key, int hold, int gap) { if (g_skm.n < 64) { g_skm.key[g_skm.n] = key; g_skm.hold[g_skm.n] = (uint8_t)hold; g_skm.gap[g_skm.n] = (uint8_t)gap; g_skm.n++; } }
+static void skm_to_mate(int to) {
+    if (g_skm.n || g_skp.added || to == g_skp.cur || to < 0 || to >= g_skp.n) return;   /* (points added: kept, the player confirms or cancels them first) */
+    g_skm.i = g_skm.t = 0;
+    skm_push(1 << 1, 4, 70);                                      /* B: "Cancel the allocation?" (No first) */
+    skm_push(1 << 6, 4, 14);                                      /* Up: Yes */
+    skm_push(1 << 0, 4, 70);                                      /* A: back to "To whom?" */
+    int d = to - g_skp.cur;
+    for (int i = 0; i < (d > 0 ? d : -d); i++) skm_push(d > 0 ? 1 << 7 : 1 << 6, 5, 10);
+    skm_push(1 << 0, 4, 40);                                      /* A: them */
+}
+static void skm_reset(void) {
+    if (g_skm.n || !g_skp.added || g_skp.row > 4) return;
+    g_skm.i = g_skm.t = 0;
+    int r = g_skp.row;
+    for (int i = 0; i < 5; i++) {
+        if (!g_skp.add[i]) continue;
+        while (r < i) { skm_push(1 << 7, 5, 9); r++; }
+        while (r > i) { skm_push(1 << 6, 5, 9); r--; }
+        for (int k = 0; k < g_skp.add[i] && k < 20; k++) skm_push(1 << 5, 5, 9);
+    }
+    while (r < g_skp.row) { skm_push(1 << 7, 5, 9); r++; }
+    while (r > g_skp.row) { skm_push(1 << 6, 5, 9); r--; }
+}
+static int skm_keys(uint16_t* keys) {                             /* the keys this frame while it plays (1), the player's own held back */
+    if (!g_skm.n) return 0;
+    int on = g_skm.t < g_skm.hold[g_skm.i];
+    *keys = on ? g_skm.key[g_skm.i] : 0;
+    if (++g_skm.t >= g_skm.hold[g_skm.i] + g_skm.gap[g_skm.i]) { g_skm.t = 0; if (++g_skm.i >= g_skm.n) g_skm.n = 0; }
+    return 1;
+}
 /* A touch screen of windows on the parchment that isn't the records' (Al
  * Embic's menus): its windows found by their dark panel (and the game's grey
  * line round them), each as rectangles (a row's span: a name plate over a
@@ -1121,6 +1160,18 @@ static int g_card_item;
 static void list_keys(uint16_t* keys, int* touch, int* tx, int* ty) {
     enum { K_UP = 1 << 6, K_DOWN = 1 << 7 };
     static uint16_t was, held; static int tap, ttx, tty, after;
+    {   /* the skill points' page: L / R another character, X every added point back (g_skm) */
+        static uint16_t skw;
+        if (skm_keys(keys)) { *touch = 0; skw = 0x3FFF; return; }
+        if (g_skill && g_frame - g_skp.at < 3) {
+            uint16_t now = *keys, pr = now & ~skw; skw = now;
+            int n = g_skp.n ? g_skp.n : 1;
+            if (pr & (1 << 9)) skm_to_mate((g_skp.cur + n - 1) % n);
+            else if (pr & (1 << 8)) skm_to_mate((g_skp.cur + 1) % n);
+            else if (pr & (1 << 10)) skm_reset();
+            *keys &= (uint16_t)~((1 << 8) | (1 << 9) | (1 << 10));
+        } else skw = *keys;
+    }
     if (g_gl && multiuse_keys(keys, in_adventure() && !party_in_battle() && !g_hud_n)) { *touch = 0; return; }   /* (Use several at once: its windows take the keys, or it presses them; not in battles, wide HUD or not; only with OpenGL, which alone draws its window) */
     uint16_t now = *keys, pressed = now & ~was;
     was = now;
@@ -2203,7 +2254,7 @@ static void bag_pieces(GlPresent* v) {
 }
 
 static void xmenu_pieces(GlPresent* v);
-static int g_skill; static void skill_pieces(GlPresent* v, int ww, int wh);
+static void skill_pieces(GlPresent* v, int ww, int wh);
 extern int g_comp_has3d;
 static int xm_field(void) { return in_adventure(); }   /* (not on the title: its own menus, its own picture) */
 /* Attributes, modern (as the menus' windows): on one dark window, the
@@ -4379,6 +4430,11 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         canvas_layout_for(&v, ww, wh, win == g_win2);
         lx = ((float)wx + 0.5f - v.ox) / v.sc; ly = ((float)wy + 0.5f - v.oy) / v.sc;
     } else { canvas_layout(&v, 1, 1); SDL_RenderWindowToLogical(g_ren, wx, wy, &lx, &ly); }
+    if (g_skill && g_frame - g_skp.at < 3 && !clamp)                  /* the skill points' page: a click on a character's tab (g_skm) */
+        for (int i = 0; i < g_skp.n; i++) {
+            const float* r = g_skp.tab[i];
+            if (lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) { skm_to_mate(i); return 0; }
+        }
     int bottom_pieces = 0;
 #define TOUCH_PIECE(q) (((((int)((q)[4] + 0.5f)) & 1) || (g_equip && (int)((q)[4] + 0.5f) == 4)) && (int)((q)[9] + 0.5f) != 2 && (int)((q)[9] + 0.5f) != 4 && (int)((q)[9] + 0.5f) != 7 && (int)((q)[9] + 0.5f) != 16)   /* a piece of the touch screen's picture (not a window, a line) */
     for (int i = 0; i < v.npiece; i++) bottom_pieces |= v.piece[i][4] > 0.5f;
@@ -5889,9 +5945,10 @@ static void skill_update(int a_on_top) {
  * (hdtext_text: any language), the numbers from its memory. The picture is
  * drawn again only when what it shows changes. In the mockups' units: 1932 x
  * 1152, centred in the canvas. */
-enum { PG_TEXT, PG_BOX, PG_TRI };
-typedef struct { int op, align; float x, y, w, h, px, a; uint32_t rgb; char s[112]; } PgOp;
+enum { PG_TEXT, PG_BOX, PG_TRI, PG_CIRC, PG_PIC };
+typedef struct { int op, align; float x, y, w, h, px, a; uint32_t rgb; const void* pic; char s[112]; } PgOp;
 static PgOp g_pg[320]; static int g_pgn;
+static float g_pg_yk = 0.68f;                                      /* (the font's middle: its size's part above it; set by each page) */
 static float g_pg_ext;                                            /* units added to the page's height (a window taller than the mockup's): its windows' insides stretched (PGY) */
 #define PGY(m) ((m) <= 146 ? (m) : (m) >= 936 ? (m) + g_pg_ext : 146 + ((m) - 146) * (790 + g_pg_ext) / 790)
 static float PG_K = 2.0f;                                         /* (text.c's size for the mockups' (their font's): set by each page) */
@@ -5903,12 +5960,22 @@ static void pg_text(float x, float cy, float px, uint32_t rgb, int align, const 
 static void pg_box(float x, float y, float w, float h, uint32_t rgb, float a) {
     if (g_pgn >= 320) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
-    o->op = PG_BOX; o->x = x; o->y = PGY(y); o->w = w; o->h = h; o->rgb = rgb; o->a = a;
+    o->op = PG_BOX; o->x = x; o->y = PGY(y); o->w = w; o->h = h > 3 ? PGY(y + h) - PGY(y) : h; o->rgb = rgb; o->a = a;
 }
 static void pg_tri(float x, float cy, float h, int right, uint32_t rgb) {   /* an arrow: pointing right (1) or left (0) */
     if (g_pgn >= 320) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
     o->op = PG_TRI; o->x = x; o->y = PGY(cy); o->h = h; o->align = right; o->rgb = rgb; o->a = 1;
+}
+static void pg_circ(float cx, float cy, float r, uint32_t rgb) {   /* a key's round: filled, its edge lighter */
+    if (g_pgn >= 320) return;
+    PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
+    o->op = PG_CIRC; o->x = cx; o->y = PGY(cy); o->w = r; o->rgb = rgb; o->a = 1;
+}
+static void pg_pic(const UiPic* p, float x, float y, float w, float h) {   /* a picture of ui/ (a job's plaque) */
+    if (!p || g_pgn >= 320) return;
+    PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
+    o->op = PG_PIC; o->pic = p; o->x = x; o->y = PGY(y); o->w = w; o->h = h; o->a = 1;
 }
 static float pg_width(float px, const char* s) {                 /* (the units a text takes, its icons ("\x01") as wide as its letters are tall) */
     float w = 0; char seg[112]; int n = 0;
@@ -5941,20 +6008,36 @@ static void pg_words(GlPresent* v, float C, float mid, float oy, float x, float 
         if (n < 110) seg[n++] = *p;
     }
 }
-static void pg_draw_tri(const JournalCanvas* c, const PgOp* o) {
-    float h = o->h * c->u, w = h * 0.8f, X = c->ox + o->x * c->u, Y = c->oy + o->y * c->u;
-    uint8_t* px = c->rgba;
-    for (int y = (int)floorf(Y - h / 2); y <= (int)ceilf(Y + h / 2); y++)
-        for (int x = (int)floorf(X); x <= (int)ceilf(X + w); x++) {
+static void pg_draw_circ(const JournalCanvas* c, const PgOp* o) {
+    float r = o->w * c->u, X = c->ox + o->x * c->u, Y = c->oy + o->y * c->u, e = fmaxf(1.0f, 1.6f * c->u);
+    uint32_t edge = 0x9AA6E8;
+    for (int y = (int)floorf(Y - r - 1); y <= (int)ceilf(Y + r + 1); y++)
+        for (int x = (int)floorf(X - r - 1); x <= (int)ceilf(X + r + 1); x++) {
             if (x < 0 || y < 0 || x >= c->pw || y >= c->ph) continue;
-            float t = ((float)x + 0.5f - X) / w;                  /* 0 at the arrow's back, 1 at its point */
-            if (!o->align) t = 1 - t;
-            float half = (1 - t) * h / 2, d = fabsf((float)y + 0.5f - Y);
+            float d = sqrtf(((float)x + 0.5f - X) * ((float)x + 0.5f - X) + ((float)y + 0.5f - Y) * ((float)y + 0.5f - Y));
+            float a = fminf(fmaxf(r - d + 0.5f, 0), 1); if (a <= 0) continue;
+            uint32_t col = d > r - e ? edge : o->rgb;
+            uint8_t* q = &c->rgba[((size_t)y * c->pw + x) * 4];
+            float R = (float)((col >> 16) & 255), G = (float)((col >> 8) & 255), B = (float)(col & 255);
+            q[0] = (uint8_t)(R * a + q[0] * (1 - a)); q[1] = (uint8_t)(G * a + q[1] * (1 - a)); q[2] = (uint8_t)(B * a + q[2] * (1 - a)); q[3] = (uint8_t)(255 * a + q[3] * (1 - a));
+        }
+}
+static void pg_draw_tri(const JournalCanvas* c, const PgOp* o) {   /* (align: 0 left, 1 right, 2 up, 3 down; x its back's left, y its middle) */
+    float h = o->h * c->u, w = h * 0.8f, X = c->ox + o->x * c->u, Y = c->oy + o->y * c->u, CX = X + w / 2, CY = Y;
+    int vert = o->align >= 2;
+    uint8_t* px = c->rgba;
+    for (int y = (int)floorf(CY - h / 2 - 1); y <= (int)ceilf(CY + h / 2 + 1); y++)
+        for (int x = (int)floorf(CX - h / 2 - 1); x <= (int)ceilf(CX + h / 2 + 1); x++) {
+            if (x < 0 || y < 0 || x >= c->pw || y >= c->ph) continue;
+            float along = vert ? (float)y + 0.5f - CY : (float)x + 0.5f - CX, across = vert ? (float)x + 0.5f - CX : (float)y + 0.5f - CY;
+            float t = along / w + 0.5f;                           /* 0 at the arrow's back, 1 at its point */
+            if (o->align == 0 || o->align == 2) t = 1 - t;
+            float half = (1 - t) * h / 2, d = fabsf(across);
             float cov = fminf(fmaxf(half - d + 0.5f, 0), 1) * (t >= 0 && t <= 1);
             if (cov <= 0) continue;
             uint8_t* q = &px[((size_t)y * c->pw + x) * 4];
-            float a = cov * o->a, r = (float)((o->rgb >> 16) & 255), g = (float)((o->rgb >> 8) & 255), b = (float)(o->rgb & 255);
-            q[0] = (uint8_t)(r * a + q[0] * (1 - a)); q[1] = (uint8_t)(g * a + q[1] * (1 - a)); q[2] = (uint8_t)(b * a + q[2] * (1 - a)); q[3] = (uint8_t)(255 * a + q[3] * (1 - a));
+            float a = cov * o->a, r = (float)((o->rgb >> 16) & 255), g = (float)((o->rgb >> 8) & 255), bl = (float)(o->rgb & 255);
+            q[0] = (uint8_t)(r * a + q[0] * (1 - a)); q[1] = (uint8_t)(g * a + q[1] * (1 - a)); q[2] = (uint8_t)(bl * a + q[2] * (1 - a)); q[3] = (uint8_t)(255 * a + q[3] * (1 - a));
         }
 }
 /* the picture: drawn again if its words, lines or size changed; placed over the canvas */
@@ -5978,11 +6061,13 @@ static void pg_show(GlPresent* v, int ww, int wh, float C, float mid, float oy) 
                 const PgOp* o = &g_pg[i];
                 if (o->op == PG_BOX) journal_box(&c, (int)lroundf(o->x), (int)lroundf(o->y), (int)lroundf(o->w) < 1 ? 1 : (int)lroundf(o->w), (int)lroundf(o->h) < 1 ? 1 : (int)lroundf(o->h), o->rgb, o->a);
                 else if (o->op == PG_TRI) pg_draw_tri(&c, o);
+                else if (o->op == PG_CIRC) pg_draw_circ(&c, o);
+                else if (o->op == PG_PIC) ui_draw(c.rgba, c.pw, c.ph, (const UiPic*)o->pic, 0, 0, (float)((const UiPic*)o->pic)->w, (float)((const UiPic*)o->pic)->h, o->x * u, o->y * u, o->w * u, o->h * u, 1);
                 else {
                     float x = o->x, w = o->align ? (float)journal_text_width(o->px, o->s) : 0;
                     if (o->align == 1) x -= w / 2; else if (o->align == 2) x -= w;
                     for (int b2 = 0; b2 < (o->px >= 58 ? 2 : 1); b2++)      /* (a title twice, a hair apart: the mockups' bold) */
-                        journal_text(&c, (int)lroundf(x) + b2, (int)lroundf(o->y - o->px * 0.68f), o->px, o->rgb, o->s);
+                        journal_text(&c, (int)lroundf(x) + b2, (int)lroundf(o->y - o->px * g_pg_yk), o->px, o->rgb, o->s);
                 }
             }
             gl_set_layer(GL_LAYER_PAGE, pic, pw, ph);
@@ -5990,7 +6075,7 @@ static void pg_show(GlPresent* v, int ww, int wh, float C, float mid, float oy) 
     }
     text_page(0);                                                 /* (the player's font again: the page's own only for its words) */
     if (up) { float* q = v->layer[GL_LAYER_PAGE]; q[0] = mid - 966 * C; q[1] = oy; q[2] = 1932 * C; q[3] = H * C; }
-    g_pgn = 0; g_pg_ext = 0;
+    g_pgn = 0; g_pg_ext = 0; g_pg_yk = 0.68f;
 }
 static int pg_last_int(const char* s, char* before, size_t n) {   /* the last number in a text (-1: none); the words before it, its ':' dropped */
     int at = -1, v = -1;
@@ -6003,6 +6088,49 @@ static int pg_last_int(const char* s, char* before, size_t n) {   /* the last nu
     return v;
 }
 
+static void pg_group(const char* s, char* o, size_t n) {   /* a number's thousands apart ("160385" -> "160 385"); the rest as it is */
+    size_t k = 0; const char* p = s;
+    while (*p && k + 1 < n) {
+        if (*p >= '0' && *p <= '9') {
+            const char* e = p; while (*e >= '0' && *e <= '9') e++;
+            int len = (int)(e - p);
+            for (int i = 0; i < len && k + 2 < n; i++) { if (i && (len - i) % 3 == 0) o[k++] = ' '; o[k++] = p[i]; }
+            p = e;
+        } else o[k++] = *p++;
+    }
+    o[k] = 0;
+}
+/* the keys under a page, as its mockup: each action its keys (a blue round
+ * with the key's name: the player's own; an arrow key its arrow), then what
+ * it does; in a window as those above it, the page's size of words */
+typedef struct { int act[2]; const char* what; } PgKey;
+static void pg_keyname(int act, char* lab, size_t n) {
+    int style, face;
+    if (!action_sign(act, 0, &style, &face, lab, n) || !lab[0]) snprintf(lab, n, "%s", g_ctl[act].name);
+    const char* const ar[4] = { "Left", "Right", "Up", "Down" };   /* (an arrow key: its arrow, drawn: "\x02" + which) */
+    for (int i = 0; i < 4; i++) if (!SDL_strcasecmp(lab, ar[i])) { lab[0] = 2; lab[1] = (char)('0' + i); lab[2] = 0; }
+}
+static float pg_key(float x, float cy, int act) {               /* one key's round at x: its width */
+    char lab[48]; pg_keyname(act, lab, sizeof lab);
+    float tw = lab[0] == 2 ? 0 : pg_width(19, lab), r = fmaxf(21, tw / 2 + 9);
+    pg_circ(x + r, cy, r, 0x2B3A8C);
+    if (lab[0] == 2) pg_tri(x + r - 6.4f, cy, 16, lab[1] - '0', 0xFFFFFF);
+    else pg_text(x + r, cy, 19, 0xFFFFFF, 1, lab);
+    return 2 * r;
+}
+static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, float y, const PgKey* k, int n, float px) {
+    const float H = 66, cy = y + H / 2;                           /* (the mockup's: its rounds, its height) */
+    float x = x0 + 22;
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < 2 && k[i].act[j] >= 0; j++) x += pg_key(x, cy, k[i].act[j]) + 6;
+        x += 6;
+        pg_text(x, cy, px, 0xC9CCD2, 0, k[i].what);
+        x += pg_width(px, k[i].what) + 34;
+    }
+    float w = x - 34 + 22 - x0;
+    modern_window(v, mid + (x0 - 966) * C, oy + PGY(y) * C, w * C, H * C);
+    return w;
+}
 /* a sign drawn beside the game's letters (a job's, a weapon's: not a letter):
  * the box of the bright pixels, outside the letters' boxes, in [x0, x1) x [y0, y1); 0 none */
 static int pg_sign(int eng, int x0, int y0, int x1, int y1, int b[4]) {
@@ -6030,7 +6158,7 @@ static int skill_page(GlPresent* v, int ww, int wh) {
     char title[112], who[112], cf[112], pl[112], name[5][112], tab[3000];
     int wic[4][4], nwi = 0, tic[24][4], nti = 0;
     if (!hdtext_text(0, 10, 3, 246, 16, title, sizeof title, NULL, NULL, NULL, 0)) return 0;
-    text_page_font("Nunito.ttf", 1); text_page(1); PG_K = 1.25f;  /* (its mockup's letters: the game's own, smoothed; its sizes) */
+    text_page_font("Nunito.ttf", 1); text_page(1); PG_K = 1.45f;  /* (its mockup's letters: the game's own, smoothed; its sizes) */
     for (int i = 0; i < 5; i++) hdtext_text(0, 17, 20 + 13 * i, 98, 33 + 13 * i, name[i], sizeof name[i], NULL, NULL, NULL, 0);
     if (!name[0][0]) { text_page(0); return 0; }
     char nm[112] = "", lvs[112] = ""; int sign[4] = { 0 }, has_sign = 0;
@@ -6057,19 +6185,58 @@ static int skill_page(GlPresent* v, int ww, int wh) {
     int row = (int)sk32(a + 0x28), confirm = (g_engine_out[0][102 * 256 + 128] & 0xFFFFFF) == 0x828282 || (g_engine_out[0][102 * 256 + 128] & 0xFFFFFF) == 0xA2A2A2;
     uint32_t tot[5], add[5], added = 0;
     for (int i = 0; i < 5; i++) { tot[i] = sk32(a + 0x40 + 4 * i); add[i] = sk32(a + 0x54 + 4 * i); added += add[i]; if (tot[i] > 100) tot[i] = 100; if (add[i] > 100) add[i] = 0; }
+    /* the party, in the order the game shows them (journal_party.c's): each one's name, job; who is shown */
+    char mate[4][40]; int mvoc[4], nm8 = 0;
+    {   uint32_t rec[4]; int nrec = 0, used[4] = { 0 }, ord[4], no = 0;
+        for (int i = 0; i < 4; i++) {
+            uint32_t r = 0x0F3888 + 0x964 * (uint32_t)i, vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+            if (g_main_ram[r] >= 0x20 && vc < 13) rec[nrec++] = r;
+        }
+        for (int s8 = 0; s8 < 4; s8++) {
+            const char* n8 = (const char*)&g_main_ram[0x0FB258 + 0x34 * s8];
+            if (!n8[0]) continue;
+            for (int i = 0; i < nrec; i++) if (!used[i] && !strncmp(n8, (const char*)&g_main_ram[rec[i]], 12)) { used[i] = 1; ord[no++] = i; break; }
+        }
+        for (int i = nrec - 1; i >= 0; i--) if (!used[i]) ord[no++] = i;   /* (as journal_party.c: the last record first, the hero) */
+        for (int k = 0; k < no; k++) {
+            uint32_t r = rec[ord[k]], vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+            char raw[24]; memcpy(raw, &g_main_ram[r], 16); raw[16] = 0;
+            romdata_clean_name(raw, mate[nm8], sizeof mate[nm8]);
+            mvoc[nm8++] = vc >= 1 && vc <= 12 ? (int)vc : 0;      /* (0: the Guardian, the start's: no plaque) */
+        }
+    }
+    g_skp.n = nm8; g_skp.cur = 0; g_skp.added = (int)added; g_skp.row = row; g_skp.at = g_frame;
+    for (int i = 0; i < 5; i++) g_skp.add[i] = (int)add[i];
+    for (int i = 0; i < nm8; i++) if (!strcmp(mate[i], nm)) g_skp.cur = i;
     /* the windows (see-through: the field behind, as the mockup) */
     modern_window(v, SX(50), SY(36), 1832 * C, 104 * C);
     modern_window(v, SX(50), SY(166), 1080 * C, 470 * C);
     modern_window(v, SX(50), SY(656), 1080 * C, 100 * C);
     modern_window(v, SX(50), SY(776), 1080 * C, 160 * C);
     modern_window(v, SX(1150), SY(166), 732 * C, 770 * C);
-    /* the title; who, at the right in a gold tab: their job's sign, name, level */
+    /* the title; the party at the right, each in a tab (their job's plaque, their name; who is shown lit, their level), Q / E round them */
     pg_text(90, 88, 38, WHITE, 0, title);
-    {   float wn = pg_width(34, nm), wl = pg_width(26, lvs), wt = 70 + wn + 18 + wl + 30, x0 = 1850 - wt;
-        for (int k = 0; k < 2; k++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 21, 0, 0, 1), SX(x0), SY(52), wt * C, 72 * C);
-        if (has_sign) { float k = 46.0f / (float)sign[3] * C; bestiary_piece(v, 3, (float)sign[0], (float)sign[1], (float)sign[2], (float)sign[3], 49, SX(x0 + 44) - sign[2] * k / 2, SY(88) - sign[3] * k / 2, k); }
-        pg_text(x0 + 70, 88, 34, GOLD, 0, nm);
-        pg_text(x0 + 70 + wn + 18, 90, 26, GOLD, 0, lvs);
+    if (nm8 > 0) {
+        float w[4], tw = 0;
+        for (int i = 0; i < nm8; i++) { w[i] = 56 + pg_width(28, mate[i]) + (i == g_skp.cur ? 14 + pg_width(20, lvs) : 0) + 22; tw += w[i] + 8; }
+        char lq[48], le[48]; pg_keyname(CA_L, lq, sizeof lq); pg_keyname(CA_R, le, sizeof le);
+        float rq = fmaxf(21, pg_width(19, lq) / 2 + 9), re = fmaxf(21, pg_width(19, le) / 2 + 9);
+        float x = 1856 - (2 * re + 12) - tw - (2 * rq + 12);
+        if (nm8 > 1) x += pg_key(x, 88, CA_L) + 12; else x += 2 * rq + 12;
+        for (int i = 0; i < nm8; i++) {
+            int me = i == g_skp.cur;
+            if (me) {
+                pg_box(x, 56, w[i], 64, 0x6B5212, 0.85f); pg_box(x, 56, w[i], 1.5f, 0xD8B34A, 1); pg_box(x, 118.5f, w[i], 1.5f, 0xD8B34A, 1);
+                pg_box(x, 56, 1.5f, 64, 0xD8B34A, 1); pg_box(x + w[i] - 1.5f, 56, 1.5f, 64, 0xD8B34A, 1);
+            }
+            const UiPic* pl8 = plate_pic(mvoc[i]);
+            if (pl8) { float ph = 42, pw = ph * pl8->w / pl8->h; pg_pic(pl8, x + 10 + (36 - pw) / 2, 88 - ph / 2, pw, ph); }
+            pg_text(x + 56, 88, 28, me ? GOLD : WHITE, 0, mate[i]);
+            if (me) pg_text(x + 56 + pg_width(28, mate[i]) + 14, 90, 20, GOLD, 0, lvs);
+            g_skp.tab[i][0] = SX(x); g_skp.tab[i][1] = SY(56); g_skp.tab[i][2] = w[i] * C; g_skp.tab[i][3] = 64 * C;
+            x += w[i] + 8;
+        }
+        if (nm8 > 1) pg_key(x + 4, 88, CA_R);
     }
     /* the skills */
     {   static const char* const H[5][4] = {
@@ -6107,12 +6274,18 @@ static int skill_page(GlPresent* v, int ww, int wh) {
             snprintf(t, sizeof t, "/ %u", (unsigned)left + added);
             pg_text(xr, 710, 26, GREY, 0, t);
         }
-        if (confirm && cf[0]) {
+        if (confirm && cf[0]) {                                   /* Confirm (its key), Cancel (its key), as the mockup */
+            static const char* const CN[5] = { "Cancel", "Annuler", "Abbrechen", "Annulla", "Cancelar" };
+            char ka[48], kb[48]; pg_keyname(CA_A, ka, sizeof ka); pg_keyname(CA_B, kb, sizeof kb);
+            float ra = fmaxf(21, pg_width(19, ka) / 2 + 9), rb = fmaxf(21, pg_width(19, kb) / 2 + 9);
+            float xc = 1100 - pg_width(28, CN[lg]) - 2 * rb - 10, xa = xc - 34 - pg_width(28, cf) - 2 * ra - 10;
             if (row == 5) {
-                for (int k = 0; k < 3; k++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 21, 0, 0, 1), SX(760), SY(664), 362 * C, 84 * C);
-                bestiary_piece(v, 3, 0, 88, 20, 13, 27, SX(720), SY(706) - 6.5f * KL, KL);
+                for (int k = 0; k < 3; k++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 21, 0, 0, 1), SX(xa - 12), SY(668), (xc - 34 - xa + 24) * C, 76 * C);
+                bestiary_piece(v, 3, 0, 88, 20, 13, 27, SX(xa - 52), SY(706) - 6.5f * KL, KL);
             }
-            pg_text(1100, 706, 34, WHITE, 2, cf);
+            pg_key(xa, 706, CA_A); pg_text(xa + 2 * ra + 10, 706, 28, WHITE, 0, cf);
+            pg_key(xc, 706, CA_B); pg_text(xc + 2 * rb + 10, 706, 28, WHITE, 0, CN[lg]);
+            set_rect(bestiary_piece(v, 3, 16, 88, 80, 13, 51, 0, 0, 1), SX(xa - 12), SY(668), (xc - 34 - xa + 24) * C, 76 * C);   /* (a click on Confirm: the game's) */
         }
     }
     /* the character's stats */
@@ -6160,6 +6333,26 @@ static int skill_page(GlPresent* v, int ww, int wh) {
             line = nl ? nl + 1 : NULL;
         }
     }
+    for (int i = 0; i < 5; i++) {                                 /* a click: a row, its arrows (the game's own, where it has them) */
+        float cy = 287 + 78 * i;
+        set_rect(bestiary_piece(v, 3, 18, (float)(20 + 13 * i), 79, 13, 51, 0, 0, 1), SX(66), SY(cy - 37), 640 * C, 74 * C);
+        set_rect(bestiary_piece(v, 3, 100, (float)(20 + 13 * i), 9, 13, 51, 0, 0, 1), SX(722), SY(cy - 37), 50 * C, 74 * C);
+        set_rect(bestiary_piece(v, 3, 137, (float)(20 + 13 * i), 9, 13, 51, 0, 0, 1), SX(828), SY(cy - 37), 50 * C, 74 * C);
+    }
+    {   /* the keys, as the mockup; the mouse under them */
+        static const char* const AD[5] = { "Take off / add a point", "Retirer / ajouter un point", "Punkt weg / dazu", "Togli / aggiungi un punto", "Quitar / a\xC3\xB1" "adir un punto" };
+        static const char* const CH[5] = { "Other character", "Changer de personnage", "Anderer Charakter", "Cambia personaggio", "Cambiar de personaje" };
+        static const char* const RZ[5] = { "Back to zero", "Remettre \xC3\xA0 z\xC3\xA9ro", "Auf null", "Azzera", "Poner a cero" };
+        static const char* const SK[5] = { "Skill", "Comp\xC3\xA9tence", "Fertigkeit", "Abilit\xC3\xA0", "Habilidad" };
+        static const char* const MS[5] = { "Mouse: click a row, the arrows or a character", "Souris : clic sur une ligne, sur les fl\xC3\xA8" "ches ou sur un personnage",
+                                           "Maus: eine Zeile, die Pfeile oder eine Figur anklicken", "Mouse: clic su una riga, sulle frecce o su un personaggio", "Rat\xC3\xB3n: clic en una l\xC3\xAD" "nea, en las flechas o en un personaje" };
+        PgKey k[4] = { { { CA_UP, CA_DOWN }, SK[lg] }, { { CA_LEFT, CA_RIGHT }, AD[lg] }, { { CA_L, CA_R }, CH[lg] }, { { CA_X, -1 }, RZ[lg] } };
+        if (nm8 <= 1) k[2] = k[3];                                 /* (alone: no other character) */
+        pg_keybar(v, C, mid, oy, 50, 952, k, nm8 > 1 ? 4 : 3, 24);
+        float mw = pg_width(22, MS[lg]) + 44;
+        modern_window(v, SX(50), SY(1026), mw * C, 46 * C);
+        pg_text(72, 1049, 22, 0xB4B8BF, 0, MS[lg]);
+    }
     pg_show(v, ww, wh, C, mid, oy);
 #undef SX
 #undef SY
@@ -6195,7 +6388,7 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     uint32_t rgb = 0xFFFFFF;
     hdtext_text(eb, 128, 4, 254, 162, right, sizeof right, &rgb, NULL, NULL, 0);
     if (!right[0]) return 0;
-    text_page_font("Nunito.ttf", 0); text_page(1); PG_K = 1.52f;  /* (its mockup's letters: Nunito, its sizes) */
+    text_page_font("Nunito.ttf", 0); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;   /* (its mockup's letters: Nunito, its sizes; its middle) */
     for (int i = 0; i < 4; i++) hdtext_text(eb, 2, 6 + 14 * i, 127, 20 + 14 * i, idl[i], sizeof idl[i], NULL, NULL, NULL, 0);
     hdtext_text(eb, 2, 66, 127, 162, left, sizeof left, NULL, NULL, NULL, 0);
     hdtext_text(eb, 2, 2, 254, 17, title, sizeof title, NULL, NULL, NULL, 0);
@@ -6294,13 +6487,14 @@ static int caract_page(GlPresent* v, int ww, int wh) {
         static const char* const ON[5] = { "Current job", "Vocation actuelle", "Aktuelle Berufung", "Vocazione attuale", "Vocaci\xC3\xB3n actual" };
         static const char* const OFF[5] = { "Another job (not current)", "Autre vocation (pas en cours)", "Andere Berufung (nicht aktiv)", "Altra vocazione (non attiva)", "Otra vocaci\xC3\xB3n (no activa)" };
         static const char* const SP[5] = { "Skill points", "Points de comp\xC3\xA9tence", "Fertigkeitspunkte", "Punti abilit\xC3\xA0", "Puntos de habilidad" };
-        const char* bd = greyed ? OFF[lg] : ON[lg]; float bw = pg_width(22, bd) + 28;
-        pg_box(1146, 248, bw, 38, greyed ? 0x8C8C96 : 0xD8B34A, greyed ? 0.15f : 0.18f);
-        pg_box(1146, 248, bw, 1.5f, greyed ? 0x6C7078 : 0xA8862F, 1); pg_box(1146, 284.5f, bw, 1.5f, greyed ? 0x6C7078 : 0xA8862F, 1);
-        pg_box(1146, 248, 1.5f, 38, greyed ? 0x6C7078 : 0xA8862F, 1); pg_box(1146 + bw - 1.5f, 248, 1.5f, 38, greyed ? 0x6C7078 : 0xA8862F, 1);
-        pg_text(1160, 267, 22, greyed ? LABEL : GOLD, 0, bd);
-        {   char a[112], b[112]; ca_split(idl[3], a, sizeof a, b, sizeof b);
-            float x = 1146 + bw + 40; pg_text(x, 267, 26, LABEL, 0, a); pg_text(x + pg_width(26, a) + 14, 267, 26, WHITE, 0, b); }
+        const char* bd = greyed ? OFF[lg] : ON[lg]; float bw = pg_width(24, bd) + 36, by = 247, bh = 40;
+        uint32_t be = greyed ? 0x6C7078 : 0xA8862F;                /* (its edge; the box, its words in its middle) */
+        pg_box(1146, by, bw, bh, greyed ? 0x8C8C96 : 0xD8B34A, greyed ? 0.15f : 0.18f);
+        pg_box(1146, by, bw, 1.5f, be, 1); pg_box(1146, by + bh - 1.5f, bw, 1.5f, be, 1);
+        pg_box(1146, by, 1.5f, bh, be, 1); pg_box(1146 + bw - 1.5f, by, 1.5f, bh, be, 1);
+        pg_text(1146 + bw / 2, by + bh / 2, 24, greyed ? LABEL : GOLD, 1, bd);
+        {   char a[112], b[112], g[140]; ca_split(idl[3], a, sizeof a, b, sizeof b); pg_group(b, g, sizeof g);   /* (Exp.: its thousands apart) */
+            float x = 1146 + bw + 40; pg_text(x, by + bh / 2, 26, LABEL, 0, a); pg_text(x + pg_width(26, a) + 14, by + bh / 2, 26, WHITE, 0, g); }
         pg_box(1146, 304, 700, 1.5f, LINE, 1);
         char* line = right; int r = 0;
         while (line && *line && r < 12) {                         /* the stats: two columns */
@@ -6340,32 +6534,15 @@ static int caract_page(GlPresent* v, int ww, int wh) {
             line = nl ? nl + 1 : NULL;
         }
     }
-    text_page(0);                                                 /* (the keys: the player's font, as everywhere) */
-    {   /* the keys (keybar.c), under the windows */
+    {   /* the keys, as the mockup: each its round(s), what it does */
         static const char* const bk[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
         static const char* const ch[5] = { "Other character", "Changer de perso.", "Anderer Charakter", "Altro personaggio", "Otro personaje" };
         static const char* const ct[5] = { "Next category", "Changer de cat\xC3\xA9gorie", "N\xC3\xA4" "chste Kategorie", "Categoria successiva", "Siguiente categor\xC3\xAD" "a" };
         static const char* const vo[5] = { "Job", "Vocation", "Berufung", "Vocazione", "Vocaci\xC3\xB3n" };
         static const char* const rt[5] = { "Turn", "Pivoter", "Drehen", "Ruota", "Girar" };
-        static const int act[5] = { CA_B, CA_Y, CA_A, CA_RIGHT, CA_L };
-        static const char* const* what[5] = { bk, ch, ct, vo, rt };
-        KeybarEntry k[5]; memset(k, 0, sizeof k);
-        int n = pg_n > 1 ? 5 : 4, m = 0;
-        for (int i = 0; i < 5; i++) {
-            if (i == 3 && pg_n <= 1) continue;
-            if (!action_sign(act[i], 0, &k[m].style, &k[m].face, k[m].key, sizeof k[m].key)) k[m].key[0] = 0;
-            k[m].what = what[i][lg]; m++;
-        }
-        const float U = C * 1152.0f / 1080.0f * 1.45f;
-        float s = fminf(g_lay_s > 0 ? g_lay_s : 5.625f, 11.25f);
-        int pw, ph, chg; static float wu, hu; static int shown;
-        if (ww > 1 && wh > 1) {
-            const uint8_t* pic = keybar_picture(k, n, U * s, &pw, &ph, &wu, &hu, &chg);
-            if (pic && (chg || !g_keybar_up)) gl_set_layer(GL_LAYER_KEYBAR, pic, pw, ph);
-            shown = pic != NULL;
-            if (pic) g_keybar_up = 1;
-        }
-        if (shown && g_keybar_up) { float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = SX(50); q[1] = SY(956); q[2] = wu * U; q[3] = hu * U; }
+        PgKey k[5] = { { { CA_B, -1 }, bk[lg] }, { { CA_Y, -1 }, ch[lg] }, { { CA_A, -1 }, ct[lg] }, { { CA_LEFT, CA_RIGHT }, vo[lg] }, { { CA_L, CA_R }, rt[lg] } };
+        if (pg_n <= 1) k[3] = k[4];
+        pg_keybar(v, C, mid, oy, 50, 956, k, pg_n > 1 ? 5 : 4, 26);
     }
     pg_show(v, ww, wh, C, mid, oy);
 #undef SX
@@ -6382,7 +6559,8 @@ static void skill_pieces(GlPresent* v, int ww, int wh) {
 #define SY(m) (oy + (m) * C)
 #define SK_LINE(X_, Y_, W_) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 4, 0, 0, 1), SX(X_), SY(Y_), (W_) * C, t)
     int row = (int)sk32(a + 0x28), confirm = (bp[102 * 256 + 128] & 0xFFFFFF) == 0x828282 || (bp[102 * 256 + 128] & 0xFFFFFF) == 0xA2A2A2;
-    if (!skill_page(v, ww, wh)) {                                  /* (the HD text off: the game's own letters, moved) */
+    int mine = skill_page(v, ww, wh);
+    if (!mine) {                                                   /* (the HD text off: the game's own letters, moved) */
     /* the title, who (their job's plaque, their name and level) */
     modern_window(v, SX(50), SY(36), 1832 * C, 104 * C);
     int tx0 = 246, tx1 = 9;
@@ -6469,6 +6647,7 @@ static void skill_pieces(GlPresent* v, int ww, int wh) {
         bestiary_piece(v, 0, 12, 12, 232, 168, 32, SX(1466) - 116 * k, SY(551) - 84 * k, k);   /* (32: its letters, white and grey, its icons) */
     }
     }
+    if (!mine)                                                     /* (our page: its own keys) */
     {   /* the keys (keybar.c), under them */
         static const char* const sk[5] = { "Skill", "Comp\xC3\xA9tence", "Fertigkeit", "Abilit\xC3\xA0", "Habilidad" };
         static const char* const ad[5] = { "Add a point", "Ajouter un point", "Punkt hinzuf\xC3\xBCgen", "Aggiungi un punto", "A\xC3\xB1" "adir un punto" };
