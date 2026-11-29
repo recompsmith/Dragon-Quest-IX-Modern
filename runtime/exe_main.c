@@ -82,6 +82,7 @@ static int hand_over_to_launcher(void) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--selftest")) return 0;   /* the launcher's test after an update: it starts at all (its DLLs load) */
     if (argc == 1) {
         to_own_folder(argv[0]);
         if (hand_over_to_launcher()) return 0;
