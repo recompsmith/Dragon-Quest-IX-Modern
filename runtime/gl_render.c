@@ -636,6 +636,7 @@ static const char* FS_COPY =
     "    float red = smoothstep(0.23, 0.25, r.r) * smoothstep(0.56, 0.54, r.r) * smoothstep(0.06, 0.08, r.g) * smoothstep(0.22, 0.2, r.g) * smoothstep(0.03, 0.01, r.b);\n"   /* (the dark reds over the tabs) */
     "    vec4 o = vec4(r, 1.0); o = mix(o, vec4(0.0), max(max(tan, under), max(cream, red * float(u_mode == 19)))); o = mix(o, vec4(0.0), cell); o = mix(o, vec4(0.0), edge);\n"   /* (its cream edge left out: the window's own line round it) */
     "    o_color = vec4(o.rgb * o.a, o.a) * c.a; return; }\n"
+    "  if (u_mode == 51) { o_color = vec4(0.0); return; }\n"   /* (nothing: a place to click, the game's touch screen under it (frontend_sdl.c to_touch_in)) */
     "  if (u_mode == 50) { vec3 b = vec3(0.0); float lod = log2(float(textureSize(u_src, 0).y) / 192.0) + 2.5;\n"   /* (the field as last seen, blurred and darker: a page's backdrop, as its mockup) */
     "    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) b += textureLod(u_src, v_uv + vec2(i, j) * vec2(u_ds.x, 1.0 / 192.0) * 3.0, lod).rgb;\n"
     "    o_color = vec4(b / 25.0 * 0.58, 1.0); return; }\n"
