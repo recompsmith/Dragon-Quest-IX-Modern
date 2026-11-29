@@ -141,8 +141,18 @@ MINGW*|MSYS*)
     # only when it changed: the game left open keeps it locked. MSYS2's SDL2.dll
     # is now sdl2-compat, SDL2 over SDL3: without SDL3.dll beside it the game
     # and dqix-launcher.exe don't start (0xc0000142)
+    [ ! -f game/SDL2.dll ] || cp -f game/SDL2.dll build/SDL2-before.dll    # the one the game ran on, to put back
     cmp -s /ucrt64/bin/SDL2.dll game/SDL2.dll || cp /ucrt64/bin/SDL2.dll game/
-    if [ -f /ucrt64/bin/SDL3.dll ]; then cmp -s /ucrt64/bin/SDL3.dll game/SDL3.dll || cp /ucrt64/bin/SDL3.dll game/; fi ;;
+    if [ -f /ucrt64/bin/SDL3.dll ]; then cmp -s /ucrt64/bin/SDL3.dll game/SDL3.dll || cp /ucrt64/bin/SDL3.dll game/; fi
+    # the game must start (every way of updating comes through here: the
+    # launcher, the game's own updater, BUILD.bat): --selftest returns at once
+    # once its DLLs load. A new SDL2.dll that doesn't (v4.2: 0xc0000142): the
+    # one from before goes back
+    if ! ./game/dqix.exe --selftest >/dev/null 2>&1; then
+        echo "The game doesn't start with the new SDL2.dll: putting back the one from before"
+        [ ! -f build/SDL2-before.dll ] || cp -f build/SDL2-before.dll game/SDL2.dll
+        ./game/dqix.exe --selftest >/dev/null 2>&1 || { echo "error: the game doesn't start (a DLL beside it doesn't load: SDL2.dll, SDL3.dll)"; exit 1; }
+    fi ;;
 *)
     EXE=game/dqix
     # no make (SteamOS on the Steam Deck): tools/build_nomake.py does build.mk's work
