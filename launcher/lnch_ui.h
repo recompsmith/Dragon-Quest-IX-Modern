@@ -2,7 +2,7 @@
 /* The launcher's drawing on an SDL_Renderer: text (stb_truetype), rounded
  * panels with gradients (SDL_RenderGeometry), pictures (stb_image). */
 #pragma once
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 typedef struct { Uint8 r, g, b, a; } Col;
 static inline Col col(unsigned rgb, Uint8 a) { Col c = {(Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, a}; return c; }
