@@ -12,7 +12,7 @@ python recomp/arm7.py --extract $D/extract/usa --out $D/build/recomp7 --hle hle7
 echo "== Compiling (the first time takes a while; later builds only redo what changed)"
 # dqixcore.dll: the game again as a library, for the other players' DSes in a session (Wireless menu)
 make -j"$(nproc)" -f build.mk OS=Windows_NT GEN=$D/build/recomp GEN7=$D/build/recomp7 OBJ=$D/build/obj FRONTEND=sdl OUT="$OUT/dqix.exe" CORE="$OUT/dqixcore.dll" \
-     CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$(pkg-config --cflags sdl3)" SDL_LIBS="$(pkg-config --libs sdl3 || echo -lSDL3)" \
+     CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$(pkg-config --cflags sdl3 2>/dev/null)" SDL_LIBS="$(pkg-config --libs sdl3 2>/dev/null || echo -lSDL3)" \
      LDFLAGS="-static-libgcc -Wl,--stack,67108864" "$OUT/dqix.exe" core
 cp /ucrt64/bin/SDL3.dll "$OUT/"
 mkdir -p "$OUT/skins"
