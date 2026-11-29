@@ -1216,6 +1216,24 @@ static void pack_load_list(void) {
     hdsprite_update();
 }
 
+/* The pack's pictures were made by Real-ESRGAN from the texture padded by
+ * wrapping (textures-hd.c): their outermost row and column of pixels came out
+ * off, taking after the opposite edge, and most of all its see-through: a
+ * solid edge went see-through where the other edge is (a texture of rocks
+ * whose bottom is cut out: a line of what is behind, blue or green, along a
+ * mountain's slopes; the top of a far townsperson's head or of a found item's
+ * picture cut off), a see-through one solid. That row and column are a
+ * quarter of the DS texel they enlarge: they take the colour and alpha of the
+ * pixels next to them, of the same texel (1967 of the pack's 12944 pictures
+ * had it wrong, by up to 43% of their edge). */
+static void pack_fix_edges(uint8_t* px, int w, int h) {
+    if (w < 8 || h < 8) return;
+    size_t row = (size_t)w * 4;
+    memcpy(px, px + row, row);
+    memcpy(px + (size_t)(h - 1) * row, px + (size_t)(h - 2) * row, row);
+    for (int y = 0; y < h; y++) { uint8_t* r = px + (size_t)y * row; memcpy(r, r + 4, 4); memcpy(r + row - 4, r + row - 8, 4); }
+}
+
 /* The HD texture for this picture, loaded into the GPU the first time (0 if none). */
 static GLuint pack_texture(uint64_t key) {
     PackTex* t = pack_find(key, 0);
@@ -1226,6 +1244,8 @@ static GLuint pack_texture(uint64_t key) {
     int w, h, ch;
     uint8_t* px = stbi_load(t->path, &w, &h, &ch, 4);
     if (!px) { fprintf(stderr, "HD textures: can't read %s\n", t->path); t->w = -1; return 0; }
+    { static int fx = -1; if (fx < 0) fx = !getenv("DQIX_PACK_EDGES") || atoi(getenv("DQIX_PACK_EDGES")) != 0;   /* tests: 0 as made */
+      if (fx) pack_fix_edges(px, w, h); }
     if (g_pack_live >= PACK_LIVE_MAX) {                        /* too many in the GPU: let the least recently used one go */
         PackTex* lru = NULL;
         for (int i = 0; i < g_pack_cap; i++) if (g_pack[i].tex && g_pack[i].used != g_frameno && (!lru || g_pack[i].used < lru->used)) lru = &g_pack[i];
@@ -2869,13 +2889,14 @@ void gl_present(const GlPresent* v) {
         const float* bk = v->layer[GL_LAYER_BACK];
         if (overlay_on[2 + GL_LAYER_BACK] && bk[2] > 0 && bk[3] > 0) draw_overlay(v, bk, overlay_tex[2 + GL_LAYER_BACK]);
     }
-    if (v->npiece) {
+    int np = v->npiece - (v->fade_last && v->npiece > 0);         /* (the fade's piece: last, over everything) */
+    if (np) {
         const float* lg = v->layer[GL_LAYER_LOGO];
         if (overlay_on[2 + GL_LAYER_LOGO] && lg[2] > 0 && lg[3] > 0) {   /* the logo over the first piece (the window), under the rest */
             draw_pieces(v, final_tex, 0, 1);
             draw_overlay(v, lg, overlay_tex[2 + GL_LAYER_LOGO]);
-            draw_pieces(v, final_tex, 1, v->npiece);
-        } else draw_pieces(v, final_tex, 0, v->npiece);
+            draw_pieces(v, final_tex, 1, np);
+        } else draw_pieces(v, final_tex, 0, np);
     }
     draw_round(v);
     if (overlay_on[0] && v->overlay[2] > 0 && v->overlay[3] > 0) draw_overlay(v, v->overlay, overlay_tex[0]);
@@ -2883,6 +2904,7 @@ void gl_present(const GlPresent* v) {
     for (int i = 0; i < GL_LAYERS; i++)                           /* the layers, in their order (under the in-game menu) */
         if (i != GL_LAYER_LOGO && i != GL_LAYER_BACK && overlay_on[2 + i] && v->layer[i][2] > 0 && v->layer[i][3] > 0) draw_overlay(v, v->layer[i], overlay_tex[2 + i]);
     if (menu_on && !v->again) draw_menu(v);
+    if (np < v->npiece) draw_pieces(v, final_tex, np, v->npiece);
 }
 
 /* A console photo (RGBA, rows top-down), drawn around the screens. */
