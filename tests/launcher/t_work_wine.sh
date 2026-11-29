@@ -23,6 +23,8 @@ export WINEDEBUG=-all
 unset TMPDIR   # Wine 9.0 aborts at start (free(): invalid pointer) with it set in the cloud container
 $GCC -std=c99 -O1 -I "$ROOT/launcher" -I "$ROOT/runtime" -I "$SDL/include/SDL2" -I "$SDL/include" \
     -o "$T/dqix-launcher.exe" "$ROOT"/launcher/*.c "$ROOT/runtime/update.c" "$ROOT/runtime/controls.c" "$ROOT/runtime/uitext.c" -L "$SDL/lib" -lSDL2 -lwinhttp -lcomdlg32 -lm
+printf 'int main(void){return 0;}\n' > "$T/okgame.c"
+$GCC -o "$T/okgame.exe" "$T/okgame.c"
 fails=0
 set +e   # every case runs and is counted, even under a shell whose set -e stops at a failed && list
 check() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; sed 's/^/     /' "$T/out.txt"; fails=$((fails + 1)); fi; }
@@ -31,8 +33,9 @@ check() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; sed 's/^/  
 project() {   # project <name> <local version> <BUILD.bat exit code>
     P="$T/$1"; mkdir -p "$P/runtime" "$P/game/data" "$P/game/notes"
     printf '#pragma once\n#define DQIX_VERSION "%s"\n' "$2" > "$P/runtime/version.h"
-    printf '@echo off\r\necho %%2> build-rom-arg.txt\r\nif not exist "%%~2" (echo BUILD FAILED ^(rom^): no ROM at %%2& exit /b 2)\r\necho progress 0.1 Checking the ROM\r\necho progress 0.5 Compiling\r\nif "%s"=="0" (echo x> game\\dqix.exe& (if not exist game\\data\\dqix.nds copy /y "%%~2" game\\data\\dqix.nds >nul)& echo progress 1 Done& exit /b 0)\r\necho BUILD FAILED (compiling): gcc missing\r\nexit /b 1\r\n' "$3" > "$P/BUILD.bat"
+    printf '@echo off\r\necho %%2> build-rom-arg.txt\r\nif not exist "%%~2" (echo BUILD FAILED ^(rom^): no ROM at %%2& exit /b 2)\r\necho progress 0.1 Checking the ROM\r\necho progress 0.5 Compiling\r\nif "%s"=="0" (copy /y okgame.exe game\\dqix.exe >nul& (if not exist game\\data\\dqix.nds copy /y "%%~2" game\\data\\dqix.nds >nul)& echo progress 1 Done& exit /b 0)\r\necho BUILD FAILED (compiling): gcc missing\r\nexit /b 1\r\n' "$3" > "$P/BUILD.bat"
     cp "$T/dqix-launcher.exe" "$SDL/bin/SDL2.dll" "$P/game/"
+    cp "$T/okgame.exe" "$P/"     # what the fake build puts in game/: a program that starts (the launcher tests it after a build)
     echo rom > "$P/game/data/dqix.nds"
     printf 'hd_pack_download = 0\r\n' > "$P/game/settings.ini"
     printf 'Dragon Quest IX Modern v3.2: install fixed.\n' > "$P/game/notes/v3.2.md"
@@ -61,7 +64,7 @@ check $? work_build_failure_shown
 # the release zip's launcher, in the project folder (no launcher in game/ yet): it works in
 # game/, and PLAY starts game\dqix.exe there (it looked next to itself: "error 2")
 project p8 v3.2 0; rm -f "$T/p8/game/dqix-launcher.exe"; cp "$T/dqix-launcher.exe" "$SDL/bin/SDL2.dll" "$T/p8/"
-printf '#include <stdio.h>\nint main(void){FILE*f=fopen("played.txt","w");if(f){fputs("played",f);fclose(f);}return 0;}\n' > "$T/fakegame.c"
+printf '#include <stdio.h>\nint main(int argc,char**argv){(void)argv;if(argc>1)return 0;FILE*f=fopen("played.txt","w");if(f){fputs("played",f);fclose(f);}return 0;}\n' > "$T/fakegame.c"
 $GCC -o "$T/p8/game/dqix.exe" "$T/fakegame.c"
 set +e; (cd "$T/p8" && DQIX_LAUNCHER_HEADLESS=1 DQIX_LAUNCHER_PLAY=1 DQIX_UPDATE_SOURCE=$(winpath "$T/nowhere") $WINE ./dqix-launcher.exe > "$T/out.txt" 2>&1)
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$T/p8/game/played.txt" ] && break; sleep 1; done
@@ -128,5 +131,28 @@ mkdir -p "$T/my roms & co"; echo rom > "$T/my roms & co/Dragon Quest IX (E).nds"
 set +e; launch_rom "$T/p5" "$T/src-v3.2" "$(winpath "$T/my roms & co/Dragon Quest IX (E).nds")"; r=$?
 [ "$r" = 0 ] && grep -q "build=done" "$T/out.txt" && [ -f "$T/p5/rom/dq9-rom.nds" ] && [ -f "$T/p5/game/data/dqix.nds" ] && grep -q 'rom\\dq9-rom.nds' "$T/p5/build-rom-arg.txt"
 check $? work_first_build_from_rom
+
+# A DLL that doesn't load (v4.2: MSYS2's sdl2-compat SDL2.dll without SDL3.dll,
+# 0xc0000142): a stand-in SDL2.dll whose DllMain says no, and a game that needs SDL2
+printf '#include <windows.h>\n__declspec(dllexport) void SDL_GetVersion(void*v){(void)v;}\nBOOL WINAPI DllMain(HINSTANCE h,DWORD r,LPVOID p){(void)h;(void)p;return r!=DLL_PROCESS_ATTACH;}\n' > "$T/bad.c"
+mkdir -p "$T/bad"; $GCC -shared -o "$T/bad/SDL2.dll" "$T/bad.c"
+printf 'typedef struct{unsigned char a,b,c;}V;\n__declspec(dllimport) void SDL_GetVersion(V*);\nint main(void){V v;SDL_GetVersion(&v);return 0;}\n' > "$T/sdlgame.c"
+$GCC -o "$T/sdlgame.exe" "$T/sdlgame.c" "$SDL/bin/SDL2.dll"
+
+# the build puts it in game/ (renamed aside, as a DLL in use can be): the launcher's test
+# after the build sees the game doesn't start and puts the SDL2.dll from before back
+project p9 v3.2 0; rm -f "$T/p9/game/dqix.exe"; cp "$T/sdlgame.exe" "$T/p9/okgame.exe"; cp "$T/bad/SDL2.dll" "$T/p9/bad-SDL2.dll"
+sed -i 's/copy \/y okgame.exe game\\dqix.exe >nul/copy \/y okgame.exe game\\dqix.exe >nul\& move \/y game\\SDL2.dll game\\SDL2-in-use.dll >nul\& copy \/y bad-SDL2.dll game\\SDL2.dll >nul/' "$T/p9/BUILD.bat"
+set +e; launch "$T/p9" "$T/src-v3.2"; r=$?
+[ "$r" = 0 ] && grep -q "build=done" "$T/out.txt" && grep -q "doesn't start" "$T/out.txt" && grep -q "replaced by a working one" "$T/out.txt" \
+    && cmp -s "$T/p9/game/SDL2.dll" "$SDL/bin/SDL2.dll" && cmp -s "$T/p9/game/SDL2.dll.broken" "$T/bad/SDL2.dll"
+check $? work_build_puts_back_a_dll_that_loads
+
+# the release zip's launcher (the rescuer), the game folder's launcher not starting
+# (that DLL beside it): its own SDL2.dll goes there, and it is handed over to
+project p10 v3.2 0; cp "$T/dqix-launcher.exe" "$SDL/bin/SDL2.dll" "$T/p10/"; cp "$T/bad/SDL2.dll" "$T/p10/game/SDL2.dll"
+set +e; (cd "$T/p10" && DQIX_LAUNCHER_HEADLESS=1 DQIX_UPDATE_SOURCE=$(winpath "$T/src-v3.2") $WINE ./dqix-launcher.exe > "$T/out.txt" 2>&1)
+grep -q "replaced by a working one" "$T/out.txt" && cmp -s "$T/p10/game/SDL2.dll" "$SDL/bin/SDL2.dll" && cmp -s "$T/p10/game/SDL2.dll.broken" "$T/bad/SDL2.dll"
+check $? work_rescuer_puts_a_working_dll_and_hands_over
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

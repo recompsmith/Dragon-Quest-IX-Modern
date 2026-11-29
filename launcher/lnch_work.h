@@ -24,3 +24,6 @@ void work_stop(void);
 void work_news_language(const char* notes_lang);
 void work_settings_changed(void);         /* mode or HD pack choice changed: what PLAY waits for changes */
 void work_set_rom(const char* path_utf8); /* the ROM chosen on the first launch: copied to rom/, then built */
+/* Windows: the SDL2.dll this launcher runs on (it works) put into `dir` in
+ * place of a different one (kept as SDL2.dll.broken); 1 if it was */
+int lnch_put_own_sdl(const char* dir);
