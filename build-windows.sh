@@ -15,6 +15,7 @@ make -j"$(nproc)" -f build.mk OS=Windows_NT GEN=$D/build/recomp GEN7=$D/build/re
      CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$(sdl2-config --cflags)" SDL_LIBS="-lSDL2" \
      LDFLAGS="-static-libgcc -Wl,--stack,67108864" "$OUT/dqix.exe" core
 cp /ucrt64/bin/SDL2.dll "$OUT/"
+[ -f /ucrt64/bin/SDL3.dll ] && cp /ucrt64/bin/SDL3.dll "$OUT/"   # (MSYS2's SDL2.dll is sdl2-compat: SDL2 over SDL3)
 mkdir -p "$OUT/skins"
 cp skins/*.png skins/*.txt "$OUT/skins/" 2>/dev/null || true     # console photos (View > Console colour)
 mkdir -p "$OUT/fonts"
