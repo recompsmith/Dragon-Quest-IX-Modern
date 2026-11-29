@@ -122,13 +122,19 @@ function Add-Shortcuts([string]$Dest, [bool]$Desktop, [bool]$StartMenu) {
     $game = Join-Path $Dest 'game'
     $exe = Join-Path $game 'dqix.exe'
     $icon = "$exe,0"
+    # through the release zip's launcher when there is one: it starts the game
+    # folder's, and puts it right when that one can't start (a DLL that
+    # doesn't load after an update)
+    $play = $exe; $playDir = $game
+    $root = Join-Path $Dest 'DQIX Launcher.exe'
+    if (Test-Path -LiteralPath $root) { $play = $root; $playDir = $Dest }
     if ($Desktop) {
-        New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk") $exe '' $game $icon 'Play Dragon Quest IX'
+        New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk") $play '' $playDir $icon 'Play Dragon Quest IX'
     }
     if ($StartMenu) {
         $sm = Get-StartMenuFolder
         New-Item -ItemType Directory -Force -Path $sm | Out-Null
-        New-Shortcut (Join-Path $sm "$AppName.lnk") $exe '' $game $icon 'Play Dragon Quest IX'
+        New-Shortcut (Join-Path $sm "$AppName.lnk") $play '' $playDir $icon 'Play Dragon Quest IX'
         New-Shortcut (Join-Path $sm 'Save files.lnk') $game '' $game '' 'The folder with your save file, settings and bug reports'
         $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
         New-Shortcut (Join-Path $sm "Uninstall $AppName.lnk") $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Dest 'tools\uninstall.ps1')`"" $Dest '' "Remove $AppName from this PC"

@@ -283,6 +283,64 @@ static long long file_time(const char* p) {
 /* the build, from the project folder; rom: the ROM relative to it
  * ("game/data/dqix.nds", the copy the last build made, or "rom/dq9-rom.nds|zip"
  * the first time), so no folder name of the player's goes through a shell */
+#ifdef _WIN32
+/* the SDL2.dll this launcher runs on: it works */
+static int own_sdl(wchar_t* out, DWORD n) {
+    HMODULE h = GetModuleHandleW(L"SDL2.dll");
+    DWORD k = h ? GetModuleFileNameW(h, out, n) : 0;
+    return k > 0 && k < n;
+}
+static int same_file_bytes(const wchar_t* a, const wchar_t* b) {
+    FILE* fa = _wfopen(a, L"rb"); FILE* fb = _wfopen(b, L"rb");
+    int same = fa && fb;
+    char ba[65536], bb[65536];
+    while (same) {
+        size_t na = fread(ba, 1, sizeof ba, fa), nb = fread(bb, 1, sizeof bb, fb);
+        if (na != nb || memcmp(ba, bb, na)) same = 0;
+        if (!na) break;
+    }
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return same;
+}
+/* `good` put in place of dir\SDL2.dll (the old one kept as SDL2.dll.broken);
+ * 1 if it was replaced */
+static int put_sdl(const wchar_t* good, const char* dir) {
+    wchar_t t[MAX_PATH], b[MAX_PATH], full[MAX_PATH], gfull[MAX_PATH];
+    swprintf(t, MAX_PATH, L"%hs\\SDL2.dll", dir);
+    swprintf(b, MAX_PATH, L"%hs\\SDL2.dll.broken", dir);
+    if (!GetFullPathNameW(t, MAX_PATH, full, NULL) || !GetFullPathNameW(good, MAX_PATH, gfull, NULL)) return 0;
+    if (!_wcsicmp(full, gfull) || same_file_bytes(gfull, full)) return 0;   /* that one already */
+    MoveFileExW(full, b, MOVEFILE_REPLACE_EXISTING);     /* (in use: renaming still works) */
+    if (!CopyFileW(gfull, full, FALSE)) { MoveFileExW(b, full, MOVEFILE_REPLACE_EXISTING); return 0; }
+    fprintf(stderr, "launcher: SDL2.dll in %s replaced by a working one\n", dir);
+    return 1;
+}
+int lnch_put_own_sdl(const char* dir) {
+    wchar_t own[MAX_PATH];
+    return own_sdl(own, MAX_PATH) && put_sdl(own, dir);
+}
+/* `exe --selftest` here: 1 if it starts (its DLLs load) and says so */
+static int starts(const char* exe) {
+    if (!exists(exe)) return 1;                       /* (nothing to test) */
+    char cmd[128]; snprintf(cmd, sizeof cmd, "\".\\%s\" --selftest", exe);   /* (.\: not one beside this launcher) */
+    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
+    PROCESS_INFORMATION pi;
+    UINT em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);   /* no Windows error window */
+    int ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    SetErrorMode(em);
+    if (!ok) return 0;
+    CloseHandle(pi.hThread);
+    DWORD code = 1;
+    int done = WaitForSingleObject(pi.hProcess, 20000) == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &code);
+    if (!done) TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    if (!done || code) fprintf(stderr, "launcher: %s doesn't start (%#lx)\n", exe, (unsigned long)code);
+    return done && code == 0;
+}
+static int game_starts(void) { return starts("dqix.exe") && starts("dqix-launcher.exe"); }
+#endif
+
 static int do_build(const char* rom) {
     step(&g_m.st.build, ST_RUNNING);
     char t[200]; snprintf(t, sizeof t, "%s", tr("st_building"));
@@ -302,6 +360,13 @@ static int do_build(const char* rom) {
 #endif
     const char* env[] = {"DQIX_NOPAUSE=1", NULL};
     long long before = file_time(me);
+#ifdef _WIN32
+    {   /* a copy of the SDL2.dll we run on (it works), for the test after the build */
+        wchar_t own[MAX_PATH];
+        CreateDirectoryA("../update", NULL);
+        if (own_sdl(own, MAX_PATH)) CopyFileW(own, L"..\\update\\SDL2-good.dll", FALSE);
+    }
+#endif
     int code = run(argv, env, "..", on_build_line, &b);
     if (code != 0) {
         char t2[260];
@@ -312,6 +377,20 @@ static int do_build(const char* rom) {
         step(&g_m.st.build, ST_FAILED);
         return 0;
     }
+#ifdef _WIN32
+    /* The game and its launcher must start after this: a build can put a DLL
+     * beside them that doesn't load (v4.2: MSYS2's sdl2-compat SDL2.dll
+     * without SDL3.dll, 0xc0000142, nothing started any more). Then the
+     * SDL2.dll from before the build goes back, and they are tested again */
+    if (!game_starts()) {
+        int fixed = put_sdl(L"..\\update\\SDL2-good.dll", ".") && game_starts();
+        if (!fixed) {
+            bar(&g_m.in, tr("err_selftest"), "", g_m.in.frac, 2);
+            step(&g_m.st.build, ST_FAILED);
+            return 0;
+        }
+    }
+#endif
     remove("../update/download.zip");                 /* the update is whole now */
     if (file_time(me) != before) SDL_AtomicSet(&g_restart, 1);   /* a new launcher was put in place, or the first one (the root launcher hands over) */
     step(&g_m.st.build, ST_DONE);
