@@ -66,6 +66,7 @@ typedef struct {
                                                        * 7 as 2, solid inside; 8 an item's rarity stars, off their plate; 9 its word's letters) */
     int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
     int snap_field;                                   /* the field shown (no 3D model menu): kept, as the backdrop of the pages that hide it (piece screen 5) */
+    int fade_last;                                    /* the last piece (a fade to black) over everything, the menu too */
     int movie2;                                       /* a movie in two halves, stacked: its sides blurred (draw_movie_sides) */
     float overlay[4];                                 /* where to draw gl_set_overlay()'s picture on the canvas (w 0: not) */
     float icons[4];                                   /* ...and gl_set_icons()' */
