@@ -638,6 +638,26 @@ static int headless(void) {
 #endif
 static int file_here(const char* p) { FILE* f = fopen(p, "rb"); if (f) fclose(f); return f != NULL; }
 
+#ifdef _WIN32
+/* the game folder's launcher started, without Windows' error window: 1 if
+ * it runs (or ended fine) after 4 s, 0 if it couldn't start or ended at once
+ * with an error */
+static int handover_ok(void) {
+    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
+    PROCESS_INFORMATION pi;
+    char cmd[] = "\".\\" LAUNCHER_EXE "\"";      /* (.\: CreateProcess looks in our own folder first) */
+    UINT em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    int ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    SetErrorMode(em);
+    if (!ok) return 0;
+    CloseHandle(pi.hThread);
+    DWORD code = STILL_ACTIVE;
+    int ended = WaitForSingleObject(pi.hProcess, 4000) == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    return !ended || code == 0;
+}
+#endif
+
 /* the game folder: every path after this is relative to it. Started from the
  * project folder (the release zip's ready-made launcher, next to BUILD.bat):
  * the game folder's own launcher (rebuilt with every update) takes over when
@@ -662,24 +682,13 @@ static int to_own_folder(void) {
     CreateDirectoryA("game", NULL);
     if (!SetCurrentDirectoryA("game")) return 0;
     if (file_here(LAUNCHER_EXE)) {
-        STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-        PROCESS_INFORMATION pi;
-        char cmd[] = "\"" LAUNCHER_EXE "\"";
-        /* it may not start: a DLL beside it that can't load (MSYS2's
-         * sdl2-compat SDL2.dll without its SDL3.dll, v4.2: 0xc0000142).
-         * Without Windows' error window it ends at once; then this one,
-         * which has its own SDL2.dll, works here instead (and its update
-         * puts the game folder right) */
-        UINT em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-        int ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-        SetErrorMode(em);
-        if (ok) {
-            CloseHandle(pi.hThread);
-            DWORD code = STILL_ACTIVE;
-            int ended = WaitForSingleObject(pi.hProcess, 4000) == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &code);
-            CloseHandle(pi.hProcess);
-            if (!ended || code == 0) return 2;
-        }
+        /* The rescuer: it may not start (a DLL beside it that can't load:
+         * v4.2's sdl2-compat SDL2.dll without its SDL3.dll, 0xc0000142; a
+         * file missing...). Then our own SDL2.dll, which works (we run on
+         * it), goes beside it and it is tried once more; if it still won't,
+         * this one works here instead, and its update puts the folder right */
+        if (handover_ok()) return 2;
+        if (lnch_put_own_sdl(".") && handover_ok()) return 2;
     }
 #else
     mkdir("game", 0755);
@@ -747,7 +756,7 @@ static int single_instance(void) {
 }
 
 int main(int argc, char** argv) {
-    (void)argc; (void)argv;
+    if (argc > 1 && !strcmp(argv[1], "--selftest")) return 0;   /* lnch_work.c: it starts at all (its DLLs load) */
     SDL_SetMainReady();
     if (getenv("DQIX_LAUNCHER_HEADLESS")) return headless();
     int where = to_own_folder();
