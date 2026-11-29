@@ -63,7 +63,9 @@ Claude.
   controller, game paused.
 - **PC-style start**: the logos are skipped.
 - **Launcher**: news, updates, the HD pack, options and keys in one window;
-  PLAY starts the game once everything is ready.
+  PLAY starts the game once everything is ready. On Windows the game and the
+  launcher start again after an update (SDL2.dll and SDL3.dll both beside the
+  game).
 - **Modern title screen**: the opening movie plays behind "Start your
   adventure", and the adventure log menu sits small at the bottom right.
   **HD title picture** with the logo in the game's language (with the HD
@@ -191,6 +193,9 @@ F10 bug report, Ctrl+G gold farming. Everything can be changed in
   TitanFr199): the build tools are fully updated first, a lock left by a
   stopped build is removed, and the tools are checked before building. If you
   are stuck on an error, run the install again from the latest version.
+- **The game won't start after an update (error 0xc0000142, Windows)**: copy
+  **SDL2.dll** from the top of the game's folder into its **game** folder
+  (replace the file), then open **DQIX Launcher.exe**: it updates to v4.3.
 - **In the game**: press **F10**, a report is saved in `game\reports\`.
 
 Ask your questions on [Discord](https://discord.gg/z9X9PH8AH4).
@@ -262,7 +267,9 @@ avec l'aide de Claude.
   la manette, jeu en pause.
 - **Démarrage façon PC** : les logos sont passés.
 - **Lanceur** : actualités, mises à jour, pack HD, options et touches dans une
-  seule fenêtre ; JOUER lance le jeu quand tout est prêt.
+  seule fenêtre ; JOUER lance le jeu quand tout est prêt. Sous Windows, le jeu
+  et le lanceur redémarrent après une mise à jour (SDL2.dll et SDL3.dll tous
+  deux à côté du jeu).
 - **Écran titre moderne** : le film d'ouverture joue derrière « Commencer
   l'aventure », et le menu du journal d'aventure se place en petit en bas à
   droite. **Image du titre en HD** avec le logo dans la langue du jeu (avec le
@@ -401,6 +408,10 @@ change dans **Jeu > Commandes**.
   mis à jour en entier, un verrou laissé par une compilation interrompue est
   retiré, et les outils sont vérifiés avant de compiler. Si vous restez bloqué
   sur une erreur, relancez l'installation depuis la dernière version.
+- **Le jeu ne démarre plus après une mise à jour (erreur 0xc0000142,
+  Windows)** : copiez **SDL2.dll** de la racine du dossier du jeu vers son
+  dossier **game** (remplacez le fichier), puis ouvrez **DQIX Launcher.exe** :
+  il passe en v4.3.
 - **Dans le jeu** : appuyez sur **F10**, un rapport est enregistré dans
   `game\reports\`.
 
