@@ -2,7 +2,7 @@
 /* The launcher's key screen (launcher/lnch_keys.c over runtime/controls.c):
  * what a key or button pressed while waiting does, and the controls.ini it
  * writes is the one the game reads. Run by tests/launcher/run.sh in a mktemp -d
- * folder; needs SDL2's headers and library (names of keys), no window. */
+ * folder; needs SDL3's headers and library (names of keys), no window. */
 #include "lnch_keys.h"
 #include "controls.h"
 #include <stdio.h>
@@ -35,23 +35,23 @@ static void keys_taken_key_swaps(int* okp) {
 static void keys_modifiers_only_for_the_programs_actions(int* okp) {
     int ok = 1;
     controls_defaults();
-    CHECK(keys_take_key(CA_SHOT, 0, SDL_SCANCODE_S, KMOD_LCTRL) == KEYS_SET);
+    CHECK(keys_take_key(CA_SHOT, 0, SDL_SCANCODE_S, SDL_KMOD_LCTRL) == KEYS_SET);
     CHECK(g_ctl_key[CA_SHOT][0] == (SDL_SCANCODE_S | CTL_MOD_CTRL));
-    CHECK(keys_take_key(CA_A, 0, SDL_SCANCODE_K, KMOD_LSHIFT) == KEYS_SET);   /* a DS button: the key alone */
+    CHECK(keys_take_key(CA_A, 0, SDL_SCANCODE_K, SDL_KMOD_LSHIFT) == KEYS_SET);   /* a DS button: the key alone */
     CHECK(g_ctl_key[CA_A][0] == SDL_SCANCODE_K);
-    CHECK(keys_take_key(CA_A, 1, SDL_SCANCODE_LSHIFT, KMOD_LSHIFT) == KEYS_SET);   /* Shift itself, as a key */
+    CHECK(keys_take_key(CA_A, 1, SDL_SCANCODE_LSHIFT, SDL_KMOD_LSHIFT) == KEYS_SET);   /* Shift itself, as a key */
     CHECK(g_ctl_key[CA_A][1] == SDL_SCANCODE_LSHIFT);
     *okp = ok;
 }
 static void keys_pad_button_and_triggers(int* okp) {
     int ok = 1;
     controls_defaults();
-    CHECK(keys_take_pad(CA_FAST, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) == KEYS_SET);
-    CHECK(g_ctl_pad[CA_FAST] == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER && g_ctl_pad[CA_R] == CTL_NONE);   /* R had it: gets FAST's none */
-    CHECK(keys_trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 30000) == CTL_PAD_LT);
-    CHECK(keys_trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 30000) == CTL_PAD_RT);
-    CHECK(keys_trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 2000) == CTL_NONE);   /* barely touched */
-    CHECK(keys_trigger(SDL_CONTROLLER_AXIS_LEFTX, 30000) == CTL_NONE);        /* a stick: walking, fixed */
+    CHECK(keys_take_pad(CA_FAST, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) == KEYS_SET);
+    CHECK(g_ctl_pad[CA_FAST] == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER && g_ctl_pad[CA_R] == CTL_NONE);   /* R had it: gets FAST's none */
+    CHECK(keys_trigger(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 30000) == CTL_PAD_LT);
+    CHECK(keys_trigger(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000) == CTL_PAD_RT);
+    CHECK(keys_trigger(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 2000) == CTL_NONE);   /* barely touched */
+    CHECK(keys_trigger(SDL_GAMEPAD_AXIS_LEFTX, 30000) == CTL_NONE);        /* a stick: walking, fixed */
     *okp = ok;
 }
 static void keys_saved_file_is_the_games(int* okp) {
