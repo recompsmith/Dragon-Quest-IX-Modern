@@ -6179,7 +6179,11 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     if (!g_hdtext_on) return 0;
     int e = caract_screen(), et = e == 2 ? 1 : 0, eb = !et;   /* (the top screen: the equipment's engine; the stats the other's) */
     if (!e) return 0;
-    set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 5, 5, v->cw - 10, v->ch - 10);   /* the backdrop: one dark window */
+    set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 0, 0, v->cw, v->ch);   /* the backdrop: dark (no field seen yet) */
+    {   /* ...and the field as last seen, blurred, darker, filling the canvas (as the mockup) */
+        float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);
+        bestiary_piece(v, 5, -(float)wide_side_target(), 0, fw, 192, 50, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+    }
     char idl[4][112], right[1600], left[600], title[112], page[32], nameb[112], eq[8][112];
     uint32_t rgb = 0xFFFFFF;
     hdtext_text(eb, 128, 4, 254, 162, right, sizeof right, &rgb, NULL, NULL, 0);
@@ -6893,6 +6897,11 @@ static void present_gl(void) {
     mapmarks_hover(-1, -1);
     map_overlay(&v, g_win, (pow >> 15) & 1);
     if (g_movie2) { memset(v.overlay, 0, sizeof v.overlay); memset(v.icons, 0, sizeof v.icons); memset(v.layer, 0, sizeof v.layer); }   /* (the movie alone) */
+    {   /* the field shown (not a menu with a 3D model, not fading): kept for Attributes' backdrop */
+        uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
+        int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
+        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen();
+    }
     gl_present(&v);
     window_shot_hook(w, h, 0);
     SDL_GL_SwapWindow(g_win);

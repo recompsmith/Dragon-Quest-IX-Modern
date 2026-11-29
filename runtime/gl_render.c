@@ -636,6 +636,9 @@ static const char* FS_COPY =
     "    float red = smoothstep(0.23, 0.25, r.r) * smoothstep(0.56, 0.54, r.r) * smoothstep(0.06, 0.08, r.g) * smoothstep(0.22, 0.2, r.g) * smoothstep(0.03, 0.01, r.b);\n"   /* (the dark reds over the tabs) */
     "    vec4 o = vec4(r, 1.0); o = mix(o, vec4(0.0), max(max(tan, under), max(cream, red * float(u_mode == 19)))); o = mix(o, vec4(0.0), cell); o = mix(o, vec4(0.0), edge);\n"   /* (its cream edge left out: the window's own line round it) */
     "    o_color = vec4(o.rgb * o.a, o.a) * c.a; return; }\n"
+    "  if (u_mode == 50) { vec3 b = vec3(0.0); float lod = log2(float(textureSize(u_src, 0).y) / 192.0) + 2.5;\n"   /* (the field as last seen, blurred and darker: a page's backdrop, as its mockup) */
+    "    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) b += textureLod(u_src, v_uv + vec2(i, j) * vec2(u_ds.x, 1.0 / 192.0) * 3.0, lod).rgb;\n"
+    "    o_color = vec4(b / 25.0 * 0.58, 1.0); return; }\n"
     "  if (u_mode == 37) { vec3 b = vec3(0.0); float lod = log2(float(textureSize(u_src, 0).y) / 384.0) + 3.0;\n"   /* (blurred and darkened: the sides round the title's movie, as draw_movie_sides()) */
     "    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) b += textureLod(u_src, v_uv + vec2(i, j) * u_ds * 8.0, lod).rgb;\n"
     "    o_color = vec4(b / 25.0 * 0.45, 1.0); return; }\n"
@@ -944,6 +947,7 @@ typedef struct {
     int valid;
 } Fb3D;
 static Fb3D g_fb[2];
+static GLuint snap_tex, snap_fbo; static int snap_w, snap_h, snap_ok;   /* the field as last seen (snap_field) */
 static GLuint odepth_fbo, odepth_tex, ocolor_tex;              /* the depth and colour of the solid polygons alone (thin dark lines: none in flames and glows) */
 static int g_fb_latest = -1, g_fb_shown = -1;                  /* rendered last / visible this frame */
 static int g_fb_w, g_fb_h;                                     /* one DS screen at scale */
@@ -2616,10 +2620,12 @@ static void draw_pieces(const GlPresent* v, GLuint src, int from, int to) {
     for (int i = from; i < to && i < v->npiece && i < GL_MAX_PIECES; i++) {
         const float* q = v->piece[i];
         if (q[2] <= 0 || q[3] <= 0) continue;
-        int alone3d = q[4] > 3.5f;                                /* 4: the 3D alone (the monster list's monster, without its box) */
-        if (alone3d && !(g_fb_shown >= 0 && g_fb[g_fb_shown].valid)) continue;
-        p_glBindTexture(GL_TEXTURE_2D, alone3d ? g_fb[g_fb_shown].post : q[4] > 1.5f && texs[1] ? texs[1] : src);   /* 2, 3: the 3D screen's 2D alone */
-        if (alone3d) { p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); }
+        int snap = q[4] > 4.5f, alone3d = q[4] > 3.5f;            /* 4: the 3D alone (the monster list's monster, without its box); 5: the field as last seen */
+        if (snap && !snap_ok) continue;
+        if (alone3d && !snap && !(g_fb_shown >= 0 && g_fb[g_fb_shown].valid)) continue;
+        p_glBindTexture(GL_TEXTURE_2D, snap ? snap_tex : alone3d ? g_fb[g_fb_shown].post : q[4] > 1.5f && texs[1] ? texs[1] : src);   /* 2, 3: the 3D screen's 2D alone */
+        if (snap) { p_glGenerateMipmap(GL_TEXTURE_2D); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); }
+        else if (alone3d) { p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); }
         /* canvas (DS pixels, y down) -> window pixels -> NDC (y up); the rect's origin is its bottom left */
         float x0 = v->ox + q[0] * v->sc, y1 = v->oy + (q[1] + q[3]) * v->sc;
         p_glUniform4f(loc_rect, x0 / (float)v->win_w * 2 - 1, 1 - y1 / (float)v->win_h * 2,
@@ -2771,6 +2777,24 @@ static void draw_round(const GlPresent* v) {
 
 /* Draw the screens (and the console, if chosen) into the window. Call once
  * per emulated frame: the motion blur advances with every call. */
+/* the field as last seen (its 3D), kept for the pages that hide it (a piece
+ * of screen 5: Attributes' backdrop, blurred, darker) */
+static void snap_field(void) {
+    if (g_fb_shown < 0 || !g_fb[g_fb_shown].valid || g_fb3_w <= 0 || g_fb_h <= 0) return;
+    if (!snap_tex || snap_w != g_fb3_w || snap_h != g_fb_h) {
+        if (snap_tex) { p_glDeleteTextures(1, &snap_tex); p_glDeleteFramebuffers(1, &snap_fbo); }
+        snap_w = g_fb3_w; snap_h = g_fb_h;
+        snap_tex = new_tex(GL_RGBA8, snap_w, snap_h, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+        p_glGenFramebuffers(1, &snap_fbo);
+        p_glBindFramebuffer(GL_FRAMEBUFFER, snap_fbo);
+        p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, snap_tex, 0);
+    }
+    p_glBindFramebuffer(GL_READ_FRAMEBUFFER, g_fb[g_fb_shown].post_fbo);
+    p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap_fbo);
+    p_glBlitFramebuffer(0, 0, snap_w, snap_h, 0, 0, snap_w, snap_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    snap_ok = 1;
+}
 void gl_present(const GlPresent* v) {
     if (v->held && !held_tex) {                                   /* nothing kept yet: black */
         p_glBindFramebuffer(GL_FRAMEBUFFER, 0); p_glViewport(0, 0, v->win_w, v->win_h);
@@ -2778,6 +2802,7 @@ void gl_present(const GlPresent* v) {
         return;
     }
     int ghost = v->lcd && v->ghost;
+    if (v->snap_field && !v->held && !v->again) snap_field();
     GLuint src = v->held ? held_tex : final_tex;
     if (v->held) ghost = 0;
     else if (ghost && v->again && ghost_cur >= 0) src = ghost_tex[ghost_cur];   /* a second window: this frame's blur as it is */
