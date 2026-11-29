@@ -2,7 +2,7 @@
 #   GEN  = generated ARM9 C (recomp/build.py --hle hle.txt)
 #   GEN7 = generated ARM7 C (recomp/arm7.py --hle hle7.txt)
 #   FRONTEND = sdl (window, input, sound) or none (headless: frame dumps, scripted input)
-#   SDL_CFLAGS / SDL_LIBS default to sdl2-config when FRONTEND=sdl
+#   SDL_CFLAGS / SDL_LIBS default to pkg-config sdl3 when FRONTEND=sdl
 GEN ?= ../build/recomp
 GEN7 ?= ../build/recomp7
 CC ?= gcc
@@ -15,8 +15,8 @@ RT = $(wildcard runtime/*.c)
 RT := $(filter-out runtime/stub_runtime.c runtime/frontend_%.c runtime/gl_render.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c runtime/exe_main.c,$(RT)) runtime/frontend_$(FRONTEND).c
 
 ifeq ($(FRONTEND),sdl)
-SDL_CFLAGS ?= $(shell sdl2-config --cflags)
-SDL_LIBS ?= $(shell sdl2-config --libs)
+SDL_CFLAGS ?= $(shell pkg-config --cflags sdl3)
+SDL_LIBS ?= $(shell pkg-config --libs sdl3)
 RT += runtime/gl_render.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c
 endif
 

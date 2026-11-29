@@ -1,6 +1,6 @@
 @echo off
 rem One-click PC build of Dragon Quest IX. Installs the free MSYS2 toolchain the first time
-rem (C compiler, SDL2, Python), then builds dqix.exe into ..\build\pc. Safe to run again after updates.
+rem (C compiler, SDL3, Python), then builds dqix.exe into ..\build\pc. Safe to run again after updates.
 setlocal
 cd /d "%~dp0"
 set MSYSROOT=C:\msys64
@@ -17,7 +17,7 @@ echo Installing build tools ^(first time only^)...
 tasklist /FI "IMAGENAME eq pacman.exe" 2>nul | find /i "pacman.exe" >nul || if exist "%MSYSROOT%\var\lib\pacman\db.lck" del /f /q "%MSYSROOT%\var\lib\pacman\db.lck"
 "%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm --ignore mingw-w64-ucrt-x86_64-SDL2,mingw-w64-ucrt-x86_64-sdl2-compat"
 "%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm --ignore mingw-w64-ucrt-x86_64-SDL2,mingw-w64-ucrt-x86_64-sdl2-compat"
-"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -S --noconfirm --needed make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-yaml"
+"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -S --noconfirm --needed make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-yaml"
 set MSYSTEM=UCRT64
 set CHERE_INVOKING=1
 "%MSYSROOT%\usr\bin\bash.exe" -lc "./build-windows.sh"
