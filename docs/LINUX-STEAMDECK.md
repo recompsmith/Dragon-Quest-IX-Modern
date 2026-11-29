@@ -7,10 +7,11 @@ Comme sur Windows, le jeu est fabriqué sur votre machine à partir de la ROM
 environ 3 Go libres et Internet la première fois.
 
 Le script `BUILD.sh` vérifie ce qu'il manque pour compiler : un compilateur C,
-`make`, les fichiers de SDL2 et PyYAML. Il télécharge ce qui manque, une seule
+`make`, les fichiers de SDL3 et PyYAML. Il télécharge ce qui manque, une seule
 fois, dans `build/linux-tools`, soit environ 90 Mo sur un Steam Deck. Rien n'est
 installé dans le système et aucun mot de passe n'est demandé. Il faut seulement
-Python 3 et SDL2, que SteamOS et la plupart des distributions ont déjà.
+Python 3 et SDL3, que SteamOS et la plupart des distributions récentes ont déjà
+(sinon, celui que Steam apporte est copié à côté du jeu).
 
 ## Steam Deck
 
@@ -64,11 +65,11 @@ Python 3 et SDL2, que SteamOS et la plupart des distributions ont déjà.
 
 ## Linux (PC de bureau)
 
-1. Installez Python 3 et SDL2 s'ils ne sont pas déjà là, puis, si vous le
+1. Installez Python 3 et SDL3 s'ils ne sont pas déjà là, puis, si vous le
    souhaitez, gcc et make. Exemples :
-   - Debian / Ubuntu : `sudo apt install python3 python3-yaml libsdl2-dev gcc make`
-   - Fedora : `sudo dnf install python3 python3-pyyaml SDL2-devel gcc make`
-   - Arch : `sudo pacman -S python python-yaml sdl2 gcc make`
+   - Debian / Ubuntu : `sudo apt install python3 python3-yaml libsdl3-dev gcc make` (Ubuntu 25.04+ / Debian 13+)
+   - Fedora : `sudo dnf install python3 python3-pyyaml SDL3-devel gcc make`
+   - Arch : `sudo pacman -S python python-yaml sdl3 gcc make`
 
    Sans ces paquets, `BUILD.sh` télécharge lui-même ce qui manque.
 2. Mettez votre ROM dans le dossier `rom`, puis lancez `sh BUILD.sh` (ou
@@ -92,9 +93,10 @@ As on Windows, the game is built on your machine from the ROM (`.nds`) of
 Internet the first time.
 
 `BUILD.sh` fetches what this computer lacks to build the game (a C compiler,
-make, SDL2's headers, PyYAML) once into `build/linux-tools`, about 90 MB on a
+make, SDL3's headers, PyYAML) once into `build/linux-tools`, about 90 MB on a
 Steam Deck. Nothing is installed in the system and no password is asked. It
-only needs Python 3 and SDL2, which SteamOS and most distributions already have.
+only needs Python 3 and SDL3, which SteamOS and most recent distributions already have
+(otherwise the copy Steam brings is put beside the game).
 
 ## Steam Deck
 
@@ -122,8 +124,8 @@ Keyboard > Esc.
 
 ## Linux desktop
 
-Install Python 3 and SDL2 if missing, and optionally gcc, make, PyYAML and
-SDL2's development package (examples above). Without them `BUILD.sh` fetches
+Install Python 3 and SDL3 if missing, and optionally gcc, make, PyYAML and
+SDL3's development package (examples above). Without them `BUILD.sh` fetches
 what it needs. Put your ROM in `rom` and run `sh BUILD.sh` (or
 `sh BUILD.sh /path/to/rom.nds`), then play with `game/play.sh`.
 
