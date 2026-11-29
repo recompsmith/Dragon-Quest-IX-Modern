@@ -93,7 +93,7 @@ static Face* face(int font, float pxf) {
     if (f->tex) {
         SDL_UpdateTexture(f->tex, NULL, px32, ATLAS * 4);
         SDL_SetTextureBlendMode(f->tex, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(f->tex, SDL_ScaleModeLinear);
+        SDL_SetTextureScaleMode(f->tex, SDL_SCALEMODE_LINEAR);
     }
     free(px32);
     if (!f->tex) return NULL;
@@ -168,15 +168,15 @@ float ui_text(int font, float px, float x, float y, Col c, const char* s, float 
             stbtt_packedchar* g = glyph(f, utf8_next(&p));
             int idx = (int)(g - (g >= f->extra ? f->extra : f->latin));
             stbtt_GetPackedQuad(g >= f->extra && g < f->extra + NEXTRA ? f->extra : f->latin, ATLAS, ATLAS, idx, &px, &py, &q, 0);
-            SDL_Rect src = {(int)(q.s0 * ATLAS), (int)(q.t0 * ATLAS), (int)((q.s1 - q.s0) * ATLAS + 0.5f), (int)((q.t1 - q.t0) * ATLAS + 0.5f)};
+            SDL_FRect src = {(float)(int)(q.s0 * ATLAS), (float)(int)(q.t0 * ATLAS), (float)(int)((q.s1 - q.s0) * ATLAS + 0.5f), (float)(int)((q.t1 - q.t0) * ATLAS + 0.5f)};
             SDL_FRect dst = {q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0};
-            if (src.w > 0 && src.h > 0) SDL_RenderCopyF(R, f->tex, &src, &dst);
+            if (src.w > 0 && src.h > 0) SDL_RenderTexture(R, f->tex, &src, &dst);
         }
     }
     return w + bold;
 }
 
-static SDL_Color sc(Col c) { SDL_Color s = {c.r, c.g, c.b, c.a}; return s; }
+static SDL_FColor sc(Col c) { SDL_FColor s = {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f}; return s; }   /* (SDL3: vertex colours in 0..1) */
 static Col mix(Col a, Col b, float t) {
     Col c = {(Uint8)(a.r + (b.r - a.r) * t), (Uint8)(a.g + (b.g - a.g) * t), (Uint8)(a.b + (b.b - a.b) * t), (Uint8)(a.a + (b.a - a.a) * t)};
     return c;
@@ -246,7 +246,7 @@ SDL_Texture* ui_load_picture_mem(const unsigned char* data, int size, int* w, in
     unsigned char* px = stbi_load_from_memory(data, size, w, h, &n, 4);
     if (!px) return NULL;
     SDL_Texture* t = SDL_CreateTexture(R, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, *w, *h);
-    if (t) { SDL_UpdateTexture(t, NULL, px, *w * 4); SDL_SetTextureScaleMode(t, SDL_ScaleModeBest); }
+    if (t) { SDL_UpdateTexture(t, NULL, px, *w * 4); SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR); }
     stbi_image_free(px);
     return t;
 }
@@ -254,9 +254,9 @@ SDL_Texture* ui_load_picture_mem(const unsigned char* data, int size, int* w, in
 void ui_picture_cover(SDL_Texture* t, int tw, int th, float x, float y, float w, float h) {
     float s = fmaxf(w / tw, h / th);                    /* fills the area, the picture's middle kept */
     float sw = w / s, sh = h / s;
-    SDL_Rect src = {(int)((tw - sw) / 2), (int)((th - sh) / 2), (int)sw, (int)sh};
+    SDL_FRect src = {(float)(int)((tw - sw) / 2), (float)(int)((th - sh) / 2), (float)(int)sw, (float)(int)sh};
     SDL_FRect dst = {x, y, w, h};
-    SDL_RenderCopyF(R, t, &src, &dst);
+    SDL_RenderTexture(R, t, &src, &dst);
 }
 
 void ui_stars(float x, float y, float w, float h) {
@@ -273,10 +273,13 @@ void ui_stars(float x, float y, float w, float h) {
 }
 
 int ui_save_png(const char* path, int w, int h) {
-    unsigned char* px = malloc((size_t)w * h * 4);
-    if (!px) return 0;
-    int ok = SDL_RenderReadPixels(R, NULL, SDL_PIXELFORMAT_ABGR8888, px, w * 4) == 0
-          && stbi_write_png(path, w, h, 4, px, w * 4);
-    free(px);
+    SDL_Surface* got = SDL_RenderReadPixels(R, NULL);       /* (SDL3: a surface in the renderer's format) */
+    SDL_Surface* s = got ? SDL_ConvertSurface(got, SDL_PIXELFORMAT_ABGR8888) : NULL;
+    SDL_DestroySurface(got);
+    if (!s) return 0;
+    if (s->w < w) w = s->w;
+    if (s->h < h) h = s->h;
+    int ok = stbi_write_png(path, w, h, 4, s->pixels, s->pitch);
+    SDL_DestroySurface(s);
     return ok;
 }

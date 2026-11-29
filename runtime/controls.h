@@ -3,7 +3,7 @@
  * DS's buttons are actions too; Esc (the in-game menu) and Alt+Enter
  * (fullscreen) stay fixed, and so do the sticks (walking, the camera). */
 #pragma once
-#include "SDL.h"
+#include <SDL3/SDL.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -39,11 +39,11 @@ void controls_load(void);                      /* controls.ini, or the defaults 
 int controls_save(void);                       /* 0: not written (the launcher says so) */
 
 int controls_key_action(SDL_Scancode sc, Uint16 mod);   /* the action a key press starts, or -1 */
-int controls_key_held(int action, const Uint8* ks);     /* one of its keys is down */
-int controls_pad_held(int action, SDL_GameController* p);
-int controls_pad_down(SDL_GameController* p, int pad);  /* a controller button (or trigger) is down */
-uint16_t controls_ds_keys(const Uint8* ks);             /* the DS's buttons held on the keyboard */
-uint16_t controls_ds_pad(SDL_GameController* p);        /* ... on the controller */
+int controls_key_held(int action, const bool* ks);     /* one of its keys is down */
+int controls_pad_held(int action, SDL_Gamepad* p);
+int controls_pad_down(SDL_Gamepad* p, int pad);  /* a controller button (or trigger) is down */
+uint16_t controls_ds_keys(const bool* ks);             /* the DS's buttons held on the keyboard */
+uint16_t controls_ds_pad(SDL_Gamepad* p);        /* ... on the controller */
 
 void controls_key_name(int key, char* out, size_t n);   /* "Ctrl+R", "Left Shift", "-" */
 void controls_key_label(int key, char* out, size_t n);  /* the same, with the character the key types on this layout ("A" on AZERTY) */
@@ -52,7 +52,7 @@ void controls_pad_name(int pad, char* out, size_t n);   /* "Right face button", 
 enum { CTL_STYLE_GENERIC, CTL_STYLE_PLAYSTATION, CTL_STYLE_XBOX, CTL_STYLE_NINTENDO };
 extern int g_ctl_pad_style;
 extern char g_ctl_pad_label[96];                        /* "DualSense Wireless Controller", or "" */
-void controls_pad_detect(SDL_GameController* p);
+void controls_pad_detect(SDL_Gamepad* p);
 int controls_key_owner(int key, int* slot);             /* the action that has this key, or -1 */
 int controls_pad_owner(int pad);
 /* Give `action` this key (slot 0/1) or controller button; whoever had it gets

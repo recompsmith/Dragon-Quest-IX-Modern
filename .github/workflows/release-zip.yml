@@ -8,7 +8,8 @@
 # order, finds BUILD.sh and game/dqix there).
 #
 # Each zip also gets a ready-made launcher at its top (launcher/): "DQIX Launcher.exe"
-# with SDL2.dll (Windows), dqix-launcher (Linux). It asks for the ROM on the first
+# with SDL3.dll (Windows), dqix-launcher (Linux, SDL3 built in: it needs no
+# SDL of the system's). It asks for the ROM on the first
 # launch and builds; afterwards game/dqix-launcher, rebuilt with every update,
 # takes over. It is built here and never kept in the repository.
 #
@@ -36,28 +37,45 @@ jobs:
       - name: Make the zip
         run: python3 tools/make-release.py out
       - name: Build tools for the launchers
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 libsdl2-dev zip
-      - name: The launcher's tests
-        run: sh tests/launcher/run.sh
-      - name: Windows launcher (mingw, SDL2 from libsdl-org's release)
+        # SDL3 built below (22.04 has no SDL3 package): its build needs the
+        # headers of what it opens at run time (X11, Wayland, sound...)
+        run: |
+          sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 zip cmake ninja-build pkg-config \
+              libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+              libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev \
+              libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libibus-1.0-dev libdrm-dev libgbm-dev
+      - name: SDL3 (libsdl-org's release 3.4.20, pinned)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download release-2.30.9 --repo libsdl-org/SDL --pattern 'SDL2-devel-2.30.9-mingw.tar.gz' --dir sdl
-          echo "b188d165dc4a0372042bff3d0c18e9bb90772581e92a7b8b47b521b47714f75c  sdl/SDL2-devel-2.30.9-mingw.tar.gz" | sha256sum -c   # its SDL2.dll goes into the zip as is
-          tar -xzf sdl/SDL2-devel-2.30.9-mingw.tar.gz -C sdl
-          S=sdl/SDL2-2.30.9/x86_64-w64-mingw32
+          gh release download release-3.4.20 --repo libsdl-org/SDL --pattern 'SDL3-3.4.20.tar.gz' --pattern 'SDL3-devel-3.4.20-mingw.tar.gz' --dir sdl
+          printf '%s\n' "f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f  sdl/SDL3-3.4.20.tar.gz" \
+                        "d2d3bf3fb97a90b22e908a306d7362631ef1bab229d988fe6669595dc29cd9ed  sdl/SDL3-devel-3.4.20-mingw.tar.gz" | sha256sum -c
+          tar -xzf sdl/SDL3-3.4.20.tar.gz -C sdl
+          tar -xzf sdl/SDL3-devel-3.4.20-mingw.tar.gz -C sdl
+          # Linux: a static library, so the launcher runs on any system's SDL or none
+          cmake -S sdl/SDL3-3.4.20 -B sdl/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
+                -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$PWD/sdl/linux"
+          cmake --build sdl/build
+          cmake --install sdl/build
+      - name: The launcher's tests
+        run: PKG_CONFIG_PATH="$PWD/sdl/linux/lib/pkgconfig" sh tests/launcher/run.sh
+      - name: Windows launcher (mingw, SDL3 from libsdl-org's release)
+        run: |
+          S=sdl/SDL3-3.4.20/x86_64-w64-mingw32
           mkdir -p stage/win/DQIX-PC
-          x86_64-w64-mingw32-gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -I "$S/include/SDL2" \
+          x86_64-w64-mingw32-gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -I "$S/include" \
               -o "stage/win/DQIX-PC/DQIX Launcher.exe" launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c \
-              -L "$S/lib" -lSDL2 -lwinhttp -lcomdlg32 -mwindows -lm -static-libgcc
-          cp "$S/bin/SDL2.dll" stage/win/DQIX-PC/
+              -L "$S/lib" -lSDL3 -lwinhttp -lcomdlg32 -mwindows -lm -static-libgcc
+          cp "$S/bin/SDL3.dll" stage/win/DQIX-PC/      # its SDL3.dll goes into the zip as is
       - name: Linux launcher
         run: |
+          export PKG_CONFIG_PATH="$PWD/sdl/linux/lib/pkgconfig"
           mkdir -p stage/linux/DQIX-PC
-          gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime $(sdl2-config --cflags) \
-              -o stage/linux/DQIX-PC/dqix-launcher launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $(sdl2-config --libs) -lm
+          gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime $(pkg-config --cflags sdl3) \
+              -o stage/linux/DQIX-PC/dqix-launcher launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $(pkg-config --static --libs sdl3) -lm
           chmod +x stage/linux/DQIX-PC/dqix-launcher
+          ! ldd stage/linux/DQIX-PC/dqix-launcher | grep -i sdl     # SDL built in
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,7 +87,7 @@ jobs:
           linux="Dragon-Quest-IX-Modern-$TAG-Linux-x64.zip"
           cp "$zip" "$linux"
           zip -q -d "$linux" 'DQIX-PC/*.bat' 'DQIX-PC/tools/*.ps1' || [ $? -eq 12 ]   # 12: nothing left to remove
-          (cd stage/win && zip -q "$GITHUB_WORKSPACE/$name" "DQIX-PC/DQIX Launcher.exe" DQIX-PC/SDL2.dll)
+          (cd stage/win && zip -q "$GITHUB_WORKSPACE/$name" "DQIX-PC/DQIX Launcher.exe" DQIX-PC/SDL3.dll)
           (cd stage/linux && zip -q "$GITHUB_WORKSPACE/$linux" DQIX-PC/dqix-launcher)
           unzip -l "$name" | grep -q "DQIX-PC/DQIX Launcher.exe"
           unzip -l "$linux" | grep -q "DQIX-PC/dqix-launcher"

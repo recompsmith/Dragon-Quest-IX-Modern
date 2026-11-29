@@ -1,6 +1,6 @@
 #!/bin/sh
 # Turn a Dragon Quest IX ROM into the PC game. Run by BUILD.bat (inside MSYS2,
-# UCRT64) or BUILD.sh; also works on Linux with gcc, make, python3 (+ PyYAML) and SDL2.
+# UCRT64) or BUILD.sh; also works on Linux with gcc, make, python3 (+ PyYAML) and SDL3.
 #
 #   tools/build-game.sh <rom.nds>
 #
@@ -29,15 +29,18 @@ fi
 ROM="$1"
 [ -f "$ROM" ] || { echo "No ROM given (or it doesn't exist): $ROM"; exit 1; }
 PY=python3; command -v $PY >/dev/null 2>&1 || PY=python
-# BUILD.bat only warns when pacman fails: check Python (and gcc, make, SDL2 under
+# BUILD.bat only warns when pacman fails: check Python (and gcc, make, SDL3 under
 # MSYS2) here, before anything needs them
 NEED=; command -v $PY >/dev/null 2>&1 || NEED=" Python"; FIX='Install them, then run this again'
 case "$(uname -s)" in MINGW*|MSYS*)
     for t in gcc make; do command -v $t >/dev/null 2>&1 || NEED="$NEED $t"; done
-    command -v sdl2-config >/dev/null 2>&1 || NEED="$NEED SDL2"
+    [ -f /ucrt64/include/SDL3/SDL.h ] && [ -f /ucrt64/bin/SDL3.dll ] || NEED="$NEED SDL3"
     FIX='MSYS2 could not install them: open "MSYS2 UCRT64" from the Start menu, run pacman -Syu (twice if it closes), then try again' ;;
 esac
 [ -z "$NEED" ] || { echo "Missing build tools:$NEED. $FIX."; exit 1; }
+# SDL3: its flags from pkg-config, unless given (BUILD.sh's linux_tools.py, tests)
+SDL_CFLAGS="${SDL_CFLAGS-$(pkg-config --cflags sdl3 2>/dev/null)}"
+SDL_LIBS="${SDL_LIBS:-$(pkg-config --libs sdl3 2>/dev/null || echo -lSDL3)}"
 # a step's title; with DQIX_PROGRESS (BUILD.bat/BUILD.sh --prepare, for RecompLauncher)
 # also a "progress <0-1> <step>" line for the launcher's setup screen
 step() {    # step <fraction> <title>
@@ -130,7 +133,7 @@ MINGW*|MSYS*)
     make_icon "$ROM" build/icon
     # dqixcore.dll: the game again as a library, for the other players' DSes in a session
     make -j"$(nproc)" -f build.mk OS=Windows_NT GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.dll \
-         CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$(sdl2-config --cflags)" SDL_LIBS="-lSDL2" \
+         CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$SDL_CFLAGS" SDL_LIBS="$SDL_LIBS" \
          LDFLAGS="-static-libgcc -Wl,--stack,67108864" RES="$RES" "$EXE" core
     if ! cmp -s "$EXE" game/dqix.exe; then
         cp "$EXE" game/dqix.exe.new
@@ -138,18 +141,34 @@ MINGW*|MSYS*)
         # the shortcuts' icon read again from the new program (Windows 10/11; harmless if missing)
         cmd //c "ie4uinit.exe -show" >/dev/null 2>&1 || true
     fi
-    # only when it changed: the game left open keeps it locked. MSYS2's SDL2.dll
-    # is now sdl2-compat, SDL2 over SDL3: without SDL3.dll beside it the game
-    # and dqix-launcher.exe don't start (0xc0000142)
-    cmp -s /ucrt64/bin/SDL2.dll game/SDL2.dll || cp /ucrt64/bin/SDL2.dll game/
-    if [ -f /ucrt64/bin/SDL3.dll ]; then cmp -s /ucrt64/bin/SDL3.dll game/SDL3.dll || cp /ucrt64/bin/SDL3.dll game/; fi ;;
+    # SDL3.dll beside it, only when it changed (the game left open keeps it
+    # locked). (Before v4.5 the game ran on SDL2.dll: one left there is unused.)
+    [ ! -f game/SDL3.dll ] || cp -f game/SDL3.dll build/SDL3-before.dll    # the one the game ran on, to put back
+    cmp -s /ucrt64/bin/SDL3.dll game/SDL3.dll || cp /ucrt64/bin/SDL3.dll game/
+    # the game must start (every way of updating comes through here: the
+    # launcher, the game's own updater, BUILD.bat): --selftest returns at once
+    # once its DLLs load. A new SDL3.dll that doesn't (v4.2's 0xc0000142 was
+    # such a DLL): the one from before goes back
+    if ! ./game/dqix.exe --selftest >/dev/null 2>&1; then
+        echo "The game doesn't start with the new SDL3.dll: putting back the one from before"
+        [ ! -f build/SDL3-before.dll ] || cp -f build/SDL3-before.dll game/SDL3.dll
+        ./game/dqix.exe --selftest >/dev/null 2>&1 || { echo "error: the game doesn't start (a DLL beside it doesn't load: SDL3.dll)"; exit 1; }
+    fi ;;
 *)
     EXE=game/dqix
     # no make (SteamOS on the Steam Deck): tools/build_nomake.py does build.mk's work
     MK="make -j$(nproc) -f build.mk"
     command -v make >/dev/null 2>&1 || MK="$PY tools/build_nomake.py"
+    # SDL3 from Steam's folder (linux_tools.py: none in the system): a copy
+    # beside the game, found there by the game and the launcher ($ORIGIN)
+    RP=; RPMK=
+    if [ -n "$DQIX_SDL3_SO" ]; then
+        mkdir -p game && cp -f "$DQIX_SDL3_SO" game/libSDL3.so.0
+        RP='-Wl,-rpath,$ORIGIN'; RPMK='-Wl,-rpath,\$$ORIGIN'   # (make: $$, then the recipe's shell: \$)
+    fi
+    case "$MK" in make*) LDF="$RPMK" ;; *) LDF="$RP" ;; esac
     $MK GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
-         CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" "$EXE" core ;;
+         CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$SDL_CFLAGS" SDL_LIBS="$SDL_LIBS" LDFLAGS="$LDF" "$EXE" core ;;
 esac
 
 step 0.9 "Putting the game folder together"
@@ -224,8 +243,8 @@ esac
 # becomes dqix-launcher.old and the new one is put in its place.
 mkdir -p build/pc
 case "$(uname -s)" in
-MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS="$(sdl2-config --cflags) -lSDL2 -lwinhttp -lcomdlg32 -mwindows ${RES:-}" ;;   # RES: the game's icon (make_icon)
-*)            LX=dqix-launcher;     LFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)} ${SDL_LIBS:-$(sdl2-config --libs)}" ;;
+MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS="$SDL_CFLAGS $SDL_LIBS -lwinhttp -lcomdlg32 -mwindows ${RES:-}" ;;   # RES: the game's icon (make_icon)
+*)            LX=dqix-launcher;     LFLAGS="$SDL_CFLAGS $SDL_LIBS ${RP:-}" ;;
 esac
 # shellcheck disable=SC2086
 if gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $LFLAGS -lm; then
