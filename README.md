@@ -103,7 +103,8 @@ Claude.
 - **Use several items at once** (European version, not in battles): a
   "Use several" row under Use for seeds and healing herbs.
 - **Three save slots**: one adventure alone, another with friends; on the
-  title screen L changes the adventure and X names it, also Game > Saves.
+  title screen L changes the adventure and X names it, also Game > Saves; the
+  screen fades to the other adventure's title in the same window.
 - **Autosave** every 10 minutes (option), save backups. **Safer saves**: if
   writing fails (crash, power cut, full disk), `dqix.sav` is no longer left
   empty or cut short; the previous save stays whole.
@@ -307,7 +308,8 @@ avec l'aide de Claude.
   les herbes de soin.
 - **Trois emplacements de sauvegarde** : une aventure en solo, une autre entre
   potes ; sur l'écran titre, L change d'aventure et X la nomme, aussi Jeu >
-  Sauvegardes.
+  Sauvegardes ; l'écran passe en fondu au titre de l'autre aventure, dans la
+  même fenêtre.
 - **Sauvegarde automatique** toutes les 10 minutes (option), copies de
   sauvegarde. **Sauvegardes plus sûres** : si l'écriture échoue (plantage,
   coupure de courant, disque plein), `dqix.sav` ne reste plus vide ou tronqué ;
