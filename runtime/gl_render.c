@@ -12,8 +12,8 @@
  *    where the 3D layer shows and how it blends (gpu2d.c); the composition
  *    pass samples the high-resolution 3D there.
  * Everything is loaded through SDL_GL_GetProcAddress (no link-time GL). */
-#include "SDL.h"
-#include "SDL_opengl.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_opengl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
