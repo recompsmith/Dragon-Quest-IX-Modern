@@ -5807,12 +5807,14 @@ static int xmenu_detect(int a_on_top) {
          * first gap of 10 columns empty in all its lines after the text), over its letters' rows (but the
          * accents': 3 letter pixels a row) with 4 pixels round; the chosen line's letters may be yellow */
         int ly0 = (sep ? sep : top) + 2, ly1 = bot - 2, end = X1 - 2, seen = 0, gap = 0;
-        const uint8_t* hm = g_hdtext_on ? g_hdtext_mask[0] : NULL;   /* (the HD text on: its letters not in the screen's picture; where they are, its mask) */
-        #define XM_INK(i) (XM_INK2(px[i]) || (hm && hm[i]))
+        /* (the HD text on: its letters not in the screen's picture; the game's own letters' ink kept
+         * apart: the band found from them, as without the HD text, the same band both ways) */
+        const uint32_t* hk = g_hdtext_on ? g_hdtext_ink[0] : NULL;
+        #define XM_INK(i) (XM_INK2(px[i]) || (hk && hk[i] && XM_INK2(hk[i] & 0xFFFFFF)))
         for (int x = hx1 + 2; x < X1 - 1; x++) {
             int any = 0;
             for (int y = ly0; y <= ly1 && !any; y++) any = XM_INK(y * 256 + x);
-            if (any) { seen = 1; gap = 0; } else if (seen && ++gap >= (hm ? 6 : 10)) { end = x - gap + 5; break; }   /* (the HD letters' boxes: wider, the gap between the columns narrower) */
+            if (any) { seen = 1; gap = 0; } else if (seen && ++gap >= 10) { end = x - gap + 5; break; }
         }
         int t0 = -1, t1 = -1;                                      /* its letters' rows: the run round the hand's middle */
         for (int y = hy - 9, c0 = -1, c1 = -1; y <= hy + 10; y++) {   /* (the runs of rows apart by 3 or more; the nearest the hand's middle) */
@@ -5825,24 +5827,6 @@ static int xmenu_detect(int a_on_top) {
             }
         }
         if (t0 < 0) { t0 = hy - 3; t1 = hy + 3; }
-        if (hm) {                                                  /* (the HD letters: their boxes, 12 rows a line from the run's top, the hand's line: not the hand's middle, which bobs) */
-            int r0 = -1, r1 = -1;                                  /* (the run of rows with letters nearest the hand's middle) */
-            for (int y = hy - 26, c0 = -1; y <= hy + 15; y++) {
-                int k = 0;
-                if (y >= ly0 && y <= ly1 && y <= hy + 14) for (int x = hx1 + 1; x < end && k < 3; x++) k += hm[y * 256 + x] != 0;
-                if (k >= 3) { if (c0 < 0) c0 = y; continue; }
-                if (c0 >= 0) {
-                    int d = hy < c0 ? c0 - hy : hy >= y ? hy - y + 1 : 0, dn = r0 < 0 ? 999 : hy < r0 ? r0 - hy : hy > r1 ? hy - r1 : 0;
-                    if (d < dn) { r0 = c0; r1 = y - 1; }
-                    c0 = -1;
-                }
-            }
-            if (r0 >= 0 && r1 - r0 >= 9) {
-                int n = (r1 - r0 + 7) / 12, k = (int)floorf((float)(hy - r0) / 12.0f);
-                if (k > n - 1) k = n - 1; if (k < 0) k = 0;
-                t0 = r0 + 12 * k; t1 = t0 + 11;
-            } else if (t1 - t0 > 12) { if (t0 < hy - 6) t0 = hy - 6; if (t1 > hy + 5) t1 = hy + 5; }
-        }
         int tx = hx1 + 1;                                         /* (from 2 before its letters: the hand stays out, the band still while the hand moves) */
         for (int found = 0; tx < end && !found; tx++)
             for (int y = t0; y <= t1 && !found; y++) found = XM_INK(y * 256 + tx);

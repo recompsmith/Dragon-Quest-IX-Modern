@@ -36,6 +36,7 @@ void hdtext_seen(int eng, uint32_t tag, int x, int y, int ink_shown, uint32_t rg
 /* a letter's ink shows at (x, y), where only its ink carries tags (letters drawn into sprites): it shows in all its box */
 void hdtext_seen_ink(int eng, uint32_t tag, int x, int y, uint32_t rgb);
 extern uint8_t g_hdtext_mask[2][256 * 192];   /* 255 where a letter's box shows */
+extern uint32_t g_hdtext_ink[2][256 * 192];   /* where a letter's ink shows: 0xFF000000 | its colour (the game's own letter, as without the HD text) */
 int hdtext_glyphs(int eng, const HdGlyph** out);
 extern int hdtext_lines[16][2], hdtext_nlines, hdtext_gap[16][2];   /* hdtext_text's lines: top row, right end */
 int hdtext_text(int eng, int x0, int y0, int x1, int y1, char* out, int max, uint32_t* rgb, int (*icons)[4], int* nicons, int max_icons);   /* the letters in a box as UTF-8 ("\x01": an icon, its box in icons) */                    /* this frame's letters, in drawing order */

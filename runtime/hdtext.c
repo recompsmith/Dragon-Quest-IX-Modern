@@ -259,6 +259,7 @@ void hook_Memcpy(Cpu* c, void (*orig)(Cpu*)) {
 
 /* ---------------------------------------------------------------- this frame's letters */
 uint8_t g_hdtext_mask[2][256 * 192];
+uint32_t g_hdtext_ink[2][256 * 192];
 #define MAX_SHOWN 4096
 static HdGlyph g_shown[2][MAX_SHOWN];
 static int g_nshown[2];
@@ -266,6 +267,7 @@ static int g_shown_hash[2][MAX_SHOWN * 2];                     /* index + 1 */
 
 void hdtext_frame_start(void) {
     memset(g_hdtext_mask, 0, sizeof g_hdtext_mask);
+    memset(g_hdtext_ink, 0, sizeof g_hdtext_ink);
     memset(g_shown_hash, 0, sizeof g_shown_hash);
     g_nshown[0] = g_nshown[1] = 0;
 }
@@ -290,6 +292,7 @@ static HdGlyph* shown(int eng, uint32_t tag, int x, int y) {
 
 void hdtext_seen(int eng, uint32_t tag, int x, int y, int ink_shown, uint32_t rgb) {
     g_hdtext_mask[eng][y * 256 + x] = 255;
+    if (ink_shown) g_hdtext_ink[eng][y * 256 + x] = 0xFF000000u | rgb;
     HdGlyph* s = shown(eng, tag, x, y);
     if (s) { if (y < s->vy0) s->vy0 = y; if (y > s->vy1) s->vy1 = y; }
     if (s && ink_shown && !s->has_color) { s->color = rgb; s->has_color = 1; }
