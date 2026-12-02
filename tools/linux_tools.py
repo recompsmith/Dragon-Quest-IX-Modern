@@ -108,6 +108,10 @@ if not (have("gcc") or have("cc") or have("clang")):
     # its cache stays in this folder too
     out.append(f'export ZIG_GLOBAL_CACHE_DIR="{D}/zig-cache" ZIG_LOCAL_CACHE_DIR="{D}/zig-cache"')
     out.append(f'export CC="{zig} cc"')
+    # Zig 0.13 knows glibc's symbols up to 2.39: a newer system SDL3 (SteamOS
+    # with glibc 2.43: log10f@GLIBC_2.43...) is refused at link time though the
+    # system has them; the system's libm gives them when the game starts
+    out.append('export DQIX_LDFLAGS="-Wl,--allow-shlib-undefined"')
 elif not have("gcc"):
     out.append(f'export CC="{"cc" if have("cc") else "clang"}"')
 
