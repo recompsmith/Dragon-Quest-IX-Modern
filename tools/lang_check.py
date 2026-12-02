@@ -129,7 +129,7 @@ def texts_in(path):
     # tables: a row's shown names
     if path == "runtime/controls.c":                       # { "id", "Name", bit }, { button, "id", "generic", "PlayStation", "Xbox", "Nintendo" }
         for m in re.finditer(r'\{ "\w+", "([^"]+)", -?\d+ \}', src): add(m.group(1), m.start())
-        for m in re.finditer(r'\{ SDL_CONTROLLER_BUTTON_\w+, "\w+", ((?:"[^"]*"|0)(?:, (?:"[^"]*"|0))*) \}', src):
+        for m in re.finditer(r'\{ SDL_GAMEPAD_BUTTON_\w+, "\w+", ((?:"[^"]*"|0)(?:, (?:"[^"]*"|0))*) \}', src):
             for name in re.findall(r'"([^"]*)"', m.group(1)): add(name, m.start())
         for m in re.finditer(r'"(Controller|none)"', src): pass
     if path == "runtime/hints.c":                          # { "Escape", K_TEXT, "Esc" }: the name on a keyboard key

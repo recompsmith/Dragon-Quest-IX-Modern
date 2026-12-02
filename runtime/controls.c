@@ -56,15 +56,15 @@ void controls_defaults(void) {
     K(CA_JOURNAL, SDL_SCANCODE_J, 0);
 #undef K
     /* the controller by position (like a DS): right = A, bottom = B, top = X, left = Y */
-    g_ctl_pad[CA_A] = SDL_CONTROLLER_BUTTON_B; g_ctl_pad[CA_B] = SDL_CONTROLLER_BUTTON_A;
-    g_ctl_pad[CA_X] = SDL_CONTROLLER_BUTTON_Y; g_ctl_pad[CA_Y] = SDL_CONTROLLER_BUTTON_X;
-    g_ctl_pad[CA_L] = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; g_ctl_pad[CA_R] = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;
-    g_ctl_pad[CA_START] = SDL_CONTROLLER_BUTTON_START; g_ctl_pad[CA_SELECT] = SDL_CONTROLLER_BUTTON_BACK;
-    g_ctl_pad[CA_UP] = SDL_CONTROLLER_BUTTON_DPAD_UP; g_ctl_pad[CA_DOWN] = SDL_CONTROLLER_BUTTON_DPAD_DOWN;
-    g_ctl_pad[CA_LEFT] = SDL_CONTROLLER_BUTTON_DPAD_LEFT; g_ctl_pad[CA_RIGHT] = SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
-    g_ctl_pad[CA_MINIMAP] = SDL_CONTROLLER_BUTTON_RIGHTSTICK;     /* R3 */
-    g_ctl_pad[CA_MENU] = SDL_CONTROLLER_BUTTON_GUIDE;             /* the PS / Xbox / Home button */
-    g_ctl_pad[CA_JOURNAL] = SDL_CONTROLLER_BUTTON_LEFTSTICK;      /* L3 */
+    g_ctl_pad[CA_A] = SDL_GAMEPAD_BUTTON_EAST; g_ctl_pad[CA_B] = SDL_GAMEPAD_BUTTON_SOUTH;
+    g_ctl_pad[CA_X] = SDL_GAMEPAD_BUTTON_NORTH; g_ctl_pad[CA_Y] = SDL_GAMEPAD_BUTTON_WEST;
+    g_ctl_pad[CA_L] = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER; g_ctl_pad[CA_R] = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+    g_ctl_pad[CA_START] = SDL_GAMEPAD_BUTTON_START; g_ctl_pad[CA_SELECT] = SDL_GAMEPAD_BUTTON_BACK;
+    g_ctl_pad[CA_UP] = SDL_GAMEPAD_BUTTON_DPAD_UP; g_ctl_pad[CA_DOWN] = SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+    g_ctl_pad[CA_LEFT] = SDL_GAMEPAD_BUTTON_DPAD_LEFT; g_ctl_pad[CA_RIGHT] = SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
+    g_ctl_pad[CA_MINIMAP] = SDL_GAMEPAD_BUTTON_RIGHT_STICK;     /* R3 */
+    g_ctl_pad[CA_MENU] = SDL_GAMEPAD_BUTTON_GUIDE;             /* the PS / Xbox / Home button */
+    g_ctl_pad[CA_JOURNAL] = SDL_GAMEPAD_BUTTON_LEFT_STICK;      /* L3 */
 }
 
 /* ---------------------------------------------------------------- names */
@@ -79,7 +79,7 @@ void controls_key_name(int key, char* out, size_t n) {
  * layout ("A" for the key in QWERTY's Q place on AZERTY), else its scancode name. */
 void controls_key_label(int key, char* out, size_t n) {
     if (!key) { snprintf(out, n, "-"); return; }
-    SDL_Keycode kc = SDL_GetKeyFromScancode((SDL_Scancode)(key & 0xFFFF));
+    SDL_Keycode kc = SDL_GetKeyFromScancode((SDL_Scancode)(key & 0xFFFF), SDL_KMOD_NONE, false);
     const char* nm = kc > 0x20 && kc != 0x7F && !(kc & SDLK_SCANCODE_MASK) ? SDL_GetKeyName(kc) : NULL;
     if (!nm || !nm[0]) nm = SDL_GetScancodeName((SDL_Scancode)(key & 0xFFFF));
     snprintf(out, n, "%s%s%s%s", key & CTL_MOD_CTRL ? "Ctrl+" : "", key & CTL_MOD_ALT ? "Alt+" : "", key & CTL_MOD_SHIFT ? "Shift+" : "",
@@ -89,27 +89,27 @@ void controls_key_label(int key, char* out, size_t n) {
 /* names: generic, then as printed on PlayStation, Xbox and Nintendo controllers
  * (the buttons are by position, so on a Nintendo one the right button is A) */
 static const struct { int pad; const char* ini; const char* name; const char* ps; const char* xb; const char* nin; } PADS[] = {
-    { SDL_CONTROLLER_BUTTON_B, "b", "Right face button", "Circle", "B", "A" },
-    { SDL_CONTROLLER_BUTTON_A, "a", "Bottom face button", "Cross", "A", "B" },
-    { SDL_CONTROLLER_BUTTON_Y, "y", "Top face button", "Triangle", "Y", "X" },
-    { SDL_CONTROLLER_BUTTON_X, "x", "Left face button", "Square", "X", "Y" },
-    { SDL_CONTROLLER_BUTTON_BACK, "back", "Back / Select", "Create / Share", "View", "-" },
-    { SDL_CONTROLLER_BUTTON_GUIDE, "guide", "Home / Guide", "PS button", "Xbox button", "Home" },
-    { SDL_CONTROLLER_BUTTON_START, "start", "Start", "Options", "Menu", "+" },
-    { SDL_CONTROLLER_BUTTON_LEFTSTICK, "leftstick", "Left stick click", "L3", "Left stick click", "Left stick click" },
-    { SDL_CONTROLLER_BUTTON_RIGHTSTICK, "rightstick", "Right stick click", "R3", "Right stick click", "Right stick click" },
-    { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, "leftshoulder", "Left shoulder", "L1", "LB", "L" },
-    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, "rightshoulder", "Right shoulder", "R1", "RB", "R" },
-    { SDL_CONTROLLER_BUTTON_DPAD_UP, "dpup", "D-pad up", 0, 0, 0 },
-    { SDL_CONTROLLER_BUTTON_DPAD_DOWN, "dpdown", "D-pad down", 0, 0, 0 },
-    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, "dpleft", "D-pad left", 0, 0, 0 },
-    { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, "dpright", "D-pad right", 0, 0, 0 },
-    { SDL_CONTROLLER_BUTTON_MISC1, "misc1", "Share / Capture", "Mute button", "Share", "Capture" },
-    { SDL_CONTROLLER_BUTTON_PADDLE1, "paddle1", "Back paddle 1", "Back button 1", 0, 0 },
-    { SDL_CONTROLLER_BUTTON_PADDLE2, "paddle2", "Back paddle 2", "Back button 2", 0, 0 },
-    { SDL_CONTROLLER_BUTTON_PADDLE3, "paddle3", "Back paddle 3", "Back button 3", 0, 0 },
-    { SDL_CONTROLLER_BUTTON_PADDLE4, "paddle4", "Back paddle 4", "Back button 4", 0, 0 },
-    { SDL_CONTROLLER_BUTTON_TOUCHPAD, "touchpad", "Touchpad click", "Touchpad click", 0, 0 },
+    { SDL_GAMEPAD_BUTTON_EAST, "b", "Right face button", "Circle", "B", "A" },
+    { SDL_GAMEPAD_BUTTON_SOUTH, "a", "Bottom face button", "Cross", "A", "B" },
+    { SDL_GAMEPAD_BUTTON_NORTH, "y", "Top face button", "Triangle", "Y", "X" },
+    { SDL_GAMEPAD_BUTTON_WEST, "x", "Left face button", "Square", "X", "Y" },
+    { SDL_GAMEPAD_BUTTON_BACK, "back", "Back / Select", "Create / Share", "View", "-" },
+    { SDL_GAMEPAD_BUTTON_GUIDE, "guide", "Home / Guide", "PS button", "Xbox button", "Home" },
+    { SDL_GAMEPAD_BUTTON_START, "start", "Start", "Options", "Menu", "+" },
+    { SDL_GAMEPAD_BUTTON_LEFT_STICK, "leftstick", "Left stick click", "L3", "Left stick click", "Left stick click" },
+    { SDL_GAMEPAD_BUTTON_RIGHT_STICK, "rightstick", "Right stick click", "R3", "Right stick click", "Right stick click" },
+    { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, "leftshoulder", "Left shoulder", "L1", "LB", "L" },
+    { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "rightshoulder", "Right shoulder", "R1", "RB", "R" },
+    { SDL_GAMEPAD_BUTTON_DPAD_UP, "dpup", "D-pad up", 0, 0, 0 },
+    { SDL_GAMEPAD_BUTTON_DPAD_DOWN, "dpdown", "D-pad down", 0, 0, 0 },
+    { SDL_GAMEPAD_BUTTON_DPAD_LEFT, "dpleft", "D-pad left", 0, 0, 0 },
+    { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, "dpright", "D-pad right", 0, 0, 0 },
+    { SDL_GAMEPAD_BUTTON_MISC1, "misc1", "Share / Capture", "Mute button", "Share", "Capture" },
+    { SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, "paddle1", "Back paddle 1", "Back button 1", 0, 0 },
+    { SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, "paddle2", "Back paddle 2", "Back button 2", 0, 0 },
+    { SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2, "paddle3", "Back paddle 3", "Back button 3", 0, 0 },
+    { SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, "paddle4", "Back paddle 4", "Back button 4", 0, 0 },
+    { SDL_GAMEPAD_BUTTON_TOUCHPAD, "touchpad", "Touchpad click", "Touchpad click", 0, 0 },
     { CTL_PAD_LT, "lefttrigger", "Left trigger", "L2", "LT", "ZL" },
     { CTL_PAD_RT, "righttrigger", "Right trigger", "R2", "RT", "ZR" },
 };
@@ -128,33 +128,33 @@ void controls_pad_name(int pad, char* out, size_t n) {
     snprintf(out, n, "-");
 }
 
-void controls_pad_detect(SDL_GameController* p) {
+void controls_pad_detect(SDL_Gamepad* p) {
     g_ctl_pad_style = CTL_STYLE_GENERIC; g_ctl_pad_label[0] = 0;
     if (!p) return;
-    const char* nm = SDL_GameControllerName(p);
+    const char* nm = SDL_GetGamepadName(p);
     snprintf(g_ctl_pad_label, sizeof g_ctl_pad_label, "%s", nm ? nm : "Controller");
-    switch (SDL_GameControllerGetType(p)) {
-    case SDL_CONTROLLER_TYPE_PS3: case SDL_CONTROLLER_TYPE_PS4: case SDL_CONTROLLER_TYPE_PS5: g_ctl_pad_style = CTL_STYLE_PLAYSTATION; break;
-    case SDL_CONTROLLER_TYPE_XBOX360: case SDL_CONTROLLER_TYPE_XBOXONE: g_ctl_pad_style = CTL_STYLE_XBOX; break;
-    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO: g_ctl_pad_style = CTL_STYLE_NINTENDO; break;
+    switch (SDL_GetGamepadType(p)) {
+    case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: g_ctl_pad_style = CTL_STYLE_PLAYSTATION; break;
+    case SDL_GAMEPAD_TYPE_XBOX360: case SDL_GAMEPAD_TYPE_XBOXONE: g_ctl_pad_style = CTL_STYLE_XBOX; break;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: g_ctl_pad_style = CTL_STYLE_NINTENDO; break;
     default: break;
     }
 }
 
 /* ---------------------------------------------------------------- state */
-int controls_pad_down(SDL_GameController* p, int pad) {
+int controls_pad_down(SDL_Gamepad* p, int pad) {
     if (!p || pad == CTL_NONE) return 0;
-    if (pad == CTL_PAD_LT) return SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 12000;
-    if (pad == CTL_PAD_RT) return SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 12000;
-    return SDL_GameControllerGetButton(p, (SDL_GameControllerButton)pad) != 0;
+    if (pad == CTL_PAD_LT) return SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000;
+    if (pad == CTL_PAD_RT) return SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000;
+    return SDL_GetGamepadButton(p, (SDL_GamepadButton)pad) != 0;
 }
-int controls_pad_held(int action, SDL_GameController* p) { return controls_pad_down(p, g_ctl_pad[action]); }
+int controls_pad_held(int action, SDL_Gamepad* p) { return controls_pad_down(p, g_ctl_pad[action]); }
 
 static int mods_of(Uint16 mod) {
-    return (mod & KMOD_CTRL ? CTL_MOD_CTRL : 0) | (mod & KMOD_ALT ? CTL_MOD_ALT : 0) | (mod & KMOD_SHIFT ? CTL_MOD_SHIFT : 0);
+    return (mod & SDL_KMOD_CTRL ? CTL_MOD_CTRL : 0) | (mod & SDL_KMOD_ALT ? CTL_MOD_ALT : 0) | (mod & SDL_KMOD_SHIFT ? CTL_MOD_SHIFT : 0);
 }
 
-int controls_key_held(int action, const Uint8* ks) {
+int controls_key_held(int action, const bool* ks) {
     int m = mods_of((Uint16)SDL_GetModState());
     for (int s = 0; s < 2; s++) {
         int k = g_ctl_key[action][s];
@@ -166,12 +166,12 @@ int controls_key_held(int action, const Uint8* ks) {
     return 0;
 }
 
-uint16_t controls_ds_keys(const Uint8* ks) {
+uint16_t controls_ds_keys(const bool* ks) {
     uint16_t b = 0;
     for (int a = 0; a < CA_N_DS; a++) if (controls_key_held(a, ks)) b |= (uint16_t)(1u << g_ctl[a].ds_bit);
     return b;
 }
-uint16_t controls_ds_pad(SDL_GameController* p) {
+uint16_t controls_ds_pad(SDL_Gamepad* p) {
     uint16_t b = 0;
     if (!p) return 0;
     for (int a = 0; a < CA_N_DS; a++) if (controls_pad_held(a, p)) b |= (uint16_t)(1u << g_ctl[a].ds_bit);

@@ -2,7 +2,7 @@
 /* The launcher's key screen: the game's own controls (runtime/controls.c), so
  * the controls.ini it writes is the one the game reads, before the game ever ran. */
 #pragma once
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 enum { KEYS_CANCELLED, KEYS_SET };
 /* a key pressed while an action's key (slot 0 or 1) is asked: Esc cancels; a
