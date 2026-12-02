@@ -277,6 +277,40 @@ int update_download(const char* branch, const char* zip_path, void (*on_bytes)(l
     return ok;
 }
 
+/* A file of a release (its zips), whole or nothing, into dest: from
+ * github.com/<repo>/releases/download/<tag>/<asset> (GitHub sends it on to
+ * its file server, WinHTTP follows). Tests: DQIX_UPDATE_SOURCE/<asset>. */
+int update_download_release(const char* tag, const char* asset, const char* dest, char* err, size_t en) {
+    const char* src = getenv("DQIX_UPDATE_SOURCE");
+    char part[MAX_PATH + 8];
+    if (snprintf(part, sizeof part, "%s.part", dest) >= (int)sizeof part) { snprintf(err, en, "path too long"); return 0; }
+    FILE* f = fopen(part, "wb");
+    if (!f) { snprintf(err, en, "couldn't write the download"); return 0; }
+    int ok;
+    if (src && *src) {
+        char p[1024]; snprintf(p, sizeof p, "%s/%s", src, asset);
+        FILE* in = fopen(p, "rb");
+        ok = in != NULL;
+        if (!in) snprintf(err, en, "no such release file (test source)");
+        char b[65536]; size_t got;
+        while (in && (got = fread(b, 1, sizeof b, in)) > 0) if (fwrite(b, 1, got, f) != got) { ok = 0; break; }
+        if (in) fclose(in);
+    } else {
+        wchar_t path[512];
+        swprintf(path, 512, L"/%hs/releases/download/%hs/%hs", UPDATE_REPO, tag, asset);
+        ok = https_fetch(L"github.com", path, NULL, NULL, f, NULL, 64u << 20, err, en);
+    }
+    if (fclose(f) != 0) ok = 0;
+    if (ok) {
+        FILE* z = fopen(part, "rb"); char pk[2] = {0, 0};
+        if (!z || fread(pk, 1, 2, z) != 2 || memcmp(pk, "PK", 2)) { snprintf(err, en, "GitHub didn't send a zip file"); ok = 0; }
+        if (z) fclose(z);
+    }
+    if (ok && !MoveFileExA(part, dest, MOVEFILE_REPLACE_EXISTING)) { snprintf(err, en, "couldn't write the download (%lu)", GetLastError()); ok = 0; }
+    if (!ok) remove(part);
+    return ok;
+}
+
 const char* update_rollback_bat(void) { return ROLLBACK_BAT; }
 
 int update_install(const char* branch, const char* version, char* err, size_t en) {
@@ -318,4 +352,5 @@ int update_install(const char* branch, const char* version, char* err, size_t n)
 int update_https_get(const char* host, const char* path, char** out, size_t* len, size_t max, char* err, size_t n) { (void)host; (void)path; (void)max; *out = NULL; *len = 0; snprintf(err, n, "Windows only"); return 0; }
 int update_download(const char* branch, const char* zip_path, void (*on_bytes)(long long, long long), char* err, size_t n) { (void)branch; (void)zip_path; (void)on_bytes; snprintf(err, n, "updating from the game works on Windows"); return 0; }
 const char* update_rollback_bat(void) { return ""; }
+int update_download_release(const char* tag, const char* asset, const char* dest, char* err, size_t n) { (void)tag; (void)asset; (void)dest; snprintf(err, n, "Windows only"); return 0; }
 #endif
