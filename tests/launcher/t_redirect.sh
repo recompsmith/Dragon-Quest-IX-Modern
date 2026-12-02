@@ -13,7 +13,7 @@ trap 'rm -rf -- "$T"' EXIT INT TERM
 cp -r "$GAME" "$T/game"
 cd "$T/game"
 rm -f dqix-launcher
-export DQIX_NOWINDOW=1 SDL_AUDIO_DRIVER=dummy SDL_AUDIODRIVER=dummy   # (SDL3 name, SDL2 name)
+export DQIX_NOWINDOW=1 SDL_AUDIO_DRIVER=dummy
 fails=0
 check() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails + 1)); fi; }
 fake_launcher() { printf '#!/bin/sh\necho "started DQIX_LAUNCHER=$DQIX_LAUNCHER" > "%s/marker"\n' "$T" > dqix-launcher; chmod +x dqix-launcher; }
