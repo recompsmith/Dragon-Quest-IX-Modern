@@ -132,7 +132,7 @@ set +e; launch_rom "$T/p5" "$T/src-v3.2" "$(winpath "$T/my roms & co/Dragon Ques
 [ "$r" = 0 ] && grep -q "build=done" "$T/out.txt" && [ -f "$T/p5/rom/dq9-rom.nds" ] && [ -f "$T/p5/game/data/dqix.nds" ] && grep -q 'rom\\dq9-rom.nds' "$T/p5/build-rom-arg.txt"
 check $? work_first_build_from_rom
 
-# A DLL that doesn't load (as v4.2's MSYS2 sdl2-compat SDL2.dll without SDL3.dll,
+# A DLL that doesn't load (as v4.2's broken SDL file,
 # 0xc0000142): a stand-in SDL3.dll whose DllMain says no, and a game that needs SDL3
 printf '#include <windows.h>\n__declspec(dllexport) int SDL_GetVersion(void){return 1;}\nBOOL WINAPI DllMain(HINSTANCE h,DWORD r,LPVOID p){(void)h;(void)p;return r!=DLL_PROCESS_ATTACH;}\n' > "$T/bad.c"
 mkdir -p "$T/bad"; $GCC -shared -o "$T/bad/SDL3.dll" "$T/bad.c"
