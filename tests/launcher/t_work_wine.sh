@@ -111,6 +111,7 @@ fi
 # ("resume") without making a new backup: update/previous stays the version to go back to
 project p7 v3.2 0; echo x > "$T/p7/game/dqix.exe"; mkdir -p "$T/p7/update/previous"
 cp "$T/src-v3.3/stable.zip" "$T/p7/update/download.zip"
+printf 'v3.3' > "$T/p7/update/download-version.txt"          # (what the launcher notes when it downloads)
 echo "The copy of the version before this update is whole." > "$T/p7/update/previous/backup-whole.txt"
 echo "the version before" > "$T/p7/update/previous/marker.txt"
 launch "$T/p7" "$T/src-v3.3"; r=$?
@@ -120,6 +121,22 @@ else
     [ "$r" = 0 ] && grep -q "update=done build=done" "$T/out.txt" && grep -q "the version before" "$T/p7/update/previous/marker.txt" \
         && [ ! -f "$T/p7/update/download.zip" ] && grep -q v3.3 "$T/p7/runtime/version.h"
     check $? work_resume_keeps_the_rollback_copy
+fi
+
+# stuck since v4.5: an older zip waits (no version noted: from before v4.8), its build never
+# worked, and every launch resumed it. A newer one is out: the old zip goes, the new one comes
+project p20 v3.2 0; echo x > "$T/p20/game/dqix.exe"; mkdir -p "$T/p20/update/previous"
+(cd "$T/zip" && sed -i 's/v3.3/v3.2/' DQIX-PC/runtime/version.h && zip -qr "$T/old.zip" DQIX-PC && sed -i 's/v3.2/v3.3/' DQIX-PC/runtime/version.h)
+cp "$T/old.zip" "$T/p20/update/download.zip"
+echo "The copy of the version before this update is whole." > "$T/p20/update/previous/backup-whole.txt"
+set +e; launch "$T/p20" "$T/src-v3.3"; r=$?
+grep -q "update waiting (version unknown) is older than v3.3: dropped" "$T/out.txt" && ! cmp -s "$T/old.zip" "$T/p20/update/download.zip"
+check $? work_stale_update_zip_dropped
+if [ -n "$WINE" ] && grep -qi "robocopy\|tar" "$T/out.txt" && grep -q "update=failed" "$T/out.txt"; then
+    echo "skip work_stale_update_zip_replaced_by_the_new (Wine has no tar/robocopy: check on Windows)"
+else
+    [ "$r" = 0 ] && grep -q "update=done build=done" "$T/out.txt" && grep -q v3.3 "$T/p20/runtime/version.h" && [ ! -f "$T/p20/update/download.zip" ]
+    check $? work_stale_update_zip_replaced_by_the_new
 fi
 
 # first launch: no ROM copy yet: it waits for one (PLAY off), then builds from the chosen file
