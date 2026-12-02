@@ -1,4 +1,4 @@
-/* SDL2 frontend: a window with both screens, keyboard / mouse / gamepad
+/* SDL3 frontend: a window with both screens, keyboard / mouse / gamepad
  * input, audio output and pacing to the DS frame rate (~59.83 fps).
  *
  * Keys (DS button <- keyboard):
@@ -19,7 +19,39 @@
  * On Windows every setting is also in the menu bar (menu_win32 below).
  * A game controller works too (Nintendo layout by position: right face button = A). */
 #define SDL_MAIN_HANDLED
-#include "SDL.h"
+#include <SDL3/SDL.h>
+
+/* ---- SDL3 helpers: what SDL2 gave directly ---- */
+static SDL_Window* sdl_window(const char* title, int x, int y, int w, int h, SDL_WindowFlags flags) {
+    SDL_PropertiesID p = SDL_CreateProperties();
+    SDL_SetStringProperty(p, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_X_NUMBER, x);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_Y_NUMBER, y);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, (Sint64)flags);
+    SDL_Window* win = SDL_CreateWindowWithProperties(p);
+    SDL_DestroyProperties(p);
+    return win;
+}
+static SDL_MouseButtonFlags mouse_xy(int* x, int* y) {          /* the mouse in the focused window, whole pixels */
+    float fx = 0, fy = 0; SDL_MouseButtonFlags b = SDL_GetMouseState(&fx, &fy);
+    *x = (int)fx; *y = (int)fy;
+    return b;
+}
+static int display_count(void) { int n = 0; SDL_DisplayID* d = SDL_GetDisplays(&n); SDL_free(d); return n; }
+static SDL_DisplayID display_at(int i) {                        /* the i-th monitor (0: none) */
+    int n = 0; SDL_DisplayID* d = SDL_GetDisplays(&n), id = 0;
+    if (d && i >= 0 && i < n) id = d[i];
+    SDL_free(d);
+    return id;
+}
+static SDL_Gamepad* first_gamepad(void) {
+    int n = 0; SDL_JoystickID* ids = SDL_GetGamepads(&n); SDL_Gamepad* g = NULL;
+    for (int i = 0; ids && i < n && !g; i++) g = SDL_OpenGamepad(ids[i]);
+    SDL_free(ids);
+    return g;
+}
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,8 +102,8 @@
 static SDL_Window* g_win;
 static SDL_Renderer* g_ren;
 static SDL_Texture* g_tex;
-static SDL_AudioDeviceID g_audio;
-static SDL_GameController* g_pad;
+static SDL_AudioStream* g_audio;
+static SDL_Gamepad* g_pad;
 static int g_side_by_side, g_corner, g_scale = 3, g_fullscreen;   /* g_corner: the top screen small, beside the bottom one */
 static int g_wide = 1;                                            /* widescreen: the 3D screen wider than the DS's, the other small in its corner */
 static float g_wide_mix = 1.0f;                                   /* widescreen: 1 = the field wide, 0 = beside the small screen (2D under its corner) */
@@ -277,8 +309,8 @@ static void update_actual(void) {
     if (!g_win) return;
     float mm = 0;
     if (g_opt.monitor_width_mm > 0) {
-        SDL_DisplayMode dm;
-        if (SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(g_win), &dm) == 0 && dm.w > 0) mm = g_opt.monitor_width_mm / (float)dm.w;
+        const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_win));
+        if (dm && dm->w > 0) mm = g_opt.monitor_width_mm / (float)dm->w;
     } else mm = display_mm_per_pixel(g_win);
     if (mm > 0) g_actual_sc = DSLITE_MM_PER_PIXEL / mm;
 }
@@ -770,8 +802,8 @@ static int action_sign(int action, int pad_button, int* style, int* face, char* 
     if (b != CTL_NONE) {
         *style = g_ctl_pad_style == CTL_STYLE_PLAYSTATION ? HINT_PLAYSTATION : g_ctl_pad_style == CTL_STYLE_XBOX ? HINT_XBOX :
                  g_ctl_pad_style == CTL_STYLE_NINTENDO ? HINT_NINTENDO : HINT_GENERIC;
-        *face = b == SDL_CONTROLLER_BUTTON_B ? HINT_RIGHT : b == SDL_CONTROLLER_BUTTON_A ? HINT_BOTTOM : b == SDL_CONTROLLER_BUTTON_Y ? HINT_TOP :
-                b == SDL_CONTROLLER_BUTTON_X ? HINT_LEFT : HINT_OTHER;
+        *face = b == SDL_GAMEPAD_BUTTON_EAST ? HINT_RIGHT : b == SDL_GAMEPAD_BUTTON_SOUTH ? HINT_BOTTOM : b == SDL_GAMEPAD_BUTTON_NORTH ? HINT_TOP :
+                b == SDL_GAMEPAD_BUTTON_WEST ? HINT_LEFT : HINT_OTHER;
         if (*face == HINT_OTHER) controls_pad_name(b, lab, n);
         return 1;
     }
@@ -4111,6 +4143,19 @@ static void audio_cb(void* u, Uint8* stream, int len) {
         for (uint32_t i = 0; i < frames * 2; i++) out[i] = (int16_t)(((int32_t)out[i] * gain) >> 16);
     }
 }
+/* SDL3: the stream asks for bytes; audio_cb fills them, a chunk at a time */
+static void SDLCALL audio_stream_cb(void* u, SDL_AudioStream* st, int additional, int total) {
+    (void)u; (void)total;
+    static Uint8 buf[4096 * 4];
+    while (additional > 0) {
+        int n = additional < (int)sizeof buf ? additional : (int)sizeof buf;
+        n &= ~3;                                              /* whole stereo frames */
+        if (n <= 0) n = 4;
+        audio_cb(NULL, buf, n);
+        SDL_PutAudioStreamData(st, buf, n);
+        additional -= n;
+    }
+}
 
 /* Window size = canvas x scale, made smaller if it would not fit on the screen. */
 static void menu_sync(void);
@@ -4122,12 +4167,12 @@ static void menu_build(void);
 static float g_last_cw, g_last_ch;                              /* the canvas the window was last sized for */
 static void layout_window_keep(int keep) {
     SDL_Rect r;
-    int usable = SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_win), &r) == 0;
+    int usable = SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(g_win), &r);
     if (usable && !g_fullscreen && r.h > 64) g_side_aspect = (float)(r.w - 16) / (float)(r.h - 64);   /* widescreen: the monitor's shape */
     GlPresent v; canvas_layout(&v, 1, 1);
     g_side_aspect = 0;
     int w = (int)v.cw, h = (int)v.ch;
-    if (!g_gl) SDL_RenderSetLogicalSize(g_ren, w, h);
+    if (!g_gl) SDL_SetRenderLogicalPresentation(g_ren, w, h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     float lw = g_last_cw, lh = g_last_ch;
     g_last_cw = v.cw; g_last_ch = v.ch;
     if (g_fullscreen) return;
@@ -4153,8 +4198,8 @@ static int try_gl(void) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    g_win = SDL_CreateWindow("Dragon Quest IX", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 256 * g_scale, 384 * g_scale,
-                             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (g_handover[0] ? SDL_WINDOW_HIDDEN : 0));
+    g_win = sdl_window("Dragon Quest IX", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 256 * g_scale, 384 * g_scale,
+                             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (g_handover[0] ? SDL_WINDOW_HIDDEN : 0));
     if (!g_win) return 0;
     g_glctx = SDL_GL_CreateContext(g_win);
     if (!g_glctx) { fprintf(stderr, "OpenGL 3.3 not available (%s): using the software renderer\n", SDL_GetError()); SDL_DestroyWindow(g_win); g_win = NULL; return 0; }
@@ -4183,7 +4228,7 @@ static int try_gl(void) {
     hdtext_set_font(g_hdfont);
     if (!gl_render_init(g_res_auto ? (getenv("DQIX_AUTO_FROM") ? 2 : 4) : g_scale3d)) {
         fprintf(stderr, "OpenGL renderer failed to start: using the software renderer\n");
-        SDL_GL_DeleteContext(g_glctx); SDL_DestroyWindow(g_win); g_win = NULL; return 0;
+        SDL_GL_DestroyContext(g_glctx); SDL_DestroyWindow(g_win); g_win = NULL; return 0;
     }
     g_gl = 1;
     g_renderer3d_verify = getenv("DQIX_GL_VERIFY") != NULL;
@@ -4217,8 +4262,8 @@ static void window_icon_for(SDL_Window* win) {
             uint8_t v = bits[t * 32 + (sy & 7) * 4 + (sx & 7) / 2];
             px[y * N + x] = pal[(sx & 1) ? v >> 4 : v & 15];
         }
-    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(px, N, N, 32, N * 4, SDL_PIXELFORMAT_ARGB8888);
-    if (s) { SDL_SetWindowIcon(win, s); SDL_FreeSurface(s); }
+    SDL_Surface* s = SDL_CreateSurfaceFrom(N, N, SDL_PIXELFORMAT_ARGB8888, px, N * 4);
+    if (s) { SDL_SetWindowIcon(win, s); SDL_DestroySurface(s); }
 }
 static void window_icon(void) { window_icon_for(g_win); }
 
@@ -4250,7 +4295,7 @@ static int hdr_fix_wanted(SDL_Window* win) {
 static void borderless_leave(SDL_Window* win, Borderless* b) {
     if (!b->on) return;
     b->on = 0;
-    SDL_SetWindowBordered(win, SDL_TRUE);
+    SDL_SetWindowBordered(win, true);
     SDL_SetWindowSize(win, b->w, b->h);
     SDL_SetWindowPosition(win, b->x, b->y);
     if (b->max) SDL_MaximizeWindow(win);
@@ -4258,10 +4303,11 @@ static void borderless_leave(SDL_Window* win, Borderless* b) {
 static void window_fullscreen(SDL_Window* win, Borderless* b, int on) {
     if (!win) return;
     if (!on) { SDL_SetWindowFullscreen(win, 0); borderless_leave(win, b); return; }
-    SDL_Rect r; int d = SDL_GetWindowDisplayIndex(win);
-    if (!hdr_fix_wanted(win) || d < 0 || SDL_GetDisplayBounds(d, &r) != 0) {
+    SDL_Rect r; SDL_DisplayID d = SDL_GetDisplayForWindow(win);
+    if (!hdr_fix_wanted(win) || !d || !SDL_GetDisplayBounds(d, &r)) {
         borderless_leave(win, b);
-        SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        SDL_SetWindowFullscreenMode(win, NULL);                  /* (borderless, the desktop's own mode) */
+        SDL_SetWindowFullscreen(win, true);
         return;
     }
     if (b->on) return;
@@ -4269,7 +4315,7 @@ static void window_fullscreen(SDL_Window* win, Borderless* b, int on) {
     b->max = (SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED) != 0;
     if (b->max) SDL_RestoreWindow(win);
     SDL_GetWindowPosition(win, &b->x, &b->y); SDL_GetWindowSize(win, &b->w, &b->h);
-    SDL_SetWindowBordered(win, SDL_FALSE);
+    SDL_SetWindowBordered(win, false);
     SDL_SetWindowPosition(win, r.x, r.y);
     SDL_SetWindowSize(win, r.w, r.h + 1);                    /* (the extra row is under the monitor's bottom edge) */
     b->on = 1;
@@ -4291,27 +4337,27 @@ static void second_window_sync(void) {
     if (!want || g_win2) { second_window_title(); return; }
     int x = SDL_WINDOWPOS_CENTERED, y = SDL_WINDOWPOS_CENTERED, w = 256 * g_scale, h = 192 * g_scale, placed = 0;
     if (g_win2_rect[2] > 0) {                                    /* where it was, if that is still on a monitor */
-        for (int d = 0; d < SDL_GetNumVideoDisplays(); d++) {
+        for (int d = 0; d < display_count(); d++) {
             SDL_Rect r;
-            if (SDL_GetDisplayBounds(d, &r) == 0 && g_win2_rect[0] + 40 > r.x && g_win2_rect[0] + 40 < r.x + r.w && g_win2_rect[1] + 10 >= r.y && g_win2_rect[1] + 10 < r.y + r.h) placed = 1;
+            if (SDL_GetDisplayBounds(display_at(d), &r) && g_win2_rect[0] + 40 > r.x && g_win2_rect[0] + 40 < r.x + r.w && g_win2_rect[1] + 10 >= r.y && g_win2_rect[1] + 10 < r.y + r.h) placed = 1;
         }
         if (placed) { x = g_win2_rect[0]; y = g_win2_rect[1]; w = g_win2_rect[2]; h = g_win2_rect[3]; }
     }
-    if (!placed && SDL_GetNumVideoDisplays() > 1) {              /* another monitor than the game's */
-        int d = SDL_GetWindowDisplayIndex(g_win) == 0 ? 1 : 0;
-        x = y = SDL_WINDOWPOS_CENTERED_DISPLAY(d); placed = 1;
+    if (!placed && display_count() > 1) {                        /* another monitor than the game's */
+        SDL_DisplayID d = SDL_GetDisplayForWindow(g_win) == display_at(0) ? display_at(1) : display_at(0);
+        x = y = (int)SDL_WINDOWPOS_CENTERED_DISPLAY(d); placed = 1;
     }
     if (!placed) {                                                /* one monitor: beside the game's window */
         int mx, my, mw, mh; SDL_GetWindowPosition(g_win, &mx, &my); SDL_GetWindowSize(g_win, &mw, &mh);
         SDL_Rect r;
-        if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_win), &r) == 0 && mx + mw + 16 + w <= r.x + r.w) { x = mx + mw + 16; y = my; }
+        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(g_win), &r) && mx + mw + 16 + w <= r.x + r.w) { x = mx + mw + 16; y = my; }
     }
-    g_win2 = SDL_CreateWindow("Dragon Quest IX", x, y, w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    g_win2 = sdl_window("Dragon Quest IX", x, y, w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!g_win2) { fprintf(stderr, "second window: %s\n", SDL_GetError()); return; }
     window_icon_for(g_win2);
     menu_init_second(g_win2);                                    /* its own bar: Fullscreen */
     second_window_title();
-    if (SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) SDL_GL_SetSwapInterval(0);
+    if (SDL_GL_MakeCurrent(g_win2, g_glctx)) SDL_GL_SetSwapInterval(0);
     SDL_GL_MakeCurrent(g_win, g_glctx);
     if (g_win2_full) { menu_show_second(0); window_fullscreen(g_win2, &g_bl_second, 1); }
     SDL_RaiseWindow(g_win);                                      /* the keyboard stays with the game's window */
@@ -4332,7 +4378,6 @@ static void capture_key(SDL_Scancode k, Uint16 mod);
 static void capture_pad(int pad);
 void frontend_init(int argc, char** argv) {
     (void)argc; (void)argv;
-    SDL_SetMainReady();
     g_report_perf = perf_write;
     g_report_window = report_window;
     g_headless = getenv("DQIX_NOWINDOW") != NULL;
@@ -4370,16 +4415,12 @@ void frontend_init(int argc, char** argv) {
     if (getenv("DQIX_SKIP_INTRO")) bootskip_start(atoi(getenv("DQIX_SKIP_INTRO")));   /* tests */
     else if (switched) bootskip_start(BOOTSKIP_MOVIE);
     else bootskip_start(getenv("DQIX_SESSION") || getenv("DQIX_INPUT") || getenv("DQIX_INPUT_FILE") ? BOOTSKIP_OFF : g_skip_intro);
-    /* real pixels on high-DPI Windows setups (not stretched by the system), so
-     * the pixel grid and actual size are drawn on the monitor's own pixels */
-    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
-    /* Controllers: the buttons by position (right = A, bottom = B, like the DS)
-     * for every brand. SDL otherwise reports Nintendo controllers (Switch Pro,
-     * Joy-Cons) by their labels, which would swap A/B and X/Y on them. */
-    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+    /* (SDL3: real pixels on high-DPI Windows, and controller buttons by
+     * position - right = A, bottom = B like the DS - for every brand, are its
+     * own behaviour; SDL2 needed hints for both) */
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");   /* two Joy-Cons are one controller */
     SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");             /* closing the window asks first (quit_ask), not a second time */
-    if (SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+    if (!SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         exit(1);
     }
@@ -4388,15 +4429,16 @@ void frontend_init(int argc, char** argv) {
         const char* sc = getenv("DQIX_SCALE");
         if (sc) { g_scale = atoi(sc); if (g_scale < 1) g_scale = 1; if (g_scale > 8) g_scale = 8; }
         if (!try_gl()) {
-            g_win = SDL_CreateWindow("Dragon Quest IX", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 256 * g_scale, 384 * g_scale,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (g_handover[0] ? SDL_WINDOW_HIDDEN : 0));
+            g_win = sdl_window("Dragon Quest IX", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 256 * g_scale, 384 * g_scale,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (g_handover[0] ? SDL_WINDOW_HIDDEN : 0));
             if (!g_win) { fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError()); exit(1); }
-            g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED);
-            if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
-            SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+            g_ren = SDL_CreateRenderer(g_win, NULL);
+            if (!g_ren) g_ren = SDL_CreateRenderer(g_win, SDL_SOFTWARE_RENDERER);
             g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 384);
+            if (g_tex) SDL_SetTextureScaleMode(g_tex, SDL_SCALEMODE_NEAREST);
         }
         window_icon();
+        SDL_StartTextInput(g_win);                              /* (SDL3: typed letters only once asked - the name, the journal's search) */
         {   /* started again by the program itself (reset, sessions): the window where it was (an older version: DQIX_WINPOS) */
             const char* wp = getenv("DQIX_WINPOS"); int x, y;
             if (wp && sscanf(wp, "%d,%d", &x, &y) == 2) SDL_SetWindowPosition(g_win, x, y);
@@ -4426,31 +4468,32 @@ void frontend_init(int argc, char** argv) {
         session_lobby_hook = lobby_hook;
         air_idle_hook = idle_pump;
     }
-    SDL_AudioSpec want, have;
-    SDL_zero(want);
-    want.freq = 32768; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024; want.callback = audio_cb;
-    g_audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);           /* SDL converts to the device's format */
-    if (g_audio) SDL_PauseAudioDevice(g_audio, 0);
-    else fprintf(stderr, "no audio: %s\n", SDL_GetError());
-    for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) { g_pad = SDL_GameControllerOpen(i); break; }
+    {   /* the sound: 32768 Hz stereo, pulled by audio_stream_cb; SDL converts to the device's format */
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");   /* (SDL2's samples = 1024: the same latency) */
+        const SDL_AudioSpec want = { SDL_AUDIO_S16, 2, 32768 };
+        g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, audio_stream_cb, NULL);
+        if (g_audio) SDL_ResumeAudioStreamDevice(g_audio);
+        else fprintf(stderr, "no audio: %s\n", SDL_GetError());
+    }
+    g_pad = first_gamepad();
     controls_pad_detect(g_pad);                                 /* Game > Controls names its buttons (Cross, Circle, L2...) */
     g_perf_freq = SDL_GetPerformanceFrequency();
     g_next_frame = SDL_GetPerformanceCounter();
     g_fps_t0 = g_next_frame;
 }
 
-static uint16_t key_bits(const Uint8* ks) { return controls_ds_keys(ks); }   /* Game > Controls (controls.c) */
+static uint16_t key_bits(const bool* ks) { return controls_ds_keys(ks); }   /* Game > Controls (controls.c) */
 
 static uint16_t pad_bits(void) {
     if (!g_pad) { g_fe_stick_x = g_fe_stick_y = g_fe_rstick_x = 0; g_fe_stick_keys = 0; return 0; }
-    SDL_GameController* p = g_pad;
+    SDL_Gamepad* p = g_pad;
     uint16_t k = controls_ds_pad(p);                           /* the buttons: Game > Controls (by position by default, like a DS) */
-    int lx = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_LEFTY);
+    int lx = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY);
     uint16_t s = 0;                                              /* the stick as a D-pad (input.c decides) */
     if (lx > 16000) s |= 1 << 4; if (lx < -16000) s |= 1 << 5;
     if (ly < -16000) s |= 1 << 6; if (ly > 16000) s |= 1 << 7;
     g_fe_stick_x = lx; g_fe_stick_y = ly; g_fe_stick_keys = s;
-    g_fe_rstick_x = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_RIGHTX);
+    g_fe_rstick_x = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX);
     return k;
 }
 
@@ -4465,7 +4508,7 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
         canvas_layout_for(&v, ww, wh, win == g_win2);
         lx = ((float)wx + 0.5f - v.ox) / v.sc; ly = ((float)wy + 0.5f - v.oy) / v.sc;
-    } else { canvas_layout(&v, 1, 1); SDL_RenderWindowToLogical(g_ren, wx, wy, &lx, &ly); }
+    } else { canvas_layout(&v, 1, 1); SDL_RenderCoordinatesFromWindow(g_ren, wx, wy, &lx, &ly); }
     if (g_skill && g_frame - g_skp.at < 3 && !clamp)                  /* the skill points' page: a click on a character's tab (g_skm) */
         for (int i = 0; i < g_skp.n; i++) {
             const float* r = g_skp.tab[i];
@@ -4508,11 +4551,11 @@ static int to_touch(int wx, int wy, int* tx, int* ty, int clamp) { return to_tou
 
 static int g_shot_req;
 static void save_bmp_screens(const uint32_t scr[2][256 * 192], const char* path) {
-    SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, 256, 384, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sf = SDL_CreateSurface(256, 384, SDL_PIXELFORMAT_ARGB8888);
     if (!sf) return;
     for (int y = 0; y < 384; y++) memcpy((uint8_t*)sf->pixels + y * sf->pitch, &scr[y / 192][(y % 192) * 256], 256 * 4);
     SDL_SaveBMP(sf, path);
-    SDL_FreeSurface(sf);
+    SDL_DestroySurface(sf);
 }
 
 static void save_screenshot(void) {
@@ -4527,17 +4570,18 @@ static void save_screenshot(void) {
         return;
     }
     int w, h;
-    SDL_GetRendererOutputSize(g_ren, &w, &h);
-    SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_GetCurrentRenderOutputSize(g_ren, &w, &h);
+    (void)w; (void)h;
+    SDL_Surface* sf = SDL_RenderReadPixels(g_ren, NULL);
     if (!sf) return;
-    if (SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0) {
+    {
         static int n;
         char path[64];
         snprintf(path, sizeof path, "dqix-shot-%d.bmp", n++);
         SDL_SaveBMP(sf, path);
         fprintf(stderr, "screenshot: %s\n", path);
     }
-    SDL_FreeSurface(sf);
+    SDL_DestroySurface(sf);
 }
 
 /* tests: DQIX_MEMFIND="frame,hex,hex...": at that frame, the main RAM / DTCM
@@ -4705,7 +4749,7 @@ static void window_shot_hook(int w, int h, int second) {
 void report_write_bmp_rgb(const char* path, const uint8_t* rgb, int w, int h);
 static void report_window(const char* path) {
     if (!g_gl || !g_win || g_headless) return;
-    int w, h; SDL_GL_GetDrawableSize(g_win, &w, &h);
+    int w, h; SDL_GetWindowSizeInPixels(g_win, &w, &h);
     if (w <= 0 || h <= 0) return;
     GlPresent v; canvas_layout(&v, w, h); v.again = 1;          /* (again: the motion blur as it is) */
     gl_present(&v);
@@ -4932,7 +4976,7 @@ static void auto_scale(void) {
     SDL_Window* ws[2] = { g_win, g_win2 };
     for (int k = 0; k < 2; k++) {
         if (!ws[k]) continue;
-        int w, h; SDL_GL_GetDrawableSize(ws[k], &w, &h);
+        int w, h; SDL_GetWindowSizeInPixels(ws[k], &w, &h);
         GlPresent v; canvas_layout_for(&v, w, h, k);
         for (int i = 0; i < 2; i++) {
             const float* r = i ? v.bot : v.top, *x = i ? v.botx : v.topx;
@@ -6820,8 +6864,8 @@ static void xmenu_pieces(GlPresent* v) {
 static void map_overlay(GlPresent* v, SDL_Window* win, int a_on_top) {
     if (v->round[2] > 0) {                                        /* the round minimap: its marks drawn with it; the mouse in its circle */
         if (SDL_GetMouseFocus() != win || mapmarks_top_page()) return;
-        int ww, wh, dw, dh, mx, my; SDL_GetWindowSize(win, &ww, &wh); SDL_GL_GetDrawableSize(win, &dw, &dh);
-        SDL_GetMouseState(&mx, &my);
+        int ww, wh, dw, dh, mx, my; SDL_GetWindowSize(win, &ww, &wh); SDL_GetWindowSizeInPixels(win, &dw, &dh);
+        mouse_xy(&mx, &my);
         float lx = (((float)mx + 0.5f) * (float)dw / (float)ww - v->ox) / v->sc, ly = (((float)my + 0.5f) * (float)dh / (float)wh - v->oy) / v->sc;
         float dx = (lx - v->round[0]) / v->round[2], dy = (ly - v->round[1]) / v->round[2];
         if (dx * dx + dy * dy < 1) mapmarks_hover(v->round_src[0] + dx * v->round_src[2], v->round_src[1] + dy * v->round_src[2]);
@@ -6834,8 +6878,8 @@ static void map_overlay(GlPresent* v, SDL_Window* win, int a_on_top) {
     const char* test = getenv("DQIX_MAPMARKS_MOUSE");            /* tests: "x,y" on the top screen */
     if (test) { float x, y; if (sscanf(test, "%f,%f", &x, &y) == 2) mapmarks_hover(x, y); return; }
     if (SDL_GetMouseFocus() != win) return;
-    int ww, wh, dw, dh, mx, my; SDL_GetWindowSize(win, &ww, &wh); SDL_GL_GetDrawableSize(win, &dw, &dh);
-    SDL_GetMouseState(&mx, &my);
+    int ww, wh, dw, dh, mx, my; SDL_GetWindowSize(win, &ww, &wh); SDL_GetWindowSizeInPixels(win, &dw, &dh);
+    mouse_xy(&mx, &my);
     float lx = ((float)mx + 0.5f) * (float)dw / (float)ww, ly = ((float)my + 0.5f) * (float)dh / (float)wh;   /* drawable pixels, as v is */
     lx = (lx - v->ox) / v->sc; ly = (ly - v->oy) / v->sc;
     if (lx >= t[0] && lx < t[0] + t[2] && ly >= t[1] && ly < t[1] + t[3]) mapmarks_hover((lx - t[0]) * 256 / t[2], (ly - t[1]) * 192 / t[3]);
@@ -6873,8 +6917,8 @@ static void hint_update(GlPresent* v) {
     if (b != CTL_NONE) {
         style = g_ctl_pad_style == CTL_STYLE_PLAYSTATION ? HINT_PLAYSTATION : g_ctl_pad_style == CTL_STYLE_XBOX ? HINT_XBOX :
                 g_ctl_pad_style == CTL_STYLE_NINTENDO ? HINT_NINTENDO : HINT_GENERIC;
-        face = b == SDL_CONTROLLER_BUTTON_B ? HINT_RIGHT : b == SDL_CONTROLLER_BUTTON_A ? HINT_BOTTOM : b == SDL_CONTROLLER_BUTTON_Y ? HINT_TOP :
-               b == SDL_CONTROLLER_BUTTON_X ? HINT_LEFT : HINT_OTHER;
+        face = b == SDL_GAMEPAD_BUTTON_EAST ? HINT_RIGHT : b == SDL_GAMEPAD_BUTTON_SOUTH ? HINT_BOTTOM : b == SDL_GAMEPAD_BUTTON_NORTH ? HINT_TOP :
+               b == SDL_GAMEPAD_BUTTON_WEST ? HINT_LEFT : HINT_OTHER;
         if (face == HINT_OTHER) controls_pad_name(b, lab, sizeof lab);
     } else controls_key_label(g_ctl_key[CA_X][g_ctl_key[CA_X][0] ? 0 : 1], lab, sizeof lab);
     {   /* tests: DQIX_HINT_STYLE=keyboard|generic|playstation|xbox|nintendo */
@@ -7077,7 +7121,7 @@ static void present_gl(void) {
         int ww, wh, mx, my; SDL_GetWindowSize(g_win, &ww, &wh);
         if (target < 1.0f && SDL_GetMouseFocus() == g_win) {
             GlPresent m; canvas_layout(&m, ww, wh);
-            SDL_GetMouseState(&mx, &my);
+            mouse_xy(&mx, &my);
             float lx = ((float)mx + 0.5f - m.ox) / m.sc, ly = ((float)my + 0.5f - m.oy) / m.sc;
             const float* r = m.front ? m.bot : m.top;
             if (lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) target = 1.0f;
@@ -7092,7 +7136,7 @@ static void present_gl(void) {
         int sw, sh;                                               /* the round minimap's list of the monsters near */
         if (mapmarks_species(&rgba, &sw, &sh)) { gl_set_layer(GL_LAYER_SPECIES, rgba, sw, sh); g_species_w = rgba ? sw : 0; g_species_h = rgba ? sh : 0; }
     }
-    int w, h; SDL_GL_GetDrawableSize(g_win, &w, &h);
+    int w, h; SDL_GetWindowSizeInPixels(g_win, &w, &h);
     {   /* the in-game menu (Esc) or the journal (J), over everything; else a trophy's notice */
         static int shown;                                        /* 1 the menu, 2 the journal, 3 a trophy */
         const uint8_t* tp; int tch = 0;
@@ -7137,8 +7181,8 @@ static void present_gl(void) {
     gl_present(&v);
     window_shot_hook(w, h, 0);
     SDL_GL_SwapWindow(g_win);
-    if (g_win2 && SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) {   /* two windows: the other screen */
-        int w2, h2; SDL_GL_GetDrawableSize(g_win2, &w2, &h2);
+    if (g_win2 && SDL_GL_MakeCurrent(g_win2, g_glctx)) {   /* two windows: the other screen */
+        int w2, h2; SDL_GetWindowSizeInPixels(g_win2, &w2, &h2);
         GlPresent v2; canvas_layout_for(&v2, w2, h2, 1); v2.again = 1;
         map_overlay(&v2, g_win2, (pow >> 15) & 1);
         gl_present(&v2);
@@ -7156,7 +7200,7 @@ static void present(void) {
     trophies_tick();                                          /* (checked even without OpenGL: the notice needs it, not the trophies) */
     if (g_gl) { present_gl(); return; }
     void* pix; int pitch;
-    if (SDL_LockTexture(g_tex, NULL, &pix, &pitch) == 0) {
+    if (SDL_LockTexture(g_tex, NULL, &pix, &pitch)) {
         for (int s = 0; s < 2; s++)
             for (int y = 0; y < 192; y++)
                 memcpy((uint8_t*)pix + (size_t)(s * 192 + y) * pitch, &g_screen[s][y * 256], 256 * 4);
@@ -7166,10 +7210,10 @@ static void present(void) {
     SDL_RenderClear(g_ren);
     {   /* each screen where the layout puts it (stacked or side by side, maybe swapped) */
         GlPresent v; canvas_layout(&v, 1, 1);
-        SDL_Rect top = { 0, 0, 256, 192 }, bot = { 0, 192, 256, 192 };
-        SDL_Rect dt = { (int)v.top[0], (int)v.top[1], (int)v.top[2], (int)v.top[3] }, db = { (int)v.bot[0], (int)v.bot[1], (int)v.bot[2], (int)v.bot[3] };
-        if (dt.w > 0) SDL_RenderCopy(g_ren, g_tex, &top, &dt);
-        if (db.w > 0) SDL_RenderCopy(g_ren, g_tex, &bot, &db);
+        SDL_FRect top = { 0, 0, 256, 192 }, bot = { 0, 192, 256, 192 };
+        SDL_FRect dt = { (float)(int)v.top[0], (float)(int)v.top[1], (float)(int)v.top[2], (float)(int)v.top[3] }, db = { (float)(int)v.bot[0], (float)(int)v.bot[1], (float)(int)v.bot[2], (float)(int)v.bot[3] };
+        if (dt.w > 0) SDL_RenderTexture(g_ren, g_tex, &top, &dt);
+        if (db.w > 0) SDL_RenderTexture(g_ren, g_tex, &bot, &db);
     }
     test_hooks();
     SDL_RenderPresent(g_ren);
@@ -7256,7 +7300,7 @@ static void menu_sync(void) {
     menu_check(MI_MAP_LEGEND, g_map_legend); menu_enable(MI_MAP_LEGEND, g_gl && g_mapmarks);
     menu_check(MI_NAME_TYPING, g_name_typing); menu_enable(MI_NAME_TYPING, g_gl);
     menu_check(MI_HINTS, g_hints); menu_enable(MI_HINTS, g_gl);
-    menu_check(MI_CONFIRM_BOTTOM, g_ctl_pad[CA_A] == SDL_CONTROLLER_BUTTON_A);
+    menu_check(MI_CONFIRM_BOTTOM, g_ctl_pad[CA_A] == SDL_GAMEPAD_BUTTON_SOUTH);
     for (int i = 0; i < 3; i++) menu_check(MI_SKIP0 + i, g_skip_intro == i);
     for (int i = 0; i < 4; i++) { int id = i < 3 ? MI_BSPEED1 + i : MI_BSPEED4; menu_check(id, g_battle_speed == i + 1); menu_enable(id, !session_requested()); }
     menu_check(MI_BSPEED_TURN, g_battle_turn_only); menu_enable(MI_BSPEED_TURN, !session_requested() && g_battle_speed > 1);
@@ -7407,7 +7451,7 @@ static const char SESSION_HELP[] =
  * menu (bootskip). */
 static void switch_fade_frame(float a) {
     if (!g_gl || !g_win || g_headless) return;
-    int w, h; SDL_GL_GetDrawableSize(g_win, &w, &h);
+    int w, h; SDL_GetWindowSizeInPixels(g_win, &w, &h);
     if (w <= 0 || h <= 0) return;
     GlPresent v; canvas_layout(&v, w, h); v.again = 1;
     if (v.npiece >= GL_MAX_PIECES) v.npiece = GL_MAX_PIECES - 1;
@@ -7676,7 +7720,7 @@ static void report_send(const char* dir, const char* description) {
     strncat(url, "&body=", sizeof url - strlen(url) - 1);
     url_add(url, sizeof url, body);
     show_in_folder(zip);
-    if (SDL_OpenURL(url) != 0) {
+    if (!SDL_OpenURL(url)) {
         char m[600]; snprintf(m, sizeof m, T("The browser didn't open. Go to https://github.com/%s/issues/new and attach %s."), UPDATE_REPO, zip);
         info_box(SDL_MESSAGEBOX_INFORMATION, "Send the bug report", m, g_win);
     }
@@ -7691,12 +7735,12 @@ static int choose(const char* title, const char* text, const char* const* button
     if (n > 8) n = 8;
     for (int i = 0; i < n; i++) {
         b[i].flags = (i == def ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0) | (i == cancel ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT : 0);
-        b[i].buttonid = i; b[i].text = T(buttons[i]);
+        b[i].buttonID = i; b[i].text = T(buttons[i]);
     }
     title = T(title); text = T(text);
     const SDL_MessageBoxData d = { SDL_MESSAGEBOX_INFORMATION, g_win, title, text, n, b, NULL };
     int out = cancel;
-    if (SDL_ShowMessageBox(&d, &out) != 0 || out < 0) return cancel;
+    if (!SDL_ShowMessageBox(&d, &out) || out < 0) return cancel;
     return out;
 }
 
@@ -7868,9 +7912,9 @@ static void lobby_hook(void) {
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
-        if (e.type == SDL_QUIT) exit(0);
-        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-            SDL_Scancode k = e.key.keysym.scancode;
+        if (e.type == SDL_EVENT_QUIT) exit(0);
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+            SDL_Scancode k = e.key.scancode;
             SessionInfo si; session_info(&si);
             if (k == SDL_SCANCODE_ESCAPE) { if (si.state == 5) restart_with(NULL); else if (ask_yes("Cancel", "Stop and play alone? The game restarts.", "Stop")) restart_with(NULL); }
             if ((k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && si.host && si.n >= 2) session_start_now();
@@ -8039,9 +8083,9 @@ static void do_action(int id) {
     case MI_NAME_TYPING: g_name_typing = !g_name_typing; break;
     case MI_HINTS: g_hints = !g_hints; break;
     case MI_CONFIRM_BOTTOM:                                       /* the controller's A and B (confirm, cancel) trade buttons */
-        controls_set_pad(CA_A, g_ctl_pad[CA_A] == SDL_CONTROLLER_BUTTON_A ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A);
+        controls_set_pad(CA_A, g_ctl_pad[CA_A] == SDL_GAMEPAD_BUTTON_SOUTH ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH);
         if (g_ctl_pad[CA_B] == g_ctl_pad[CA_A] || g_ctl_pad[CA_B] == CTL_NONE)
-            g_ctl_pad[CA_B] = g_ctl_pad[CA_A] == SDL_CONTROLLER_BUTTON_A ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
+            g_ctl_pad[CA_B] = g_ctl_pad[CA_A] == SDL_GAMEPAD_BUTTON_SOUTH ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH;
         controls_save();
         break;
     case MI_SKIP0: case MI_SKIP0 + 1: case MI_SKIP0 + 2: g_skip_intro = id - MI_SKIP0; break;
@@ -8296,10 +8340,10 @@ static void hotkey(int a);
 static int game_menu_event(const SDL_Event* e) {
     int id = 0;
     switch (e->type) {
-    case SDL_KEYDOWN: {
+    case SDL_EVENT_KEY_DOWN: {
         if (g_cap_action >= 0) return 0;                     /* Controls is waiting for a key */
-        SDL_Scancode k = e->key.keysym.scancode;
-        int a = controls_key_action(k, e->key.keysym.mod);
+        SDL_Scancode k = e->key.scancode;
+        int a = controls_key_action(k, e->key.mod);
         if (k == SDL_SCANCODE_ESCAPE) { if (!e->key.repeat) gamemenu_close(); }
         else if (k == SDL_SCANCODE_UP || a == CA_UP) id = gamemenu_key(GM_UP);
         else if (k == SDL_SCANCODE_DOWN || a == CA_DOWN) id = gamemenu_key(GM_DOWN);
@@ -8307,7 +8351,7 @@ static int game_menu_event(const SDL_Event* e) {
         else if (k == SDL_SCANCODE_PAGEDOWN) id = gamemenu_key(GM_PAGEDOWN);
         else if (e->key.repeat) break;
         else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE || a == CA_A) {
-            if (k == SDL_SCANCODE_RETURN && (e->key.keysym.mod & KMOD_ALT)) do_action(MI_FULL);
+            if (k == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT)) do_action(MI_FULL);
             else id = gamemenu_key(GM_OK);
         }
         else if (k == SDL_SCANCODE_BACKSPACE || k == SDL_SCANCODE_LEFT || a == CA_B) id = gamemenu_key(GM_BACK);
@@ -8315,25 +8359,25 @@ static int game_menu_event(const SDL_Event* e) {
         else if (a == CA_FULL || a == CA_SHOT || a == CA_VOLDOWN || a == CA_VOLUP) { hotkey(a); gamemenu_changed(); }
         break;
     }
-    case SDL_CONTROLLERBUTTONDOWN: {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         if (g_cap_action >= 0) return 0;
-        int b = e->cbutton.button;
+        int b = e->gbutton.button;
         if (b == g_ctl_pad[CA_A]) id = gamemenu_key(GM_OK);
         else if (b == g_ctl_pad[CA_B]) id = gamemenu_key(GM_BACK);
-        else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP || b == g_ctl_pad[CA_UP]) id = gamemenu_key(GM_UP);
-        else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN || b == g_ctl_pad[CA_DOWN]) id = gamemenu_key(GM_DOWN);
-        else if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) id = gamemenu_key(GM_PAGEUP);
-        else if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) id = gamemenu_key(GM_PAGEDOWN);
-        else if (b == g_ctl_pad[CA_MENU] || b == SDL_CONTROLLER_BUTTON_GUIDE || b == SDL_CONTROLLER_BUTTON_START) gamemenu_close();
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_UP || b == g_ctl_pad[CA_UP]) id = gamemenu_key(GM_UP);
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_DOWN || b == g_ctl_pad[CA_DOWN]) id = gamemenu_key(GM_DOWN);
+        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) id = gamemenu_key(GM_PAGEUP);
+        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) id = gamemenu_key(GM_PAGEDOWN);
+        else if (b == g_ctl_pad[CA_MENU] || b == SDL_GAMEPAD_BUTTON_GUIDE || b == SDL_GAMEPAD_BUTTON_START) gamemenu_close();
         g_pad_resync = 1;                                    /* (not a shortcut too, once the menu is closed) */
         break;
     }
-    case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: {
+    case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_WHEEL: {
         if (!g_win || e->window.windowID != SDL_GetWindowID(g_win)) return 0;
-        if (e->type == SDL_MOUSEWHEEL) { gamemenu_wheel(e->wheel.y); break; }
-        int ww, wh, dw, dh; SDL_GetWindowSize(g_win, &ww, &wh); SDL_GL_GetDrawableSize(g_win, &dw, &dh);
-        int mx = e->type == SDL_MOUSEMOTION ? e->motion.x : e->button.x, my = e->type == SDL_MOUSEMOTION ? e->motion.y : e->button.y;
-        int click = e->type != SDL_MOUSEBUTTONDOWN ? 0 : e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : -1;
+        if (e->type == SDL_EVENT_MOUSE_WHEEL) { gamemenu_wheel(e->wheel.integer_y); break; }
+        int ww, wh, dw, dh; SDL_GetWindowSize(g_win, &ww, &wh); SDL_GetWindowSizeInPixels(g_win, &dw, &dh);
+        int mx = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x, my = e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y;
+        int click = e->type != SDL_EVENT_MOUSE_BUTTON_DOWN ? 0 : e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : -1;
         if (click < 0) break;
         id = gamemenu_mouse(((float)mx + 0.5f) * (float)dw / (float)(ww > 0 ? ww : 1), ((float)my + 0.5f) * (float)dh / (float)(wh > 0 ? wh : 1), click);
         break;
@@ -8347,7 +8391,7 @@ static int game_menu_event(const SDL_Event* e) {
 /* the left stick moves through the menu (repeating while held) */
 static void game_menu_stick(void) {
     static int dir; static Uint32 next;
-    int v = g_pad ? SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY) : 0;
+    int v = g_pad ? SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTY) : 0;
     int d = v < -20000 ? -1 : v > 20000 ? 1 : 0;
     Uint32 now = SDL_GetTicks();
     if (!d) { dir = 0; return; }
@@ -8402,11 +8446,11 @@ static void journal_ui_toggle(void) {
 /* An event while the journal is open: 1 if it took it. */
 static int journal_event(const SDL_Event* e) {
     switch (e->type) {
-    case SDL_KEYDOWN: {
+    case SDL_EVENT_KEY_DOWN: {
         if (g_cap_action >= 0) return 0;
-        SDL_Scancode k = e->key.keysym.scancode;
-        int a = controls_key_action(k, e->key.keysym.mod);
-        if (journal_searching()) {   /* a page with a search: letters, digits, space go to it (SDL_TEXTINPUT), not to the shortcuts */
+        SDL_Scancode k = e->key.scancode;
+        int a = controls_key_action(k, e->key.mod);
+        if (journal_searching()) {   /* a page with a search: letters, digits, space go to it (SDL_EVENT_TEXT_INPUT), not to the shortcuts */
             if (k == SDL_SCANCODE_BACKSPACE) { journal_typed("\b"); break; }
             if (k == SDL_SCANCODE_SPACE || (k >= SDL_SCANCODE_A && k <= SDL_SCANCODE_0) || (k >= SDL_SCANCODE_MINUS && k <= SDL_SCANCODE_SLASH) || k == SDL_SCANCODE_NONUSBACKSLASH)
                 break;
@@ -8419,35 +8463,35 @@ static int journal_event(const SDL_Event* e) {
         else if (k == SDL_SCANCODE_PAGEDOWN) journal_input(JK_PAGE_DOWN);
         else if (e->key.repeat) break;
         else if (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_BACKSPACE || a == CA_B || a == CA_JOURNAL) journal_input(JK_CLOSE);
-        else if (k == SDL_SCANCODE_TAB || a == CA_R) journal_input((e->key.keysym.mod & KMOD_SHIFT) && k == SDL_SCANCODE_TAB ? JK_TAB_PREV : JK_TAB_NEXT);
+        else if (k == SDL_SCANCODE_TAB || a == CA_R) journal_input((e->key.mod & SDL_KMOD_SHIFT) && k == SDL_SCANCODE_TAB ? JK_TAB_PREV : JK_TAB_NEXT);
         else if (a == CA_L) journal_input(JK_TAB_PREV);
         else if (k == SDL_SCANCODE_H || a == CA_Y) journal_input(JK_MORE);
         else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE || a == CA_A) {
-            if (k == SDL_SCANCODE_RETURN && (e->key.keysym.mod & KMOD_ALT)) do_action(MI_FULL);
+            if (k == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT)) do_action(MI_FULL);
             else journal_input(JK_OK);
         }
         else if (a == CA_FULL || a == CA_SHOT || a == CA_VOLDOWN || a == CA_VOLUP) hotkey(a);
         break;
     }
-    case SDL_TEXTINPUT: journal_typed(e->text.text); break;
-    case SDL_CONTROLLERBUTTONDOWN: {
+    case SDL_EVENT_TEXT_INPUT: journal_typed(e->text.text); break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         if (g_cap_action >= 0) return 0;
-        int b = e->cbutton.button;
-        if (b == g_ctl_pad[CA_B] || b == g_ctl_pad[CA_JOURNAL] || b == SDL_CONTROLLER_BUTTON_START) journal_input(JK_CLOSE);
+        int b = e->gbutton.button;
+        if (b == g_ctl_pad[CA_B] || b == g_ctl_pad[CA_JOURNAL] || b == SDL_GAMEPAD_BUTTON_START) journal_input(JK_CLOSE);
         else if (b == g_ctl_pad[CA_A]) journal_input(JK_OK);
         else if (b == g_ctl_pad[CA_Y]) journal_input(JK_MORE);
-        else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP || b == g_ctl_pad[CA_UP]) journal_input(JK_UP);
-        else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN || b == g_ctl_pad[CA_DOWN]) journal_input(JK_DOWN);
-        else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT || b == g_ctl_pad[CA_LEFT]) journal_input(JK_LEFT);
-        else if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT || b == g_ctl_pad[CA_RIGHT]) journal_input(JK_RIGHT);
-        else if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || b == g_ctl_pad[CA_L]) journal_input(JK_TAB_PREV);
-        else if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER || b == g_ctl_pad[CA_R]) journal_input(JK_TAB_NEXT);
-        else if (b == g_ctl_pad[CA_MENU] || b == SDL_CONTROLLER_BUTTON_GUIDE) { journal_input(JK_CLOSE); game_menu_toggle(); }
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_UP || b == g_ctl_pad[CA_UP]) journal_input(JK_UP);
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_DOWN || b == g_ctl_pad[CA_DOWN]) journal_input(JK_DOWN);
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_LEFT || b == g_ctl_pad[CA_LEFT]) journal_input(JK_LEFT);
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT || b == g_ctl_pad[CA_RIGHT]) journal_input(JK_RIGHT);
+        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == g_ctl_pad[CA_L]) journal_input(JK_TAB_PREV);
+        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || b == g_ctl_pad[CA_R]) journal_input(JK_TAB_NEXT);
+        else if (b == g_ctl_pad[CA_MENU] || b == SDL_GAMEPAD_BUTTON_GUIDE) { journal_input(JK_CLOSE); game_menu_toggle(); }
         g_pad_resync = 1;
         break;
     }
-    case SDL_MOUSEWHEEL: journal_input(e->wheel.y > 0 ? JK_UP : JK_DOWN); break;
-    case SDL_MOUSEBUTTONDOWN: if (e->button.button == SDL_BUTTON_RIGHT) journal_input(JK_CLOSE); break;
+    case SDL_EVENT_MOUSE_WHEEL: journal_input(e->wheel.integer_y > 0 ? JK_UP : JK_DOWN); break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: if (e->button.button == SDL_BUTTON_RIGHT) journal_input(JK_CLOSE); break;
     default: return 0;
     }
     return 1;
@@ -8456,7 +8500,7 @@ static int journal_event(const SDL_Event* e) {
 /* the left stick moves through the journal (repeating while held) */
 static void journal_stick(void) {
     static int dir; static Uint32 next;
-    int vy = g_pad ? SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY) : 0, vx = g_pad ? SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX) : 0;
+    int vy = g_pad ? SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTY) : 0, vx = g_pad ? SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX) : 0;
     int d = vy < -20000 ? JK_UP + 1 : vy > 20000 ? JK_DOWN + 1 : vx < -20000 ? JK_LEFT + 1 : vx > 20000 ? JK_RIGHT + 1 : 0;
     Uint32 now = SDL_GetTicks();
     if (!d) { dir = 0; return; }
@@ -8537,7 +8581,7 @@ static void capture_key(SDL_Scancode k, Uint16 mod) {
     int is_mod = k == SDL_SCANCODE_LCTRL || k == SDL_SCANCODE_RCTRL || k == SDL_SCANCODE_LALT || k == SDL_SCANCODE_RALT ||
                  k == SDL_SCANCODE_LSHIFT || k == SDL_SCANCODE_RSHIFT;
     int key = (int)k;
-    if (!is_mod && g_cap_action >= CA_N_DS) key |= (mod & KMOD_CTRL ? CTL_MOD_CTRL : 0) | (mod & KMOD_ALT ? CTL_MOD_ALT : 0) | (mod & KMOD_SHIFT ? CTL_MOD_SHIFT : 0);
+    if (!is_mod && g_cap_action >= CA_N_DS) key |= (mod & SDL_KMOD_CTRL ? CTL_MOD_CTRL : 0) | (mod & SDL_KMOD_ALT ? CTL_MOD_ALT : 0) | (mod & SDL_KMOD_SHIFT ? CTL_MOD_SHIFT : 0);
     controls_set_key(g_cap_action, g_cap_what, key);
     char n[64]; controls_key_name(key, n, sizeof n);
     capture_done(n);
@@ -8558,7 +8602,7 @@ static void capture_wait(void) {                                /* the game wait
     SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!g_pad) {                                               /* not opened yet (plugged in late): now */
-        for (int i = 0; i < SDL_NumJoysticks() && !g_pad; i++) if (SDL_IsGameController(i)) g_pad = SDL_GameControllerOpen(i);
+        if (!g_pad) g_pad = first_gamepad();
         if (g_pad) controls_pad_detect(g_pad);
     }
     while (g_cap_action >= 0) {
@@ -8597,27 +8641,27 @@ static void handle_events(void) {
         if (gamemenu_is_open() && game_menu_event(&e)) continue;
         if (journal_open() && journal_event(&e)) { journal_back_to_menu(); continue; }
         switch (e.type) {
-        case SDL_QUIT: exit(0);                                   /* Ctrl+C, the system shutting down */
-        case SDL_KEYDOWN: {
+        case SDL_EVENT_QUIT: exit(0);                                   /* Ctrl+C, the system shutting down */
+        case SDL_EVENT_KEY_DOWN: {
             if (e.key.repeat || !g_win) break;
-            SDL_Scancode k = e.key.keysym.scancode;
-            if (g_cap_action >= 0) { capture_key(k, e.key.keysym.mod); break; }   /* Game > Controls: the new key */
+            SDL_Scancode k = e.key.scancode;
+            if (g_cap_action >= 0) { capture_key(k, e.key.mod); break; }   /* Game > Controls: the new key */
             int in2 = g_win2 && e.key.windowID == SDL_GetWindowID(g_win2);   /* typed in the second window */
-            if (name_typing_active() && text_key(k) && !(e.key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_GUI))) {   /* the name's keyboard (letters: SDL_TEXTINPUT) */
+            if (name_typing_active() && text_key(k) && !(e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI))) {   /* the name's keyboard (letters: SDL_EVENT_TEXT_INPUT) */
                 if (k == SDL_SCANCODE_BACKSPACE) name_typed('\b');
                 else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) name_typed('\n');
                 break;
             }
             if (k == SDL_SCANCODE_ESCAPE) { if (in2 && g_win2_full) second_window_fullscreen(); else game_menu_toggle(); break; }   /* the in-game menu */
-            if (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT)) { if (in2) { second_window_fullscreen(); settings_save(); } else do_action(MI_FULL); break; }
-            if (k == SDL_SCANCODE_G && (e.key.keysym.mod & KMOD_CTRL)) { do_action(MI_FARM); break; }   /* Modern > Farm gold by itself */
-            int a = controls_key_action(k, e.key.keysym.mod);
+            if (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)) { if (in2) { second_window_fullscreen(); settings_save(); } else do_action(MI_FULL); break; }
+            if (k == SDL_SCANCODE_G && (e.key.mod & SDL_KMOD_CTRL)) { do_action(MI_FARM); break; }   /* Modern > Farm gold by itself */
+            int a = controls_key_action(k, e.key.mod);
             { int o = controls_key_owner((int)k, NULL); if (o >= 0 && o < CA_N_DS) g_hint_pad = 0; }   /* a DS button on the keyboard */
             if (a == CA_FULL && in2) { second_window_fullscreen(); settings_save(); break; }
             if (a >= 0) hotkey(a);
             break;
         }
-        case SDL_TEXTINPUT:
+        case SDL_EVENT_TEXT_INPUT:
             if (name_typing_active())                         /* UTF-8 -> the letters, one by one */
                 for (const unsigned char* t = (const unsigned char*)e.text.text; *t; ) {
                     uint32_t c = *t++; int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
@@ -8626,16 +8670,16 @@ static void handle_events(void) {
                     if (c >= ' ') name_typed(c);
                 }
             break;
-        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             g_hint_pad = 1;
-            if (g_cap_action >= 0) capture_pad(e.cbutton.button);
+            if (g_cap_action >= 0) capture_pad(e.gbutton.button);
             break;
-        case SDL_CONTROLLERAXISMOTION:
-            if (e.caxis.value > 16000 || e.caxis.value < -16000) g_hint_pad = 1;
-            if (g_cap_action >= 0 && e.caxis.value > 16000 && (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
-                capture_pad(e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? CTL_PAD_LT : CTL_PAD_RT);
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (e.gaxis.value > 16000 || e.gaxis.value < -16000) g_hint_pad = 1;
+            if (g_cap_action >= 0 && e.gaxis.value > 16000 && (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))
+                capture_pad(e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? CTL_PAD_LT : CTL_PAD_RT);
             break;
-        case SDL_MOUSEBUTTONDOWN:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
             /* fullscreen: a double click outside the touch screen (the top screen, the
              * console, the edges) goes back to the window; on the touch screen
              * clicks are the stylus */
@@ -8645,7 +8689,7 @@ static void handle_events(void) {
                 else if (!in2 && g_fullscreen && !to_touch(e.button.x, e.button.y, &tx, &ty, 0)) do_action(MI_FULL);
             }
             break;
-        case SDL_MOUSEMOTION:
+        case SDL_EVENT_MOUSE_MOTION:
             /* fullscreen: the menu bar appears while the mouse is at the top edge */
             if (g_win2 && g_win2_full && e.motion.windowID == SDL_GetWindowID(g_win2)) {   /* the second window's bar, the same way */
                 static int peek2;
@@ -8657,24 +8701,24 @@ static void handle_events(void) {
                 else if (g_menu_peek && e.motion.y > 80) { g_menu_peek = 0; menu_show(0); }
             }
             break;
-        case SDL_WINDOWEVENT:
-            if (e.window.event == SDL_WINDOWEVENT_CLOSE) {           /* two windows: closing the second one goes back to one */
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED: case SDL_EVENT_WINDOW_MOVED: case SDL_EVENT_WINDOW_RESIZED: case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+            if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {           /* two windows: closing the second one goes back to one */
                 if (g_win2 && e.window.windowID == SDL_GetWindowID(g_win2)) do_action(MI_STACKED);
                 else quit_ask();
                 break;
             }
             if (g_win2 && e.window.windowID == SDL_GetWindowID(g_win2)) {
-                if ((e.window.event == SDL_WINDOWEVENT_MOVED || e.window.event == SDL_WINDOWEVENT_RESIZED) && !g_win2_full) second_window_keep_rect();
+                if ((e.type == SDL_EVENT_WINDOW_MOVED || e.type == SDL_EVENT_WINDOW_RESIZED) && !g_win2_full) second_window_keep_rect();
                 break;
             }
-            if (e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED && g_opt.actual) { update_actual(); if (!g_fullscreen) layout_window(); }
+            if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED && g_opt.actual) { update_actual(); if (!g_fullscreen) layout_window(); }
             break;
-        case SDL_CONTROLLERDEVICEADDED:
-            if (!g_pad) { g_pad = SDL_GameControllerOpen(e.cdevice.which); controls_pad_detect(g_pad); }
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (!g_pad) { g_pad = SDL_OpenGamepad(e.gdevice.which); controls_pad_detect(g_pad); }
             break;
-        case SDL_CONTROLLERDEVICEREMOVED:
-            if (g_pad && SDL_GameControllerGetJoystick(g_pad) == SDL_JoystickFromInstanceID(e.cdevice.which)) { SDL_GameControllerClose(g_pad); g_pad = NULL;
-                for (int i = 0; i < SDL_NumJoysticks() && !g_pad; i++) if (SDL_IsGameController(i)) g_pad = SDL_GameControllerOpen(i);   /* another one still plugged in */
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = NULL;
+                if (!g_pad) g_pad = first_gamepad();   /* another one still plugged in */
                 controls_pad_detect(g_pad);
             }
             break;
@@ -8694,11 +8738,11 @@ void frontend_frame(void) {
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
     if (g_win) {
-        const Uint8* ks = SDL_GetKeyboardState(NULL);
+        const bool* ks = SDL_GetKeyboardState(NULL);
         if (name_typing_active()) {                           /* typing the name: the keys that type aren't the game's buttons */
-            static Uint8 kc[SDL_NUM_SCANCODES];
+            static bool kc[SDL_SCANCODE_COUNT];
             memcpy(kc, ks, sizeof kc);
-            for (int i = 0; i < SDL_NUM_SCANCODES; i++) if (text_key((SDL_Scancode)i)) kc[i] = 0;
+            for (int i = 0; i < SDL_SCANCODE_COUNT; i++) if (text_key((SDL_Scancode)i)) kc[i] = 0;
             g_fe_keys = key_bits(kc) | pad_bits();
         } else g_fe_keys = key_bits(ks) | pad_bits();
         equip_triggers();
@@ -8725,10 +8769,10 @@ void frontend_frame(void) {
             capture_poll();                                       /* Game > Controls asked for a new key */
         }
         int mx, my;
-        Uint32 mb = SDL_GetMouseState(&mx, &my);
+        Uint32 mb = mouse_xy(&mx, &my);
         int tx, ty;
         static int dragging;                                  /* the press began on the touch screen */
-        int held = (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+        int held = (mb & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
         static int mu_was, mu_up;                             /* Use several: the button last frame; its window up last frame */
         if (!multiuse_up()) mu_up = 0;
         else {                                                /* its window takes the mouse (and the keys, list_keys()) */
@@ -8739,7 +8783,7 @@ void frontend_frame(void) {
                 else if (!k[i].label[0]) snprintf(k[i].label, sizeof k[i].label, "%s", g_ctl[act[i]].name);
             multiuse_show_keys(k);
             if (!mu_up) mu_was = held;                        /* (the click that opened it isn't one on it) */
-            int ww, wh, dw, dh; SDL_GetWindowSize(g_win, &ww, &wh); SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+            int ww, wh, dw, dh; SDL_GetWindowSize(g_win, &ww, &wh); SDL_GetWindowSizeInPixels(g_win, &dw, &dh);
             if (held && !mu_was && SDL_GetMouseFocus() == g_win)
                 multiuse_mouse(((float)mx + 0.5f) * (float)dw / (float)(ww > 0 ? ww : 1), ((float)my + 0.5f) * (float)dh / (float)(wh > 0 ? wh : 1));
             mu_was = held; mu_up = 1; held = 0;

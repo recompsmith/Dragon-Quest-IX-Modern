@@ -24,8 +24,8 @@
 static char g_notes_lang[8];               /* written by the main thread, under LOCK once the worker can run */
 static char g_work_lang[8];                 /* the worker's copy, taken when it starts */
 static SDL_Thread* g_thread;
-static SDL_atomic_t g_done = {1};          /* the thread has finished (or never ran) */
-static SDL_atomic_t g_restart;              /* the build put a new launcher in place */
+static SDL_AtomicInt g_done = {1};          /* the thread has finished (or never ran) */
+static SDL_AtomicInt g_restart;              /* the build put a new launcher in place */
 
 static int exists(const char* p) { FILE* f = fopen(p, "rb"); if (f) fclose(f); return f != NULL; }
 
@@ -101,7 +101,7 @@ static long long g_dl_b0;
 static void dl_right(long long done, long long total, char* out, size_t n) {
     char a[24], b[24], sp[32] = "", eta[32] = "";
     size_text(done, a, sizeof a);
-    Uint64 now = SDL_GetTicks64();
+    Uint64 now = SDL_GetTicks();
     if (!g_dl_t0 || done < g_dl_b0) { g_dl_t0 = now; g_dl_b0 = done; }
     double secs = (now - g_dl_t0) / 1000.0;
     if (secs > 1.5) {
@@ -283,6 +283,64 @@ static long long file_time(const char* p) {
 /* the build, from the project folder; rom: the ROM relative to it
  * ("game/data/dqix.nds", the copy the last build made, or "rom/dq9-rom.nds|zip"
  * the first time), so no folder name of the player's goes through a shell */
+#ifdef _WIN32
+/* the SDL3.dll this launcher runs on: it works */
+static int own_sdl(wchar_t* out, DWORD n) {
+    HMODULE h = GetModuleHandleW(L"SDL3.dll");
+    DWORD k = h ? GetModuleFileNameW(h, out, n) : 0;
+    return k > 0 && k < n;
+}
+static int same_file_bytes(const wchar_t* a, const wchar_t* b) {
+    FILE* fa = _wfopen(a, L"rb"); FILE* fb = _wfopen(b, L"rb");
+    int same = fa && fb;
+    char ba[65536], bb[65536];
+    while (same) {
+        size_t na = fread(ba, 1, sizeof ba, fa), nb = fread(bb, 1, sizeof bb, fb);
+        if (na != nb || memcmp(ba, bb, na)) same = 0;
+        if (!na) break;
+    }
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return same;
+}
+/* `good` put in place of dir\SDL3.dll (the old one kept as SDL3.dll.broken);
+ * 1 if it was replaced */
+static int put_sdl(const wchar_t* good, const char* dir) {
+    wchar_t t[MAX_PATH], b[MAX_PATH], full[MAX_PATH], gfull[MAX_PATH];
+    swprintf(t, MAX_PATH, L"%hs\\SDL3.dll", dir);
+    swprintf(b, MAX_PATH, L"%hs\\SDL3.dll.broken", dir);
+    if (!GetFullPathNameW(t, MAX_PATH, full, NULL) || !GetFullPathNameW(good, MAX_PATH, gfull, NULL)) return 0;
+    if (!_wcsicmp(full, gfull) || same_file_bytes(gfull, full)) return 0;   /* that one already */
+    MoveFileExW(full, b, MOVEFILE_REPLACE_EXISTING);     /* (in use: renaming still works) */
+    if (!CopyFileW(gfull, full, FALSE)) { MoveFileExW(b, full, MOVEFILE_REPLACE_EXISTING); return 0; }
+    fprintf(stderr, "launcher: SDL3.dll in %s replaced by a working one\n", dir);
+    return 1;
+}
+int lnch_put_own_sdl(const char* dir) {
+    wchar_t own[MAX_PATH];
+    return own_sdl(own, MAX_PATH) && put_sdl(own, dir);
+}
+/* `exe --selftest` here: 1 if it starts (its DLLs load) and says so */
+static int starts(const char* exe) {
+    if (!exists(exe)) return 1;                       /* (nothing to test) */
+    char cmd[128]; snprintf(cmd, sizeof cmd, "\".\\%s\" --selftest", exe);   /* (.\: not one beside this launcher) */
+    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
+    PROCESS_INFORMATION pi;
+    UINT em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);   /* no Windows error window */
+    int ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    SetErrorMode(em);
+    if (!ok) return 0;
+    CloseHandle(pi.hThread);
+    DWORD code = 1;
+    int done = WaitForSingleObject(pi.hProcess, 20000) == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &code);
+    if (!done) TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    if (!done || code) fprintf(stderr, "launcher: %s doesn't start (%#lx)\n", exe, (unsigned long)code);
+    return done && code == 0;
+}
+static int game_starts(void) { return starts("dqix.exe") && starts("dqix-launcher.exe"); }
+#endif
+
 static int do_build(const char* rom) {
     step(&g_m.st.build, ST_RUNNING);
     char t[200]; snprintf(t, sizeof t, "%s", tr("st_building"));
@@ -302,6 +360,13 @@ static int do_build(const char* rom) {
 #endif
     const char* env[] = {"DQIX_NOPAUSE=1", NULL};
     long long before = file_time(me);
+#ifdef _WIN32
+    {   /* a copy of the SDL3.dll we run on (it works), for the test after the build */
+        wchar_t own[MAX_PATH];
+        CreateDirectoryA("../update", NULL);
+        if (own_sdl(own, MAX_PATH)) CopyFileW(own, L"..\\update\\SDL3-good.dll", FALSE);
+    }
+#endif
     int code = run(argv, env, "..", on_build_line, &b);
     if (code != 0) {
         char t2[260];
@@ -312,8 +377,22 @@ static int do_build(const char* rom) {
         step(&g_m.st.build, ST_FAILED);
         return 0;
     }
+#ifdef _WIN32
+    /* The game and its launcher must start after this: a build can put a DLL
+     * beside them that doesn't load (v4.2: MSYS2's sdl2-compat SDL2.dll
+     * without SDL3.dll, 0xc0000142, nothing started any more). Then the
+     * SDL3.dll this launcher runs on goes there, and they are tested again */
+    if (!game_starts()) {
+        int fixed = put_sdl(L"..\\update\\SDL3-good.dll", ".") && game_starts();
+        if (!fixed) {
+            bar(&g_m.in, tr("err_selftest"), "", g_m.in.frac, 2);
+            step(&g_m.st.build, ST_FAILED);
+            return 0;
+        }
+    }
+#endif
     remove("../update/download.zip");                 /* the update is whole now */
-    if (file_time(me) != before) SDL_AtomicSet(&g_restart, 1);   /* a new launcher was put in place, or the first one (the root launcher hands over) */
+    if (file_time(me) != before) SDL_SetAtomicInt(&g_restart, 1);   /* a new launcher was put in place, or the first one (the root launcher hands over) */
     step(&g_m.st.build, ST_DONE);
     return 1;
 }
@@ -460,7 +539,7 @@ static int do_pack(void) {
     PackStatus s; memset(&s, 0, sizeof s);
     while ((r = proc_read_line(p, line, sizeof line)) != -1) {
         if (r == 1) continue;
-        if (SDL_GetTicks64() - last > 250) { last = SDL_GetTicks64(); if (read_status(&s)) show_pack_status(&s); }
+        if (SDL_GetTicks() - last > 250) { last = SDL_GetTicks(); if (read_status(&s)) show_pack_status(&s); }
         SDL_Delay(30);
     }
     int code = proc_exit_code(p);
@@ -554,7 +633,7 @@ static int work_thread(void* arg) {
     }
     g_m.busy = 0;
     UNLOCK;
-    SDL_AtomicSet(&g_done, 1);
+    SDL_SetAtomicInt(&g_done, 1);
     return 0;
 }
 
@@ -572,17 +651,17 @@ void work_init(const char* notes_lang) {
 }
 
 void work_start(void) {                              /* every run checks everything again */
-    if (!SDL_AtomicGet(&g_done)) return;
+    if (!SDL_GetAtomicInt(&g_done)) return;
     if (g_thread) { SDL_WaitThread(g_thread, NULL); g_thread = NULL; }
-    SDL_AtomicSet(&g_done, 0);
+    SDL_SetAtomicInt(&g_done, 0);
     LOCK; g_m.busy = 1; UNLOCK;
     g_thread = SDL_CreateThread(work_thread, "work", NULL);
-    if (!g_thread) { SDL_AtomicSet(&g_done, 1); LOCK; g_m.busy = 0; snprintf(g_m.in.text, sizeof g_m.in.text, "%s", tr("err_thread")); g_m.in.state = 2; UNLOCK; }
+    if (!g_thread) { SDL_SetAtomicInt(&g_done, 1); LOCK; g_m.busy = 0; snprintf(g_m.in.text, sizeof g_m.in.text, "%s", tr("err_thread")); g_m.in.state = 2; UNLOCK; }
 }
 
 void work_poll(void) {
-    if (!SDL_AtomicGet(&g_done) || !SDL_AtomicGet(&g_restart)) return;
-    SDL_AtomicSet(&g_restart, 0);
+    if (!SDL_GetAtomicInt(&g_done) || !SDL_GetAtomicInt(&g_restart)) return;
+    SDL_SetAtomicInt(&g_restart, 0);
 #ifdef _WIN32
     STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
     PROCESS_INFORMATION pi;
@@ -590,20 +669,20 @@ void work_poll(void) {
     SetEnvironmentVariableA("DQIX_LAUNCHER_RESTARTED", "1");     /* it waits for this one to close */
     if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-        SDL_Event q; q.type = SDL_QUIT; SDL_PushEvent(&q);
+        SDL_Event q; q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q);
     }
 #else
     setenv("DQIX_LAUNCHER_RESTARTED", "1", 1);
     pid_t pid = fork();
     if (pid == 0) { setsid(); execl("./dqix-launcher", "./dqix-launcher", (char*)NULL); _exit(127); }
-    if (pid > 0) { SDL_Event q; q.type = SDL_QUIT; SDL_PushEvent(&q); }   /* no fork: this one goes on */
+    if (pid > 0) { SDL_Event q; q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q); }   /* no fork: this one goes on */
 #endif
 }
 
 void work_stop(void) {
     /* Windows: the tools still at work end with the launcher (lnch_proc.c's job); on Linux they run on.
      * The thread ends with the process */
-    if (g_thread && SDL_AtomicGet(&g_done)) { SDL_WaitThread(g_thread, NULL); g_thread = NULL; }
+    if (g_thread && SDL_GetAtomicInt(&g_done)) { SDL_WaitThread(g_thread, NULL); g_thread = NULL; }
 }
 
 void work_news_language(const char* notes_lang) {

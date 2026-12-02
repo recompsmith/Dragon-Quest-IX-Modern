@@ -16,7 +16,7 @@ dumped from your cartridge.
 **This repository contains no game data**: no code, graphics, music or ROM.
 It isn't an emulator: the game's ARM code is **recompiled into C** and linked
 to a runtime that rebuilds the DS hardware (2D, 3D, sound, cartridge, input)
-with SDL2 and OpenGL.
+with SDL3 and OpenGL.
 
 Built on [dqix-enhanced](https://github.com/sackchief/dqix-enhanced) by **sackchief**, the original project (USA
 ROM only), which this repository is a fork of. Since 19 October 2026 (his
@@ -63,7 +63,9 @@ Claude.
   controller, game paused.
 - **PC-style start**: the logos are skipped.
 - **Launcher**: news, updates, the HD pack, options and keys in one window;
-  PLAY starts the game once everything is ready.
+  PLAY starts the game once everything is ready. On Windows the game and the
+  launcher start again after an update (SDL3.dll beside the game; the
+  launcher checks the game starts after every update and repairs it if not).
 - **Modern title screen**: the opening movie plays behind "Start your
   adventure", and the adventure log menu sits small at the bottom right.
   **HD title picture** with the logo in the game's language (with the HD
@@ -103,7 +105,8 @@ Claude.
 - **Use several items at once** (European version, not in battles): a
   "Use several" row under Use for seeds and healing herbs.
 - **Three save slots**: one adventure alone, another with friends; on the
-  title screen L changes the adventure and X names it, also Game > Saves.
+  title screen L changes the adventure and X names it, also Game > Saves; the
+  screen fades to the other adventure's title in the same window.
 - **Autosave** every 10 minutes (option), save backups. **Safer saves**: if
   writing fails (crash, power cut, full disk), `dqix.sav` is no longer left
   empty or cut short; the previous save stays whole.
@@ -190,6 +193,17 @@ F10 bug report, Ctrl+G gold farming. Everything can be changed in
   TitanFr199): the build tools are fully updated first, a lock left by a
   stopped build is removed, and the tools are checked before building. If you
   are stuck on an error, run the install again from the latest version.
+- **The game won't start after an update (error 0xc0000142, Windows)**: open
+  **DQIX Launcher.exe** at the top of the game's folder (from v4.4 it puts back
+  a file that works and repairs the game by itself). With an older one: copy
+  **SDL2.dll** from the top of the game's folder into its **game** folder
+  (replace the file), then open **DQIX Launcher.exe**: it updates.
+- **"libiconv-2.dll was not found" (v4.6, Windows)**: open **DQIX
+  Launcher.exe** at the top of the game's folder: it updates to v4.7, which
+  fixes it.
+- **"BUILD FAILED" with no reason above it (v4.5, Windows)**: open the
+  launcher or the game: it updates to v4.6, which fixes it. Your game wasn't
+  changed by the failed update.
 - **In the game**: press **F10**, a report is saved in `game\reports\`.
 
 Ask your questions on [Discord](https://discord.gg/z9X9PH8AH4).
@@ -213,7 +227,7 @@ partir de la ROM que vous avez extraite de votre cartouche.
 **Ce dépôt ne contient aucune donnée du jeu** : ni code, ni graphismes, ni musique, ni ROM.
 Ce n'est pas un émulateur : le code ARM du jeu est **recompilé en C**, puis lié
 à un runtime qui recrée le matériel de la DS (2D, 3D, son, cartouche, entrées)
-avec SDL2 et OpenGL.
+avec SDL3 et OpenGL.
 
 Construit sur [dqix-enhanced](https://github.com/sackchief/dqix-enhanced) de **sackchief**, le projet d'origine
 (ROM américaine seulement), dont ce dépôt est un fork. Depuis le 19 octobre
@@ -261,7 +275,9 @@ avec l'aide de Claude.
   la manette, jeu en pause.
 - **Démarrage façon PC** : les logos sont passés.
 - **Lanceur** : actualités, mises à jour, pack HD, options et touches dans une
-  seule fenêtre ; JOUER lance le jeu quand tout est prêt.
+  seule fenêtre ; JOUER lance le jeu quand tout est prêt. Sous Windows, le jeu
+  et le lanceur redémarrent après une mise à jour (SDL3.dll à côté du jeu ; le
+  lanceur vérifie que le jeu démarre après chaque mise à jour et le répare sinon).
 - **Écran titre moderne** : le film d'ouverture joue derrière « Commencer
   l'aventure », et le menu du journal d'aventure se place en petit en bas à
   droite. **Image du titre en HD** avec le logo dans la langue du jeu (avec le
@@ -307,7 +323,8 @@ avec l'aide de Claude.
   les herbes de soin.
 - **Trois emplacements de sauvegarde** : une aventure en solo, une autre entre
   potes ; sur l'écran titre, L change d'aventure et X la nomme, aussi Jeu >
-  Sauvegardes.
+  Sauvegardes ; l'écran passe en fondu au titre de l'autre aventure, dans la
+  même fenêtre.
 - **Sauvegarde automatique** toutes les 10 minutes (option), copies de
   sauvegarde. **Sauvegardes plus sûres** : si l'écriture échoue (plantage,
   coupure de courant, disque plein), `dqix.sav` ne reste plus vide ou tronqué ;
@@ -399,6 +416,18 @@ change dans **Jeu > Commandes**.
   mis à jour en entier, un verrou laissé par une compilation interrompue est
   retiré, et les outils sont vérifiés avant de compiler. Si vous restez bloqué
   sur une erreur, relancez l'installation depuis la dernière version.
+- **Le jeu ne démarre plus après une mise à jour (erreur 0xc0000142,
+  Windows)** : ouvrez **DQIX Launcher.exe** à la racine du dossier du jeu (à
+  partir de la v4.4, il remet un fichier qui marche et répare le jeu tout
+  seul). Avec un plus ancien : copiez **SDL2.dll** de la racine du dossier du
+  jeu vers son dossier **game** (remplacez le fichier), puis ouvrez **DQIX
+  Launcher.exe** : il se met à jour.
+- **« libiconv-2.dll est introuvable » (v4.6, Windows)** : ouvrez **DQIX
+  Launcher.exe** à la racine du dossier du jeu : il se met à jour en v4.7, qui
+  corrige ça.
+- **« BUILD FAILED » sans raison au-dessus (v4.5, Windows)** : ouvrez le
+  lanceur ou le jeu : il se met à jour en v4.6, qui corrige ça. La mise à jour
+  ratée n'a rien changé à votre jeu.
 - **Dans le jeu** : appuyez sur **F10**, un rapport est enregistré dans
   `game\reports\`.
 
