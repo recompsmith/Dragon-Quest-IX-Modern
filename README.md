@@ -195,9 +195,9 @@ F10 bug report, Ctrl+G gold farming. Everything can be changed in
   are stuck on an error, run the install again from the latest version.
 - **The game won't start after an update (error 0xc0000142, Windows)**: open
   **DQIX Launcher.exe** at the top of the game's folder (from v4.4 it puts back
-  a file that works and repairs the game by itself). With an older one: copy
-  **SDL2.dll** from the top of the game's folder into its **game** folder
-  (replace the file), then open **DQIX Launcher.exe**: it updates.
+  a file that works and repairs the game by itself). With an older one,
+  download the latest zip and put its **DQIX Launcher.exe** and **SDL3.dll**
+  at the top of the game's folder, then open DQIX Launcher.exe: it updates.
 - **"libiconv-2.dll was not found" (v4.6, Windows)**: open **DQIX
   Launcher.exe** at the top of the game's folder: it updates to v4.7, which
   fixes it.
@@ -419,9 +419,9 @@ change dans **Jeu > Commandes**.
 - **Le jeu ne démarre plus après une mise à jour (erreur 0xc0000142,
   Windows)** : ouvrez **DQIX Launcher.exe** à la racine du dossier du jeu (à
   partir de la v4.4, il remet un fichier qui marche et répare le jeu tout
-  seul). Avec un plus ancien : copiez **SDL2.dll** de la racine du dossier du
-  jeu vers son dossier **game** (remplacez le fichier), puis ouvrez **DQIX
-  Launcher.exe** : il se met à jour.
+  seul). Avec un plus ancien, téléchargez le dernier zip et mettez ses **DQIX
+  Launcher.exe** et **SDL3.dll** à la racine du dossier du jeu, puis ouvrez
+  DQIX Launcher.exe : il se met à jour.
 - **« libiconv-2.dll est introuvable » (v4.6, Windows)** : ouvrez **DQIX
   Launcher.exe** à la racine du dossier du jeu : il se met à jour en v4.7, qui
   corrige ça.

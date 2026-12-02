@@ -21,7 +21,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
 
-/* ---- SDL3 helpers: what SDL2 gave directly ---- */
+/* ---- SDL3 helpers ---- */
 static SDL_Window* sdl_window(const char* title, int x, int y, int w, int h, SDL_WindowFlags flags) {
     SDL_PropertiesID p = SDL_CreateProperties();
     SDL_SetStringProperty(p, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
@@ -4356,7 +4356,7 @@ void frontend_init(int argc, char** argv) {
     else bootskip_start(getenv("DQIX_SESSION") || getenv("DQIX_INPUT") || getenv("DQIX_INPUT_FILE") ? BOOTSKIP_OFF : g_skip_intro);
     /* (SDL3: real pixels on high-DPI Windows, and controller buttons by
      * position - right = A, bottom = B like the DS - for every brand, are its
-     * own behaviour; SDL2 needed hints for both) */
+     * own behaviour) */
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");   /* two Joy-Cons are one controller */
     SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");             /* closing the window asks first (quit_ask), not a second time */
     if (!SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
@@ -4408,7 +4408,7 @@ void frontend_init(int argc, char** argv) {
         air_idle_hook = idle_pump;
     }
     {   /* the sound: 32768 Hz stereo, pulled by audio_stream_cb; SDL converts to the device's format */
-        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");   /* (SDL2's samples = 1024: the same latency) */
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");   /* (1024 frames a buffer: the game's latency) */
         const SDL_AudioSpec want = { SDL_AUDIO_S16, 2, 32768 };
         g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, audio_stream_cb, NULL);
         if (g_audio) SDL_ResumeAudioStreamDevice(g_audio);
