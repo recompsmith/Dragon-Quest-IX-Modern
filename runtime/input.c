@@ -73,8 +73,8 @@ static int free_to_walk(void) {
  * never walks with it, however long it is held: only a new touch walks (bug
  * 2026-11-10, "the hero stays frozen after a battle"; the same with the
  * stylus on a DS). So if the hero hasn't moved after dragging for a while,
- * the stylus is lifted for a moment and put down again, once per push of the
- * stick (against a wall the hero doesn't move either: one retry is enough).
+ * the stylus is lifted for a moment and put down again, as often as needed
+ * while the stick is pushed and the hero stays where he is.
  * The hero's position: x and z at +0x44 and +0x4C of the field's table. */
 #define WALK_STUCK 40                   /* frames of drag without the hero moving */
 #define WALK_LIFT 2                     /* frames the stylus is lifted */
@@ -104,9 +104,13 @@ static int stick_walk(int* tx, int* ty) {
     uint32_t pos[2] = { 0, 0 };
     int known = hero_pos(pos);
     if (g_walk_drag++ == 0) { g_walk_pos[0] = pos[0]; g_walk_pos[1] = pos[1]; }
-    else if (known && !g_walk_retried && g_walk_drag > WALK_STUCK && pos[0] == g_walk_pos[0] && pos[1] == g_walk_pos[1]) {
-        g_walk_retried = 1; g_walk_frames = g_walk_drag = 0; g_walk_lift = WALK_LIFT - 1; return -1;   /* stuck: touch again */
+    else if (known && g_walk_drag > WALK_STUCK && pos[0] == g_walk_pos[0] && pos[1] == g_walk_pos[1]) {
+        /* stuck: touch again; again and again while the hero doesn't move (after a door, a jar, a
+         * person, the game may not listen yet at the first retry: one was not enough, bug 2026-12-02).
+         * Against a wall the stylus just lifts for 2 frames each time: nothing shows. */
+        g_walk_retried++; g_walk_frames = g_walk_drag = 0; g_walk_lift = WALK_LIFT - 1; return -1;
     }
+    else if (known && (pos[0] != g_walk_pos[0] || pos[1] != g_walk_pos[1])) g_walk_pos[0] = pos[0], g_walk_pos[1] = pos[1], g_walk_drag = 1;   /* (it walks: stuck counts from its last step) */
     int dx = (int)lround((double)x / m * WALK_REACH), dy = (int)lround((double)y / m * WALK_REACH);
     *tx = WALK_X + dx; *ty = WALK_Y + dy;
     if (*tx < 0) *tx = 0; if (*tx > 255) *tx = 255; if (*ty < 0) *ty = 0; if (*ty > 191) *ty = 191;
