@@ -19,6 +19,7 @@
 #include "lnch_ui.h"
 #include "lnch_work.h"
 #include "lnch_keys.h"
+#include "lnch_self.h"
 #include "controls.h"
 #include "uitext.h"
 #ifdef _WIN32
@@ -686,6 +687,7 @@ static int to_own_folder(void) {
     if (!s) return 0;
     *s = 0;
     if (!SetCurrentDirectoryW(dir)) return 0;
+    if (lnch_self_update()) return 2;                 /* first of all: a newer launcher out takes our place (lnch_self.c) */
 #else
     const char* b = SDL_GetBasePath();
     int ok = b && chdir(b) == 0;
