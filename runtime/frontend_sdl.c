@@ -279,6 +279,7 @@ extern int g_dlg_outline;       /* ...and the 3D screen's (the text box in battl
 void gpu_cards_hide(int eng, int y0, int y1);   /* gpu2d.c: the battle cards' boxes on those rows left out */
 extern int g_comp_win_px[2];    /* gpu2d.c: last frame, pixels of a window's panel per engine */
 static int g_paused, g_turbo;   /* Game > Pause, Game > Fast forward (latched) */
+static int g_reload_pace;       /* into or out of Attributes, the game reloading (the field shown meanwhile): run 4 times faster, as faster battles (the music kept, no skip) */
 static int g_gpu_cap = GL_MAX_SCALE;                          /* 3D resolution Auto: the most this graphics card draws fast enough (gpu_budget) */
 static float g_gpu_load = -1;                                     /* ...the share of the time its GPU was busy, the last second (-1: not measured) */
 static int g_battle_speed = 1;  /* Modern > Battle speed: 1 to 4 times as fast (not in a session) */
@@ -7214,7 +7215,9 @@ static void present_gl(void) {
         else if (g_ca_at && g_frame - g_ca_at <= 2 && !out_at) out_at = g_frame;
         static uint64_t xm_seen; if (g_xmenu) xm_seen = g_frame;   /* ...and into it (or another of the X menu's pages): its fade to black, the field instead */
         int into = fading && xm_seen && g_frame - xm_seen <= 120 && g_ca_at != g_frame && !party_in_battle();
+        g_reload_pace = 0;
         if (((out_at && g_frame - out_at <= 150 && (fading || !g_comp_has3d)) || into) && !g_title && v.npiece + 1 <= GL_MAX_PIECES) {
+            g_reload_pace = 1;
             float side = (float)wide_side_target(), fw = 256 + 2 * side, k = fmaxf(v.cw / fw, v.ch / 192.0f);
             bestiary_piece(&v, 5, -side, 0, fw, 192, 52, (v.cw - fw * k) / 2, (v.ch - 192 * k) / 2, k);
         } else if (out_at && g_frame - out_at > 2) out_at = 0;     /* (the field back: done) */
@@ -8890,6 +8893,7 @@ void frontend_frame(void) {
         if (g_battle_turn_only && gone < 8) battle = 0;
     }
     int speed = battle && g_battle_speed > 1 && !g_fast && !session_requested() ? g_battle_speed : 1;   /* Modern > Battle speed */
+    if (g_reload_pace && !g_fast && !session_requested() && speed < 4) speed = 4;   /* (Attributes' reload: as faster battles, its sound kept) */
     sound_set_speed(speed);
     g_battle_pace = speed;
     if (g_fast) {
