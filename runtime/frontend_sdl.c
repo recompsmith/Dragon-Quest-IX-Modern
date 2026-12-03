@@ -8400,6 +8400,7 @@ static int g_trophies_back;                                  /* the trophies wer
 static void game_menu_chose(int id) {
     if (id == GM_TROPHIES) { gamemenu_close(); trophies_show(); g_trophies_back = 1; return; }   /* (the journal's panel, alone) */
     if (id == MI_WHATSNEW && g_gl && text_ready()) { gamemenu_close(); whatsnew_show(); g_trophies_back = 1; return; }   /* (the same: back to the menu) */
+    if (id == GM_QUIT) exit(0);                              /* (asked already: the line chosen twice) */
     if (id <= 0) return;                                     /* Resume: closed already */
     do_action(id);
     gamemenu_changed();                                      /* new check marks */
