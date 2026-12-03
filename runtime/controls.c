@@ -33,7 +33,7 @@ const ControlAction g_ctl[CA_N] = {
     [CA_RESET] = { "reset", "Reset the game", -1 },
     [CA_SHOT] = { "screenshot", "Screenshot", -1 },
     [CA_REPORT] = { "bug_report", "Bug report", -1 },
-    [CA_MENU] = { "menu", "Options menu (in the game; Esc too)", -1 },
+    [CA_MENU] = { "menu", "Options menu (in the game; Esc or SELECT held, too)", -1 },
     [CA_JOURNAL] = { "journal", "Journal (quests, skills, vocations)", -1 },
 };
 

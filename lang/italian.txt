@@ -1099,8 +1099,8 @@ it = Riavvia il gioco
 en = Screenshot
 it = Schermata
 
-en = Options menu (in the game; Esc too)
-it = Menu delle opzioni (nel gioco; anche Esc)
+en = Options menu (in the game; Esc or SELECT held, too)
+it = Menu delle opzioni (nel gioco; anche Esc o SELECT tenuto)
 
 en = Right face button
 it = Pulsante frontale destro
