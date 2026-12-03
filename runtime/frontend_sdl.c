@@ -2875,6 +2875,10 @@ static void title_windows_pieces(GlPresent* v, float avoid[2][4]) {
             rh = 14; row = (float)hd[1] + hd[3] / 2.0f - rh / 2 - (float)b[1];
             if (row < 2) row = 2;
             if (row + rh > b[3] - 2) row = (float)b[3] - 2 - rh;
+            {   /* still: the hand bobs a few pixels, the band stays on its row (it moves only with the hand to another row) */
+                static float held[6] = { -99, -99, -99, -99, -99, -99 };
+                if (fabsf(row - held[i]) >= 6) held[i] = row; else row = held[i];
+            }
             for (int k = 0; k < 3; k++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 21, 0, 0, 1), x + 3 * kw, y + row * kw, w - 6 * kw, rh * kw);
         }
         bestiary_piece(v, 1, (float)b[0] + 1, (float)b[1] + 1, (float)b[2] - 2, (float)b[3] - 2, 3, x + kw, y + kw, kw);   /* its letters (not the game's line, nor its see-through panel) */
