@@ -1099,8 +1099,8 @@ fr = Redémarrer le jeu
 en = Screenshot
 fr = Capture d'écran
 
-en = Options menu (in the game; Esc too)
-fr = Menu des options (dans le jeu ; Échap aussi)
+en = Options menu (in the game; Esc or SELECT held, too)
+fr = Menu des options (dans le jeu ; Échap ou SELECT maintenu aussi)
 
 en = Right face button
 fr = Bouton de droite
