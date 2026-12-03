@@ -46,6 +46,9 @@ static SDL_DisplayID display_at(int i) {                        /* the i-th moni
     SDL_free(d);
     return id;
 }
+static SDL_JoystickID g_vpad;                                  /* (tests: vpad_attach, below) */
+static void vpad_attach(void);
+static void vpad_frame(uint64_t frame, SDL_Joystick* j);
 static SDL_Gamepad* first_gamepad(void) {
     int n = 0; SDL_JoystickID* ids = SDL_GetGamepads(&n); SDL_Gamepad* g = NULL;
     for (int i = 0; ids && i < n && !g; i++) g = SDL_OpenGamepad(ids[i]);
@@ -4414,6 +4417,7 @@ void frontend_init(int argc, char** argv) {
         if (g_audio) SDL_ResumeAudioStreamDevice(g_audio);
         else fprintf(stderr, "no audio: %s\n", SDL_GetError());
     }
+    vpad_attach();                                          /* (tests) */
     g_pad = first_gamepad();
     controls_pad_detect(g_pad);                                 /* Game > Controls names its buttons (Cross, Circle, L2...) */
     g_perf_freq = SDL_GetPerformanceFrequency();
@@ -7397,6 +7401,28 @@ static void do_action(int id) {
     if (id != MI_SHOT && id != MI_REPORT && id != MI_SEND_REPORT && id != MI_PAUSE && id != MI_TURBO) settings_save();
 }
 
+/* tests: DQIX_TEST_VPAD="frame:button:frames;..." (SDL's names: a, b, back, start, guide,
+ * leftshoulder, dpup...): a virtual controller, its buttons pressed at those frames */
+static void vpad_attach(void) {
+    if (!getenv("DQIX_TEST_VPAD")) return;
+    SDL_VirtualJoystickDesc d; SDL_INIT_INTERFACE(&d);
+    d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1; d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
+    d.name = "DQIX test pad";
+    g_vpad = SDL_AttachVirtualJoystick(&d);
+}
+static void vpad_frame(uint64_t frame, SDL_Joystick* j) {
+    const char* e = getenv("DQIX_TEST_VPAD");
+    if (!e || !j) return;
+    int down[SDL_GAMEPAD_BUTTON_COUNT] = {0};
+    for (const char* c = e; c && *c; c = strchr(c, ';') ? strchr(c, ';') + 1 : NULL) {
+        unsigned long long at = 0, n = 0; char name[32] = "";
+        if (sscanf(c, "%llu:%31[^:]:%llu", &at, name, &n) != 3) continue;
+        SDL_GamepadButton b = SDL_GetGamepadButtonFromString(name);
+        if (b != SDL_GAMEPAD_BUTTON_INVALID && frame >= at && frame < at + n) down[b] = 1;
+    }
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) SDL_SetJoystickVirtualButton(j, b, down[b]);
+}
 /* ---------------------------------------------------------------- the in-game menu (gamemenu.h) */
 static int g_pad_resync;                                     /* (below: a button just given out) */
 static void game_menu_toggle(void) {
@@ -7840,6 +7866,7 @@ void frontend_frame(void) {
             g_pad_resync = 0;
             if (!wide_now()) g_peek = 0;
             { static int tp = -1; if (tp < 0) tp = getenv("DQIX_TEST_PEEK") != NULL; if (tp && wide_now()) g_peek = 1; }   /* tests */
+            if (g_vpad && g_pad) vpad_frame(g_frame, SDL_GetGamepadJoystick(g_pad));   /* (tests: read next frame) */
             /* reset: Start + Select + L + R held for a second on the controller (wherever they are mapped) */
             static int held_for;
             int combo = g_pad && controls_pad_held(CA_START, g_pad) && controls_pad_held(CA_SELECT, g_pad) &&
