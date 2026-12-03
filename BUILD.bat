@@ -63,9 +63,10 @@ rem The first pass may only update MSYS2 itself, so it runs twice.
 rem a package manager stopped half way (its window closed, the PC turned off) leaves its lock, and every
 rem install after it fails ("unable to lock database"): Python never comes. None running: the lock is stale.
 tasklist /FI "IMAGENAME eq pacman.exe" 2>nul | find /i "pacman.exe" >nul || if exist "%MSYSROOT%\var\lib\pacman\db.lck" del /f /q "%MSYSROOT%\var\lib\pacman\db.lck"
-rem (the game runs on SDL3 since v4.5; an SDL2 still installed is left alone: nothing to swap)
-"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm --ignore mingw-w64-ucrt-x86_64-SDL2,mingw-w64-ucrt-x86_64-sdl2-compat"
-"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm --ignore mingw-w64-ucrt-x86_64-SDL2,mingw-w64-ucrt-x86_64-sdl2-compat"
+rem the old SDL from before v4.5, still installed in MSYS2, is removed (the game runs on SDL3 alone)
+"%MSYSROOT%\usr\bin\bash.exe" -lc "for p in mingw-w64-ucrt-x86_64-sdl2-compat mingw-w64-ucrt-x86_64-SDL2; do pacman -Qq $p >/dev/null 2>&1 && pacman -R --noconfirm $p >/dev/null 2>&1; done; true"
+"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm"
+"%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -Syuu --noconfirm"
 "%MSYSROOT%\usr\bin\bash.exe" -lc "pacman -S --noconfirm --needed make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cc-libs mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-yaml"
 if errorlevel 1 echo WARNING: the build tools could not be updated; building with the ones already installed.
 rem optional (townspeople in 3D): on its own, so that without it, or offline, nothing else changes
