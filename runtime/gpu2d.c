@@ -270,7 +270,8 @@ static void render_text_bg(Engine* e, int eng, int bg, int y, BgLine* out) {
     }
     uint32_t yy = (y + vofs) & (h - 1);
     uint32_t ty = yy >> 3;
-    int hd = g_hdtext_on && g_hdtext_any && g_comp_gl && !c256;   /* the letters are 4-bit */
+    int hd = (g_hdtext_on || g_hdtext_obs) && g_hdtext_any && g_comp_gl && !c256;   /* the letters are 4-bit (read only, without the HD text: hdtext.h g_hdtext_obs) */
+    int hdshow = hd && g_hdtext_on;
     out->tags = 0;
     int ws = g_winstyle && g_comp_gl && !c256;
     uint32_t winpal = 0, cardpal = 0, ramppal = 0, inkpal = 0, winchecked = 0;
@@ -309,7 +310,7 @@ static void render_text_bg(Engine* e, int eng, int bg, int y, BgLine* out) {
                 }
                 int k = 0;
                 if (winpal & b)                                     /* (the panel even inside a letter's box, not its shading) */
-                    k = idx == 1 ? WIN_PANEL : hd && out->tag[x] ? 0 : idx == 10 ? ((eng == 1 ? g_win_outline : g_dlg_outline) && !modern ? 0 : WIN_EDGE) : (idx == 2 || idx == 4 || idx == 6 || idx == 8 || (modern && idx == 14)) ? WIN_SHADE : 0;   /* (14: a dark speck of the frame where two windows touch) */
+                    k = idx == 1 ? WIN_PANEL : hdshow && out->tag[x] ? 0 : idx == 10 ? ((eng == 1 ? g_win_outline : g_dlg_outline) && !modern ? 0 : WIN_EDGE) : (idx == 2 || idx == 4 || idx == 6 || idx == 8 || (modern && idx == 14)) ? WIN_SHADE : 0;   /* (14: a dark speck of the frame where two windows touch) */
                 else if (cardpal & b) k = idx == 3 ? WIN_BOX : (idx == 4 || idx == 9 || idx == 14 || idx == 15) ? WIN_CLEAR : idx ? WIN_INK : 0;
                 else if ((ramppal & b) && idx) k = WIN_CLEAR;
                 else if ((inkpal & b) && idx == 1) k = WIN_PANEL;
@@ -535,7 +536,7 @@ static void render_objs(Engine* e, int eng, int y, ObjLine* out) {
     memset(out->mw, 0, sizeof out->mw);
     static uint64_t battle_at; static int battle;                   /* (not in battles: the party's cards keep the game's letters) */
     if (battle_at != g_frame + 1) { battle_at = g_frame + 1; battle = party_in_battle(); }
-    int hd = g_hdtext_on && g_hdtext_any && g_comp_gl && !battle;
+    int hd = (g_hdtext_on || g_hdtext_obs) && g_hdtext_any && g_comp_gl && !battle;
     if (out->tags) memset(out->tag, 0, sizeof out->tag);
     out->tags = 0;
     if (out->hdn) memset(out->hds, 0, sizeof out->hds);
@@ -1111,8 +1112,8 @@ static void compose_line(Engine* e, int eng, int y, uint32_t disp, uint32_t* lin
     uint32_t mbbyte = (uint32_t)((((mb >> 14) & 3) << 5) | ((mb & 31) > 16 ? 16 : (mb & 31))) << 24;
     #define MARK3D 0xFFu                                            /* GL mode: the 3D layer, decided on the GPU */
     int hdl = 0;                                                    /* HD text: letters on this line (hdtext.h) */
-    if (g_hdtext_on && dst && g_comp_gl) for (int bg = 0; bg < 4; bg++) if (bg_on[bg] && bgl[bg].tags && !(bg == 0 && bg_3d)) hdl = 1;
-    if (g_hdtext_on && dst && g_comp_gl && obj_on && objl.tags) hdl = 1;
+    if ((g_hdtext_on || g_hdtext_obs) && dst && g_comp_gl) for (int bg = 0; bg < 4; bg++) if (bg_on[bg] && bgl[bg].tags && !(bg == 0 && bg_3d)) hdl = 1;
+    if ((g_hdtext_on || g_hdtext_obs) && dst && g_comp_gl && obj_on && objl.tags) hdl = 1;
     int cards_modern = cards_modern_on(eng) && dst;                 /* modern, in battles: the cards' boxes black, with a line round them */
     for (int x = 0; x < 256; x++) {
         uint32_t v1 = backdrop, v2 = 0, v3 = 0;
@@ -1134,7 +1135,7 @@ static void compose_line(Engine* e, int eng, int y, uint32_t disp, uint32_t* lin
                         if (ink) hdtext_seen_ink(eng, t, x, y, to_rgb6(master_bright(to6(objl.col[x]), mb)));
                         else hdtext_seen(eng, t, x, y, 0, 0);
                         g_hdtext_mask[eng][y * 256 + x] = 255;
-                        if (ink) {
+                        if (ink && g_hdtext_on) {                  /* (read only: the game's letter stays) */
                             int q = -1;
                             for (int d = 1; d <= 16 && q < 0; d++)       /* (the letters' sprite, or the window's under it) */
                                 q = x - d >= 0 && !HDT_INK(objl.tag[x - d]) && (objl.col[x - d] & PX_OPAQUE) ? x - d
@@ -1155,6 +1156,7 @@ static void compose_line(Engine* e, int eng, int y, uint32_t disp, uint32_t* lin
                 int ink = (bgl[skipL].col[x] & PX_OPAQUE) && HDT_INK(t);
                 hdtext_seen(eng, t, x, y, ink, ink ? to_rgb6(master_bright(to6(bgl[skipL].col[x]), mb)) : 0);
                 g_hdtext_mask[eng][y * 256 + x] = 255;
+                if (!g_hdtext_on) skipL = -1;                       /* (read only: the game's letter stays) */
             }
         }
         /* a letter drawn on an opaque box (battle menus, the PV/PM labels): the box
@@ -1302,7 +1304,7 @@ void gpu_affine_written(int eng, int bg) { latch_affine(eng, bg); }
 
 void gpu_frame_start(void) {
     g_wc_gen++;
-    if (g_hdtext_on) hdtext_frame_start();
+    if (g_hdtext_on || g_hdtext_obs) hdtext_frame_start();
     g_hdsprite_n[0] = g_hdsprite_n[1] = 0;
     for (int eng = 0; eng < 2; eng++) {
         Engine* e = &g_eng[eng];

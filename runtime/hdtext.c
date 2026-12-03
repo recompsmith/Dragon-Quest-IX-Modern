@@ -16,6 +16,7 @@
 #pragma GCC diagnostic pop
 
 int g_hdtext_on;
+int g_hdtext_obs;                                              /* the letters read (hdtext_text) without the HD text drawn: the game's own letters stay */
 int g_hdtext_any;
 
 /* ---------------------------------------------------------------- letters seen */
@@ -177,7 +178,7 @@ void hook_GlyphBlit(Cpu* c, void (*orig)(Cpu*)) {
     int x0 = (int16_t)c->r[2], y0 = (int16_t)c->r[3];
     uint8_t color = mem_read8(c->r[13]) & 15, font = mem_read8(c->r[13] + 4);
     orig(c);
-    if (!g_hdtext_on) return;
+    if (!g_hdtext_on && !g_hdtext_obs) return;
     int w; uint16_t rows[12];
     int gi = read_glyph(gl, font, &w, rows);
     if (gi < 0) return;

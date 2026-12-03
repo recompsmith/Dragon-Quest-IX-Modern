@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 extern int g_hdtext_on;                       /* set by the frontend (Enhanced only) */
+extern int g_hdtext_obs;   /* the letters read without the HD text drawn (pages that need the game's words: Attributes) */
 extern int g_hdtext_any;                      /* some memory carries tags */
 
 /* memory */
