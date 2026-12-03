@@ -2302,7 +2302,7 @@ enum { CA_MX = 6, CA_MY = 6, CA_MW = 114, CA_MH = 166,            /* the model, 
 #define CA_EQUIP 0x020F5794u                                       /* the first character's equipment: a u16 item key per slot, 0x2C apart; the others' 0x964 lower each (their records, name at +0x2E0 less), */
 #define CA_WHO 0x02112794u                                         /* the character shown (0: the first) */
 static const int CA_SLOT[8] = { 0, 2, 3, 1, 4, 5, 6, 7 };         /* ...the slots in the screen's order: weapon, shield, head, body, arms, legs, feet, accessory */
-static uint64_t g_ca_at; static float g_ca_ic[4]; static int g_ca_job = -1;   /* (the icons' column: x, first y, pitch, size) */
+static uint64_t g_ca_at; static float g_ca_ic[4]; static int g_ca_job = -1; static uint16_t g_ca_keys[8]; static int g_ca_by_name;   /* (the icons' column: x, first y, pitch, size) */
 /* Battle records' first page (Sandy's: her pink touch screen, the buttons
  * of the records; the parchment of numbers on the top screen), modern: on one
  * dark window, the records' buttons as a menu's lines (the chosen one lit, the
@@ -2435,7 +2435,7 @@ static void caract_pieces(GlPresent* v) {
     float ey = top + (H - eh) / 2 + 4;
     bestiary_piece(v, 0, CA_EX, CA_EY, CA_EW, CA_EH, 32, x + 4 + IC + 3, ey, ke);
     g_ca_ic[0] = x + 4; g_ca_ic[1] = ey + (26 - CA_EY) * ke - (IC - 16 * ke) / 2; g_ca_ic[2] = 20 * ke; g_ca_ic[3] = IC;
-    g_ca_at = g_frame;
+    g_ca_at = g_frame; g_ca_by_name = 0;
     v->icons[0] = 0; v->icons[1] = 0; v->icons[2] = 256; v->icons[3] = 192;   /* (the overlay: the canvas' own units) */
     x += ew + gap;
     /* the category shown: its title, its lines, its page */
@@ -5949,7 +5949,7 @@ static void menu_icons_update(void) {
         int who = g_main_ram[CA_WHO & (MAIN_RAM_SIZE - 1)]; if (who > 21) who = 0;   /* (the character shown: his column) */
         for (int i = 0; i < 8; i++) {
             uint16_t k; memcpy(&k, g_main_ram + ((CA_EQUIP - 0x964 * who + 0x2C * CA_SLOT[i]) & (MAIN_RAM_SIZE - 1)), 2);
-            keys[i] = k ? k : 0xFFFF;
+            keys[i] = g_ca_by_name ? g_ca_keys[i] : k ? k : 0xFFFF;   /* (our page: by the names shown (caract_page())) */
         }
         {   static uint16_t good[8]; static int have;              /* (no item at all read (the game between two characters): the last ones kept, no icon gone) */
             int any = 0; for (int i = 0; i < 8; i++) any += keys[i] != 0xFFFF;
@@ -6570,10 +6570,12 @@ static int caract_page(GlPresent* v, int ww, int wh) {
         float k = v->ch / 192.0f, X = SX(560);
         v->icons[0] = X; v->icons[1] = 0; v->icons[2] = 256 * k; v->icons[3] = 192 * k;
         g_ca_ic[0] = (SX(606) - X) / k; g_ca_ic[1] = SY(282 - 27) / k; g_ca_ic[2] = (SY(282 + 82 - 27) - SY(282 - 27)) / k; g_ca_ic[3] = 54 * C / k;
-        g_ca_at = g_frame;
+        g_ca_at = g_frame; g_ca_by_name = 1;
+        (void)who;
         for (int j = 0; j < 8; j++) {
-            uint16_t key; memcpy(&key, g_main_ram + ((CA_EQUIP - 0x964 * who + 0x2C * CA_SLOT[j]) & (MAIN_RAM_SIZE - 1)), 2);
-            if (!key || key == 0xFFFF) {
+            uint16_t key = romdata_item_key(eq[j]);                /* (by the name shown: the right character's, either version of the game) */
+            g_ca_keys[j] = key ? key : 0xFFFF;
+            if (!key) {
                 float ki = 50.0f / 14.0f * C;
                 bestiary_piece(v, 0, 137, (float)(27 + 20 * j), 14, 14, 32, SX(608), SY(282 + 82 * j - 25), ki);
             }
