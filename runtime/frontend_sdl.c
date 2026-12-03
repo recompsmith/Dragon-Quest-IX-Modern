@@ -5810,7 +5810,7 @@ static int xmenu_detect(int a_on_top) {
         /* (the HD text on: its letters not in the screen's picture; the game's own letters' ink kept
          * apart: the band found from them, as without the HD text, the same band both ways) */
         const uint32_t* hk = g_hdtext_on ? g_hdtext_ink[0] : NULL;
-        #define XM_INK(i) (XM_INK2(px[i]) || (hk && hk[i] && XM_INK2(hk[i] & 0xFFFFFF)))
+        #define XM_INK(i) (XM_INK2(px[i]) || (hk && hk[i]))   /* (any of its letters: a greyed line too) */
         for (int x = hx1 + 2; x < X1 - 1; x++) {
             int any = 0;
             for (int y = ly0; y <= ly1 && !any; y++) any = XM_INK(y * 256 + x);
