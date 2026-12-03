@@ -2315,6 +2315,7 @@ static uint64_t g_ca_at; static float g_ca_ic[4]; static int g_ca_job = -1; stat
  * pixels (the top screen 0, the touch screen 1): */
 static int g_rs_parch;                                            /* (the parchment of numbers there this frame: else its window left empty) */
 static int g_rs_cer;                                              /* (a title given over it: the curtain on the top screen; its plate and words in a window over the page) */
+static uint64_t g_rs_seen;                                        /* (the frame Sandy's page was last seen: the field's picture kept, not her page's) */
 static int results_hub(void) {                                    /* (the touch screen Sandy's pink, the other the parchment of numbers; by their hues: fading in or out too) */
     #define RH_RGB(c_) int r = ((c_) >> 16) & 255, g = ((c_) >> 8) & 255, b = (c_) & 255
     static int last; static uint64_t seen;
@@ -2332,10 +2333,10 @@ static int results_hub(void) {                                    /* (the touch 
         int btn;                                                  /* (or the records' blue buttons there, whatever the top screen shows a moment (black, fading in, after a ceremony): not the curtain) */
         { RH_RGB(px[12 * 256 + 60]); btn = b > 20 && b * 10 > r * 13 + 80; }   /* (blue, however dim: fading in) */
         int curtain; { RH_RGB(tp[96 * 256 + 128]); curtain = r > 60 && r > 2 * g && r > 2 * b; }   /* (a ceremony: the curtain over the parchment; the game's own) */
-        if (curtain) { g_rs_cer = 1; g_rs_parch = 0; last = e + 1; seen = g_rec_at = g_frame; return last; }   /* (a title given: the page kept, the ceremony in a window over it) */
+        if (curtain) { g_rs_cer = 1; g_rs_parch = 0; last = e + 1; seen = g_rec_at = g_rs_seen = g_frame; return last; }   /* (a title given: the page kept, the ceremony in a window over it) */
         g_rs_parch = bar && pan > bar * 3 / 2 && pan > 225;   /* (bright: not fading, its dark letters made light would be blocks) */
-        if (n >= 4 && ((bar && pan > bar * 3 / 2) || btn)) { last = e + 1; seen = g_rec_at = g_frame; return last; }
-        if (last == e + 1 && g_frame - seen <= 20) return last;   /* (its pink still, the parchment gone a moment: leaving it, or a window over it) */
+        if (n >= 4 && ((bar && pan > bar * 3 / 2) || btn)) { last = e + 1; seen = g_rec_at = g_rs_seen = g_frame; return last; }
+        if (last == e + 1 && g_frame - seen <= 20) { g_rs_seen = g_frame; return last; }   /* (its pink still, the parchment gone a moment: leaving it, or a window over it) */
     }
     #undef RH_RGB
     return 0;
@@ -2414,6 +2415,7 @@ static int caract_screen(void) {                                  /* (the equipm
     return 0;
 }
 static int caract_page(GlPresent* v, int ww, int wh);
+static int results_page(GlPresent* v, int ww, int wh, int eng);
 static void caract_pieces(GlPresent* v) {
     const float M = 5, t = 0.75f, km = 0.66f, kn = 0.62f, ke = 0.56f, gap = 4, IC = 10;
     #define CA_WIN(X_, Y_, W_, H_) do { set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 16, 0, 0, 1), X_, Y_, W_, H_); \
@@ -3575,7 +3577,13 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             /* the battle records' first page (Sandy's), modern: drawn again in windows (results_pieces()) */
             small[0] = small[1] = small[2] = small[3] = 0;
             big[0] = big[1] = big[2] = big[3] = 0;
-            results_pieces(v, hub - 1);
+            {   float cw0 = v->cw, ch0 = v->ch;                     /* (our page, as its mockup: the canvas as Attributes') */
+                v->ch = 192; v->cw = ww > 0 && wh > 0 ? fmaxf(300.0f, 192.0f * (float)ww / (float)wh) : 341.0f;
+                v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
+                v->bot[0] = v->bot[1] = v->bot[2] = v->bot[3] = 0;
+                v->alpha = 1.0f; v->front = 0;
+                if (!results_page(v, ww, wh, hub - 1)) { v->cw = cw0; v->ch = ch0; results_pieces(v, hub - 1); }   /* (no words read: the game's, moved) */
+            }
         } else if (g_skill && !second && !g_peek && v->npiece + 100 <= GL_MAX_PIECES) {
             /* allocating skill points, modern: drawn again in windows over the field (skill_pieces()) */
             small[0] = small[1] = small[2] = small[3] = 0;
@@ -6665,6 +6673,174 @@ static int caract_page(GlPresent* v, int ww, int wh) {
 #undef SY
     return 1;
 }
+/* Battle records' first page (Sandy's), as its mockup (Résultats v3 B, 966 x
+ * 576, here in its units doubled): over the field, at the left the records
+ * (the game's buttons as lines, the chosen one lit with the hand; the four
+ * lists' fillings as bars, the titles and quests counted), at the right who
+ * and the numbers (the play times, the five counts), Sandy big in the middle
+ * (her 3D alone, a pink glow behind her), her words in a wide window under it
+ * all, large. The words are the game's (hdtext_text: any language). A title
+ * given: its plate and why, in one window in the middle. */
+static void rs_nospace(char* s) {                                 /* "96 : 12" -> "96:12" */
+    char* o = s; for (char* p = s; *p; p++) if (*p != ' ') *o++ = *p; *o = 0;
+}
+static int results_page(GlPresent* v, int ww, int wh, int eng) {
+    if (!g_hdtext_on && !g_hdtext_obs) return 0;                 /* (with the HD text or not: the game's words read either way) */
+    const int eb = eng, et = !eng;                                /* (the pink page with the buttons; the parchment of numbers) */
+    char title[160], times[300], counts[800], fills[600];        /* (the pink page's buttons and Sandy's words: sprites and 3D, not the HD text's letters: the game's pixels, moved) */
+    hdtext_text(et, 2, 2, 254, 21, title, sizeof title, NULL, NULL, NULL, 0);
+    hdtext_text(et, 4, 24, 99, 114, times, sizeof times, NULL, NULL, NULL, 0);
+    hdtext_text(et, 99, 24, 252, 112, counts, sizeof counts, NULL, NULL, NULL, 0);
+    hdtext_text(et, 4, 118, 252, 186, fills, sizeof fills, NULL, NULL, NULL, 0);
+    static struct { char title[160], times[300], counts[800], fills[600]; int ok; } kept;   /* (the parchment as last read: fading, a title given over it) */
+    if (g_rs_parch && counts[0]) {
+        snprintf(kept.title, sizeof kept.title, "%s", title); snprintf(kept.times, sizeof kept.times, "%s", times);
+        snprintf(kept.counts, sizeof kept.counts, "%s", counts); snprintf(kept.fills, sizeof kept.fills, "%s", fills);
+        kept.ok = 1;
+    } else if (kept.ok) {
+        snprintf(title, sizeof title, "%s", kept.title); snprintf(times, sizeof times, "%s", kept.times);
+        snprintf(counts, sizeof counts, "%s", kept.counts); snprintf(fills, sizeof fills, "%s", kept.fills);
+    } else return 0;
+    /* the backdrop: the field as last seen */
+    {   float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);
+        bestiary_piece(v, 5, -(float)wide_side_target(), 0, fw, 192, 52, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+    }
+    text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;   /* (as Attributes': its mockups' letters) */
+    const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
+#define SX(m) (mid + ((m) - 966) * C)
+#define SY(m) (oy + (m) * C)
+    const uint32_t WHITE = 0xF2F2F2, LABEL = 0xB4B8BF, GOLD = 0xF2C335, PINK = 0xF5A0C8, LINE = 0x8A8F98;
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    if (g_rs_cer) {   /* a title given: one window in the middle, alone over the field (the page under it not shown): its gold plate (the top screen's), why, its key */
+        set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 16, 0, 0, 1), SX(466), SY(240), 1000 * C, 600 * C);
+        modern_window(v, SX(466), SY(240), 1000 * C, 600 * C);
+        const float kc = 760.0f * C / AC_PW;
+        float px = SX(966) - AC_PW * kc / 2, py = SY(300);
+        if (px_share(g_engine_out[et], 25, 30, 0, 6, 8, 180, 255, 140, 255, 0, 170) >= 6) {
+            bestiary_piece(v, 0, AC_PX + 3, AC_Y + 0.5f, AC_PW - 6, AC_PH - 1, 0, px + 3 * kc, py + 0.5f * kc, kc);
+            bestiary_piece(v, 0, AC_PX + 0.5f, AC_Y + 3, 2.5f, AC_PH - 6, 0, px + 0.5f * kc, py + 3 * kc, kc);
+            bestiary_piece(v, 0, AC_PX + AC_PW - 3, AC_Y + 3, 2.5f, AC_PH - 6, 0, px + (AC_PW - 3) * kc, py + 3 * kc, kc);
+        }
+        char why[400]; hdtext_text(et, 10, 100, 246, 186, why, sizeof why, NULL, NULL, NULL, 0);
+        char* line = why; int r = 0;
+        while (line && *line && r < 4) {
+            char* nl = strchr(line, '\n'); if (nl) *nl = 0;
+            if (*line) { pg_text(966, 590 + 56 * r, 34, WHITE, 1, line); r++; }
+            line = nl ? nl + 1 : NULL;
+        }
+        static const char* const ct[5] = { "Continue", "Continuer", "Weiter", "Continua", "Continuar" };
+        PgKey k[1] = { { { CA_A, -1 }, ct[lg] } };
+        pg_keybar(v, C, mid, oy, 500, 760, k, 1, 26);              /* (in the window: its bottom left) */
+        pg_show(v, ww, wh, C, mid, oy);
+        return 1;
+    }
+    int sel = -1;                                                 /* the hand (yellow) left of the buttons: the chosen one */
+    {   const uint32_t* bp = g_engine_out[eb];
+        for (int y = 4; y < 110 && sel < 0; y++) for (int x = 0; x < 20 && sel < 0; x++) {
+            uint32_t c = bp[y * 256 + x];
+            if (((c >> 16) & 255) > 180 && ((c >> 8) & 255) > 140 && (c & 255) < 100) sel = (y - 4) / 16;
+        }
+    }
+    /* Sandy: her glow, her 3D (before the windows' words: they are the page's picture, over all the pieces) */
+    set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 53, 0, 0, 1), SX(626), SY(60), 680 * C, 740 * C);   /* (her glow: gl_render's mode 53) */
+    {   float k = 648.0f * C / 116.0f;
+        bestiary_piece(v, 4, 144, 0, 80, 116, 11, SX(966) - 40 * k, SY(80), k);
+    }
+    modern_window(v, SX(80), SY(76), 624 * C, 660 * C);
+    modern_window(v, SX(1228), SY(76), 624 * C, 660 * C);
+    set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 16, 0, 0, 1), SX(80), SY(764), 1772 * C, 260 * C);   /* (her words' window darker: read over any field) */
+    modern_window(v, SX(80), SY(764), 1772 * C, 260 * C);
+    {   /* the message window's pink edge, its point toward Sandy */
+        pg_box(80, 764, 1772, 3, PINK, 0.9f); pg_box(80, 1021, 1772, 3, PINK, 0.9f); pg_box(80, 764, 3, 260, PINK, 0.9f); pg_box(1849, 764, 3, 260, PINK, 0.9f);
+        pg_tri(944, 752, 28, 2, PINK);
+    }
+    /* the records: the game's buttons, their fillings (the parchment's four percentages) or counts */
+    {   static const char* const T[5] = { "Records", "Registres", "Register", "Registri", "Registros" };
+        pg_text(112, 120, 32, WHITE, 0, T[lg]);
+        pg_box(92, 160, 600, 1.5f, LINE, 1);
+        int pc[4] = { -1, -1, -1, -1 }, cnt[5] = { -1, -1, -1, -1, -1 };
+        {   char* line = fills; int r = 0;
+            while (line && *line && r < 4) { char* nl = strchr(line, '\n'); if (nl) *nl = 0; int n = pg_last_int(line, NULL, 0); if (n >= 0) pc[r++] = n; line = nl ? nl + 1 : NULL; }
+        }
+        char cl[5][112], cv[5][112]; int nc = 0;
+        {   char* line = counts;
+            while (line && *line && nc < 5) { char* nl = strchr(line, '\n'); if (nl) *nl = 0; if (ca_split(line, cl[nc], sizeof cl[nc], cv[nc], sizeof cv[nc])) { cnt[nc] = atoi(cv[nc]); nc++; } line = nl ? nl + 1 : NULL; }
+        }
+        for (int i = 0; i < 6; i++) {
+            float cy = 210 + 88 * i; int on = i == sel;
+            if (on) pg_box(146, cy - 30, 540, 70, 0xD6AA3C, 0.30f);
+            {   float kb = 2.9f * C;                               /* its name: the game's letters (30: not the button), as big as our words */
+                bestiary_piece(v, 3, 20, 9 + 16 * i, 128, 14, 30, SX(166), SY(i < 4 ? cy - 6 : cy + 4) - 7 * kb, kb);
+            }
+            char val[32] = "";
+            if (i < 4 && pc[i] >= 0) snprintf(val, sizeof val, "%d %%", pc[i]);
+            if (i == 4 && cnt[2] >= 0) snprintf(val, sizeof val, "%d", cnt[2]);   /* (the titles: the parchment's third count; the quests its fourth) */
+            if (i == 5 && cnt[3] >= 0) snprintf(val, sizeof val, "%d", cnt[3]);
+            pg_text(668, i < 4 ? cy - 6 : cy + 4, 29, on ? GOLD : LABEL, 2, val);
+            if (i < 4 && pc[i] >= 0) {
+                pg_box(166, cy + 20, 502, 8, 0x3A3D44, 1);
+                pg_box(166, cy + 20, 502.0f * (pc[i] > 100 ? 100 : pc[i] < 1 ? 1 : pc[i]) / 100.0f, 8, 0xE2B445, 1);
+            }
+        }
+        if (sel >= 0 && sel < 6) bestiary_piece(v, 3, 0, 3 + 16 * sel, 20, 16, 27, SX(100), SY(210 + 88 * sel - 26), 2.6f * C);   /* the hand */
+        /* who, the play times, the five counts */
+        char who[112] = "", job[112] = "";
+        {   const char* q = strstr(title, "\xE2\x80\x9C"); int ql = 3;   /* (the title's job in its quotes: “ ” « » or ") */
+            if (!q) { q = strstr(title, "\xC2\xAB"); ql = 2; }
+            if (!q) { q = strchr(title, '"'); ql = 1; }
+            if (q) {
+                const char* e = q + ql; int n = 0; while (e[n] && strncmp(e + n, "\xE2\x80\x9D", 3) && strncmp(e + n, "\xC2\xBB", 2) && e[n] != '"') n++;
+                snprintf(job, sizeof job, "\xC2\xAB %.*s \xC2\xBB", n, e);
+                int b = (int)(q - title); while (b > 0 && (title[b - 1] == ' ' || title[b - 1] == ',')) b--;
+                int a = b; while (a > 0 && title[a - 1] != ' ') a--;
+                snprintf(who, sizeof who, "%.*s", b - a, title + a);
+            } else snprintf(who, sizeof who, "%s", title);
+        }
+        pg_text(1260, 120, 36, WHITE, 0, who);
+        pg_text(1820, 120, 29, LABEL, 2, job);
+        pg_box(1240, 160, 600, 1.5f, LINE, 1);
+        {   static const char* const TL[5][2] = { { "Play time", "Multiplayer" }, { "Dur\xC3\xA9" "e de jeu", "Dur\xC3\xA9" "e de jeu multi" }, { "Spielzeit", "Mehrspieler" },
+                                                  { "Tempo di gioco", "Multigiocatore" }, { "Tiempo de juego", "Multijugador" } };
+            char tl[2][112]; int nt = 0; char* line = times;   /* (the parchment's two times; its labels are not letters to read) */
+            while (line && *line && nt < 2) { char* nl = strchr(line, '\n'); if (nl) *nl = 0; if (*line) { snprintf(tl[nt], sizeof tl[nt], "%s", line); rs_nospace(tl[nt]); nt++; } line = nl ? nl + 1 : NULL; }
+            for (int i = 0; i < nt; i++) {
+                float x = 1256 + 290 * i;
+                const char* a = TL[lg][i];
+                pg_box(x, 184, 276, 1.5f, LINE, 0.6f); pg_box(x, 318, 276, 1.5f, LINE, 0.6f); pg_box(x, 184, 1.5f, 134, LINE, 0.6f); pg_box(x + 274.5f, 184, 1.5f, 134, LINE, 0.6f);
+                pg_text(x + 22, 222, 24, LABEL, 0, a);
+                pg_text(x + 254, 278, 46, WHITE, 2, tl[i]);
+            }
+        }
+        for (int i = 0; i < nc; i++) {
+            float cy = 372 + 66 * i;
+            pg_text(1260, cy, 28, LABEL, 0, cl[i]);
+            pg_text(1820, cy, 29, WHITE, 2, cv[i]);
+            pg_box(1260, cy + 30, 560, 1, LINE, 0.35f);
+        }
+    }
+    /* Sandy's words, large: the game's (white on her dark box: 34) */
+    {   static const char* const NM[5] = { "Stella", "Sandy", "", "", "" };
+        const uint32_t* bp = g_engine_out[eb]; int talk = 0, msg = 0;
+        for (int y = 112; y < 188; y++) for (int x = 10; x < 246; x++) { uint32_t c = bp[y * 256 + x]; talk += ((c >> 16) & 255) < 130 && ((c >> 8) & 255) < 90; }
+        if (g_rs_cer) for (int x = 20; x < 236; x += 24) { uint32_t c = bp[118 * 256 + x]; msg += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 30; }
+        msg = msg >= 7;
+        if (NM[lg][0]) pg_text(140, 800, 30, PINK, 0, NM[lg]);
+        if (talk > 40) {
+            float kw = fminf(1700.0f / 236, 190.0f / 64) * C;
+            bestiary_piece(v, 1, 10, 120 + 8 * msg, 236, 64 - 8 * msg, 34, SX(130), SY(NM[lg][0] ? 828 : 800), kw);
+        }
+    }
+    {   static const char* const op[5] = { "Open", "Ouvrir", "\xC3\x96" "ffnen", "Apri", "Abrir" };
+        static const char* const bk[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
+        static const char* const ch[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
+        PgKey k[3] = { { { CA_A, -1 }, op[lg] }, { { CA_B, -1 }, bk[lg] }, { { CA_UP, CA_DOWN }, ch[lg] } };
+        pg_keybar(v, C, mid, oy, 80, 1056, k, 3, 26);
+    }
+    pg_show(v, ww, wh, C, mid, oy);
+#undef SX
+#undef SY
+    return 1;
+}
 static void skill_pieces(GlPresent* v, int ww, int wh) {
     /* in the mockup's units (maquette-repartition-points-v7: 1932 x 1152), as Equip's: the game's letters as big as its list's */
     const uint32_t a = g_sk_at, *bp = g_engine_out[0];
@@ -7212,13 +7388,14 @@ static void present_gl(void) {
     {   /* the field shown (not a menu with a 3D model, not fading): kept for Attributes' backdrop */
         uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
         int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
-        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60);   /* (nor a moment after Attributes: its model redrawn, another character) */
+        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60) && !(g_rs_seen && g_frame - g_rs_seen <= 60);   /* (nor a moment after Attributes or Sandy's page: its model redrawn, another character) */
         /* out of Attributes: the game reloads the field (its screens black a moment): the field as last seen meanwhile, not black */
         static uint64_t out_at;
-        if (g_ca_at == g_frame) out_at = 0;
-        else if (g_ca_at && g_frame - g_ca_at <= 2 && !out_at) out_at = g_frame;
+        uint64_t pg_at = g_ca_at > g_rs_seen ? g_ca_at : g_rs_seen;   /* (Attributes or Sandy's page: the game reloads the field out of either) */
+        if (pg_at == g_frame) out_at = 0;
+        else if (pg_at && g_frame - pg_at <= 2 && !out_at) out_at = g_frame;
         static uint64_t xm_seen; if (g_xmenu) xm_seen = g_frame;   /* ...and into it (or another of the X menu's pages): its fade to black, the field instead */
-        int into = fading && xm_seen && g_frame - xm_seen <= 120 && g_ca_at != g_frame && !party_in_battle();
+        int into = fading && xm_seen && g_frame - xm_seen <= 120 && pg_at != g_frame && !party_in_battle();
         g_reload_pace = 0;
         if (((out_at && g_frame - out_at <= 150 && (fading || !g_comp_has3d)) || into) && !g_title && v.npiece + 1 <= GL_MAX_PIECES) {
             g_reload_pace = 1;
