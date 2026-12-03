@@ -5950,8 +5950,12 @@ static void menu_icons_update(void) {
             uint16_t k; memcpy(&k, g_main_ram + ((CA_EQUIP - 0x964 * who + 0x2C * CA_SLOT[i]) & (MAIN_RAM_SIZE - 1)), 2);
             keys[i] = k ? k : 0xFFFF;
         }
+        {   static uint16_t good[8]; static int have;              /* (no item at all read (the game between two characters): the last ones kept, no icon gone) */
+            int any = 0; for (int i = 0; i < 8; i++) any += keys[i] != 0xFFFF;
+            if (any) { memcpy(good, keys, sizeof good); have = 1; } else if (have) memcpy(keys, good, sizeof keys);
+        }
         changed = mapmarks_bag(keys, 8, g_ca_ic[0], g_ca_ic[1], g_ca_ic[2], g_ca_ic[3], -1, 0, 0, 0, "", 0, 0, 0, chev, 0, 0, &rgba);
-        if (g_frame % 30 == 0) changed = 1;                        /* (sent again now and then: never lost to another screen's clearing them) */
+        if (g_frame % 6 == 0) changed = 1;                         /* (sent again ten times a second: never lost to another screen's clearing them) */
     } else if (g_xmenu && !g_xm_free && !xm_asked()) {           /* (its windows all where they are: no path, the menus behind shown; someone's list (Patty's): none either) */
         float wx, wy;
         xm_place(cw, &wx, &wy);
