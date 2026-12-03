@@ -5399,7 +5399,7 @@ static int story_scan(void) {
             int n = 0;
             for (int x = 16; x < 240; x++) {
                 uint32_t c = px[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-                n += r > 200 && r < 240 && g > 158 && g < 198 && b < 50;
+                n += r > 40 && g * 100 >= r * 72 && g * 100 <= r * 90 && b * 100 <= r * 25;   /* (its gold (219, 178, 24): by its shares, the fades' darker or lighter too) */
             }
             if (n >= 200) lines++;
         }
@@ -5408,8 +5408,16 @@ static int story_scan(void) {
     return 0;
 }
 static int story_screen(void) {
-    static uint64_t at = (uint64_t)-1; static int on;
-    if (at != g_frame) { at = g_frame; on = story_scan(); }
+    static uint64_t at = (uint64_t)-1, seen; static int on, last;
+    if (at != g_frame) {
+        at = g_frame; on = story_scan();
+        if (on) { seen = g_frame; last = on; }
+        else {                                                    /* (its fade to black, out or in: still it a moment, not the game's screens) */
+            uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
+            int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
+            if (seen && ((g_frame - seen <= 60 && fading) || g_frame - seen <= 6)) on = last;   /* (and a few frames while it redraws its page) */
+        }
+    }
     return on;
 }
 static void pop_update(int a_on_top) {
@@ -6635,6 +6643,10 @@ static int story_page(GlPresent* v, int ww, int wh) {
     char title[160], text[2400];
     hdtext_text(en, 2, 0, 254, 33, title, sizeof title, NULL, NULL, NULL, 0);
     hdtext_text(en, 2, 33, 254, 190, text, sizeof text, NULL, NULL, NULL, 0);
+    {   static char kt[160], kx[2400];                            /* (the words as last read: kept while it fades) */
+        if (text[0]) { snprintf(kt, sizeof kt, "%s", title); snprintf(kx, sizeof kx, "%s", text); }
+        else if (kx[0]) { snprintf(title, sizeof title, "%s", kt); snprintf(text, sizeof text, "%s", kx); }
+    }
     if (!text[0]) return 0;
     set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 0, 0, v->cw, v->ch);   /* the backdrop: dark (no field yet at the adventure's start)... */
     {   float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);   /* ...and the field as last seen, if any */
@@ -6665,7 +6677,10 @@ static int story_page(GlPresent* v, int ww, int wh) {
     pg_text(92, 196, 28, GOLD, 0, MP[lg]); pg_box(92, 230, 1048, 1.5f, LINE, 1);
     pg_text(1242, 196, 28, GOLD, 0, RS[lg]); pg_box(1242, 230, 600, 1.5f, LINE, 1);
     {   /* the map: its outlines, the hero's mark */
-        int mx, my; story_map(g_engine_out[em], &mx, &my);
+        static int mx = -1, my = -1;
+        {   uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
+            if (!(((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31))) || !g_story_pic.px) story_map(g_engine_out[em], &mx, &my);   /* (fading: the map as last drawn) */
+        }
         if (g_story_pic.px) {
             float mh = 638, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 270;   /* (as the mockup's) */
             pg_pic(&g_story_pic, x, y, mw, mh);
