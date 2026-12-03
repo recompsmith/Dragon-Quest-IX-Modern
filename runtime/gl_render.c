@@ -571,6 +571,7 @@ static const char* FS_COPY =
     "    float a = smoothstep(0.40, 0.44, L) * smoothstep(0.58, 0.54, L) * smoothstep(0.12, 0.06, sat) * c.a; t += a; m = max(m, a); }\n"
     "  return max(t / 9.0, m * 0.75); }\n"
     "void main() {\n"
+    "  if (u_mode == 53) { float d = length(v_uv * 2.0 - 1.0), a = 0.6 * pow(max(1.0 - d, 0.0), 0.9); o_color = vec4(vec3(0.96, 0.63, 0.78) * a, a); return; }\n"   /* (a soft pink glow, round in its rect: behind Sandy on her page) */
     "  if (u_mode == 2 || u_mode == 7) {\n"
     "    vec2 p = v_uv * u_px; float d = min(min(p.x, p.y), min(u_px.x - p.x, u_px.y - p.y)) / u_line;\n"
     "    o_color = d < 0.6 ? vec4(vec3(0.08), 0.8) : d < 1.6 ? vec4(vec3(0.5), 1.0) : u_mode == 7 ? vec4(vec3(0.094), 1.0) : vec4(0.0, 0.0, 0.0, 0.55); return;\n"
@@ -2660,7 +2661,7 @@ static void draw_pieces(const GlPresent* v, GLuint src, int from, int to) {
         else p_glUniform4f(loc_uv, ((float)g_wside + q[5]) / W, vtop - (q[6] + q[8]) / 384.0f, q[7] / W, q[8] / 384.0f);
         int mode = (int)(q[9] + 0.5f);
         p_glUniform1i(loc_mode, mode);
-        if (mode == 2 || mode == 7 || mode == 23) {
+        if (mode == 2 || mode == 7 || mode == 23 || mode == 53) {
             p_glUniform4f(loc_uv, 0, 0, 1, 1);
             p_glUniform2f(p_glGetUniformLocation(prog_copy, "u_px"), q[2] * v->sc, q[3] * v->sc);
         }
