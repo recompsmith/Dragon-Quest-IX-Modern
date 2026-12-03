@@ -379,8 +379,8 @@ static int do_build(const char* rom) {
     }
 #ifdef _WIN32
     /* The game and its launcher must start after this: a build can put a DLL
-     * beside them that doesn't load (v4.2: MSYS2's sdl2-compat SDL2.dll
-     * without SDL3.dll, 0xc0000142, nothing started any more). Then the
+     * beside them that doesn't load (v4.2: MSYS2's broken SDL file,
+     * 0xc0000142, nothing started any more). Then the
      * SDL3.dll this launcher runs on goes there, and they are tested again */
     if (!game_starts()) {
         int fixed = put_sdl(L"..\\update\\SDL3-good.dll", ".") && game_starts();
