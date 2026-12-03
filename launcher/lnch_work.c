@@ -392,6 +392,7 @@ static int do_build(const char* rom) {
     }
 #endif
     remove("../update/download.zip");                 /* the update is whole now */
+    remove("../update/download-version.txt");
     if (file_time(me) != before) SDL_SetAtomicInt(&g_restart, 1);   /* a new launcher was put in place, or the first one (the root launcher hands over) */
     step(&g_m.st.build, ST_DONE);
     return 1;
@@ -476,6 +477,7 @@ static int do_download(const char* branch, const char* version) {
         LOCK; g_m.st.online = 0; g_m.st.update = ST_SKIPPED; g_m.st.download_failed = 1; UNLOCK;
         return 0;
     }
+    write_text("../update/download-version.txt", version);   /* which version waits in download.zip (a resume checks it) */
     LOCK; g_m.dl.frac = 1; g_m.dl.state = 1; UNLOCK;
     return 1;
 }
@@ -489,6 +491,7 @@ static int do_apply(int resume) {
     const char* argv[] = {cmd_exe(), "/c", ".\\update\\launcher-apply.bat", resume ? "resume" : "new", NULL};
     int code = run(argv, NULL, "..", on_apply_line, err);
     if (code == 2) {                                  /* a damaged zip, deleted by the bat: the game here is untouched */
+        remove("../update/download-version.txt");
         bar(&g_m.dl, tr("err_update_damaged"), "", 1, 2);
         bar(&g_m.in, "", "", 0, 0);
         LOCK; g_m.st.update = ST_SKIPPED; g_m.st.update_unbuilt = 0; g_m.st.download_failed = 1; UNLOCK;
@@ -584,7 +587,23 @@ static int work_thread(void* arg) {
     st = g_m.st;
     UNLOCK;
     if (st.online) do_news();
-    int updated = 0;
+    int updated = 0, rebuild = 0;
+    if (st.update_unbuilt && st.online && st.update_check && st.available[0]) {
+        /* The zip waiting is older than what is out, or of a version nobody
+         * noted (before v4.8): its build may never work (v4.5's, without
+         * pkg-config), and resuming it every launch left the player there
+         * for good. It goes; the version out comes instead (or, the tree
+         * already being it, is built) */
+        char zv[40] = "";
+        FILE* f = fopen("../update/download-version.txt", "rb");
+        if (f) { if (!fgets(zv, sizeof zv, f)) zv[0] = 0; fclose(f); zv[strcspn(zv, "\r\n")] = 0; }
+        if (!zv[0] || update_newer(st.available, zv)) {
+            fprintf(stderr, "launcher: the update waiting (%s) is older than %s: dropped\n", zv[0] ? zv : "version unknown", st.available);
+            remove("../update/download.zip"); remove("../update/download-version.txt");
+            LOCK; g_m.st.update_unbuilt = 0; st = g_m.st; UNLOCK;
+            rebuild = 1;
+        }
+    }
     if (st.update_unbuilt) {                                 /* a run cut before its build: put in place again, then build */
         in_step(W_APPLY, W_BUILD + (st.hd_pack_wanted && st.online ? W_PACK : 0));
         int a = do_apply(1);
@@ -593,7 +612,7 @@ static int work_thread(void* arg) {
     else if (st.online && st.update_check && st.available[0] && update_newer(st.available, st.installed)) {
         if (do_download(branch, st.available)) { in_step(W_APPLY, W_BUILD + (st.hd_pack_wanted ? W_PACK : 0)); int a = do_apply(0); ok = a != 0; updated = a == 1; }
     } else step(&g_m.st.update, ST_SKIPPED);
-    if (ok && (updated || !st.game_built)) {
+    if (ok && (updated || rebuild || !st.game_built)) {
         in_step(W_BUILD, st.hd_pack_wanted && st.online ? W_PACK : 0);
         char rom[64]; int r = rom_for_build(rom, sizeof rom);
         if (r > 0) ok = do_build(rom);
