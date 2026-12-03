@@ -566,6 +566,12 @@ de = Standard wiederherstellen
 en = Resume
 de = Weiterspielen
 
+en = Quit the game
+de = Spiel beenden
+
+en = Quit? Choose again (anything not saved in the game is lost)
+de = Beenden? Noch einmal wählen (nicht im Spiel Gespeichertes geht verloren)
+
 en = Trophies
 de = Trophäen
 
