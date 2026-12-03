@@ -139,6 +139,36 @@ else
     check $? work_stale_update_zip_replaced_by_the_new
 fi
 
+# the launcher updates itself first, from the release out (lnch_self.c): the release's Windows
+# zip holds DQIX-PC/DQIX Launcher.exe and SDL3.dll; the new one must start (--selftest), takes the
+# root launcher's place and is started. (Windows' tar unpacks it: Wine has none, the CI checks)
+source_at v9.9
+printf '#include <stdio.h>\n#include <string.h>\nint main(int c,char**v){if(c>1&&!strcmp(v[1],"--selftest"))return 0;FILE*f=fopen("new-launcher-ran.txt","w");if(f){fputs("ran",f);fclose(f);}return 0;}\n' > "$T/newlnch.c"
+mkdir -p "$T/rel/DQIX-PC"; $GCC -o "$T/rel/DQIX-PC/DQIX Launcher.exe" "$T/newlnch.c"; cp "$SDL/bin/SDL3.dll" "$T/rel/DQIX-PC/"
+(cd "$T/rel" && zip -qr "$T/src-v9.9/Dragon-Quest-IX-Modern-v9.9-Windows-x64.zip" DQIX-PC)
+project p21 v3.2 0; cp "$T/dqix-launcher.exe" "$T/p21/DQIX Launcher.exe"; cp "$SDL/bin/SDL3.dll" "$T/p21/"
+set +e; (cd "$T/p21" && DQIX_LAUNCHER_HEADLESS=1 DQIX_UPDATE_SOURCE=$(winpath "$T/src-v9.9") $WINE "./DQIX Launcher.exe" > "$T/out.txt" 2>&1)
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$T/p21/new-launcher-ran.txt" ] && break; sleep 1; done
+if [ -n "$WINE" ] && grep -q "couldn't unpack" "$T/out.txt"; then
+    echo "skip work_launcher_updates_itself_first (Wine has no tar: check on Windows)"
+else
+    grep -q "updated itself to v9.9" "$T/out.txt" && cmp -s "$T/p21/DQIX Launcher.exe" "$T/rel/DQIX-PC/DQIX Launcher.exe" && [ -f "$T/p21/new-launcher-ran.txt" ]
+    check $? work_launcher_updates_itself_first
+fi
+# a release whose launcher doesn't start: ours stays, untouched
+printf '#include <windows.h>\nBOOL WINAPI DllMain(HINSTANCE h,DWORD r,LPVOID p){(void)h;(void)p;return r!=DLL_PROCESS_ATTACH;}\n__declspec(dllexport) int SDL_Init(int f){return f;}\n' > "$T/badsdl.c"
+rm -rf "$T/rel2"; mkdir -p "$T/rel2/DQIX-PC"; $GCC -shared -o "$T/rel2/DQIX-PC/SDL3.dll" "$T/badsdl.c"
+printf '__declspec(dllimport) int SDL_Init(int);\nint main(void){return SDL_Init(0);}\n' > "$T/badlnch.c"; $GCC -o "$T/rel2/DQIX-PC/DQIX Launcher.exe" "$T/badlnch.c" "$T/rel2/DQIX-PC/SDL3.dll"
+rm -f "$T/src-v9.9/Dragon-Quest-IX-Modern-v9.9-Windows-x64.zip"; (cd "$T/rel2" && zip -qr "$T/src-v9.9/Dragon-Quest-IX-Modern-v9.9-Windows-x64.zip" DQIX-PC)
+project p22 v3.2 0; cp "$T/dqix-launcher.exe" "$T/p22/DQIX Launcher.exe"; cp "$SDL/bin/SDL3.dll" "$T/p22/"
+set +e; (cd "$T/p22" && DQIX_LAUNCHER_HEADLESS=1 DQIX_UPDATE_SOURCE=$(winpath "$T/src-v9.9") $WINE "./DQIX Launcher.exe" > "$T/out.txt" 2>&1)
+if [ -n "$WINE" ] && grep -q "couldn't unpack" "$T/out.txt"; then
+    echo "skip work_launcher_keeps_itself_if_the_new_one_fails (Wine has no tar: check on Windows)"
+else
+    grep -q "the new launcher doesn't start" "$T/out.txt" && cmp -s "$T/p22/DQIX Launcher.exe" "$T/dqix-launcher.exe" && cmp -s "$T/p22/SDL3.dll" "$SDL/bin/SDL3.dll"
+    check $? work_launcher_keeps_itself_if_the_new_one_fails
+fi
+
 # first launch: no ROM copy yet: it waits for one (PLAY off), then builds from the chosen file
 project p5 v3.2 0; rm -f "$T/p5/game/data/dqix.nds"
 set +e; launch "$T/p5" "$T/src-v3.2"; r=$?
