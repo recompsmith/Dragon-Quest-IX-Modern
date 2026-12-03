@@ -566,6 +566,12 @@ fr = Rétablir par défaut
 en = Resume
 fr = Reprendre
 
+en = Quit the game
+fr = Quitter le jeu
+
+en = Quit? Choose again (anything not saved in the game is lost)
+fr = Quitter ? Choisissez encore (ce qui n'est pas sauvegardé dans le jeu est perdu)
+
 en = Trophies
 fr = Trophées
 

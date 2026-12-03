@@ -566,6 +566,12 @@ it = Ripristina predefiniti
 en = Resume
 it = Riprendi
 
+en = Quit the game
+it = Esci dal gioco
+
+en = Quit? Choose again (anything not saved in the game is lost)
+it = Uscire? Scegli di nuovo (ciò che non è salvato nel gioco va perso)
+
 en = Trophies
 it = Trofei
 

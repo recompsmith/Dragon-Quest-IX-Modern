@@ -25,6 +25,7 @@
 typedef struct { int kind, id; const char* text; const char* key; int on; } Row;
 
 static int g_open, g_dirty = 1;
+static int g_quit_armed;                          /* "Quit the game" chosen once: the second time quits */
 static int g_stack[MAX_DEPTH], g_sel[MAX_DEPTH], g_top[MAX_DEPTH], g_depth;   /* the submenus opened, from the bar down */
 static Row g_rows[MAX_ROWS];
 static int g_nrows;
@@ -58,6 +59,10 @@ static void make_rows(void) {
                                    n[i].kind == MENU_ITEM ? menu_enabled(n[i].id) : 1 };
     }
     while (g_nrows && g_rows[g_nrows - 1].kind == MENU_SEP) g_nrows--;
+    if (g_depth == 0 && g_nrows + 2 <= MAX_ROWS) {            /* a controller alone can quit too (no Esc, no window's X) */
+        g_rows[g_nrows++] = (Row){ MENU_SEP, 0, "", "", 1 };
+        g_rows[g_nrows++] = (Row){ MENU_ITEM, GM_QUIT, g_quit_armed ? T("Quit? Choose again (anything not saved in the game is lost)") : T("Quit the game"), "", 1 };
+    }
     int* s = &g_sel[g_depth];
     if (*s >= g_nrows) *s = g_nrows - 1;
     if (*s < 0) *s = 0;
@@ -81,7 +86,7 @@ static void scroll_to_sel(void) {
 int gamemenu_is_open(void) { return g_open; }
 void gamemenu_open(void) {
     if (g_open) return;
-    g_open = 1; g_dirty = 1;
+    g_open = 1; g_dirty = 1; g_quit_armed = 0;
     g_depth = 0; g_stack[0] = 0; g_sel[0] = 0; g_top[0] = 0;
 }
 void gamemenu_close(void) { g_open = 0; g_dirty = 1; }
@@ -100,6 +105,7 @@ static void move(int dir) {
         if (selectable(&g_rows[s])) break;
     }
     g_sel[g_depth] = s;
+    g_quit_armed = 0;
     scroll_to_sel();
     g_dirty = 1;
 }
@@ -122,6 +128,7 @@ static int choose(void) {
     }
     if (r->id == GM_RESUME) gamemenu_close();
     g_dirty = 1;
+    if (r->id == GM_QUIT && !g_quit_armed) { g_quit_armed = 1; return 0; }
     return r->id;
 }
 
@@ -148,7 +155,7 @@ int gamemenu_mouse(float x, float y, int click) {
     int row = -1;
     for (int k = 0; k < g_vis; k++) if (y >= g_row_y[k] && y < g_row_y[k + 1]) row = g_top[g_depth] + k;
     if (row < 0 || row >= g_nrows || !selectable(&g_rows[row])) return 0;
-    if (row != g_sel[g_depth]) { g_sel[g_depth] = row; g_dirty = 1; }
+    if (row != g_sel[g_depth]) { g_sel[g_depth] = row; g_quit_armed = 0; g_dirty = 1; }
     return click == 1 ? choose() : 0;
 }
 
