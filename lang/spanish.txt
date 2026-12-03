@@ -1099,8 +1099,8 @@ es = Reiniciar el juego
 en = Screenshot
 es = Captura de pantalla
 
-en = Options menu (in the game; Esc too)
-es = Menú de opciones (en el juego; también Esc)
+en = Options menu (in the game; Esc or SELECT held, too)
+es = Menú de opciones (en el juego; también Esc o SELECT mantenido)
 
 en = Right face button
 es = Botón frontal derecho

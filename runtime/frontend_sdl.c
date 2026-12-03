@@ -7848,6 +7848,14 @@ void frontend_frame(void) {
                 if (++held_for == 1) notice("Resetting... (keep holding Start + Select + L + R)");
                 if (held_for >= 60) { held_for = 0; restart_with(NULL); }
             } else if (held_for) { if (held_for < 60) notice("Reset cancelled"); held_for = 0; }
+            /* the options menu (Quit is there): SELECT held alone for a second, on any controller.
+             * Its button (the PS / Xbox one) is taken by Windows' Game Bar or by Steam (the Deck),
+             * which left controller players no way to quit without the mouse */
+            static int select_for;
+            int sel = g_pad && controls_pad_held(CA_SELECT, g_pad) && !controls_pad_held(CA_START, g_pad) &&
+                      !controls_pad_held(CA_L, g_pad) && !controls_pad_held(CA_R, g_pad) && !session_requested();
+            if (!sel) select_for = 0;
+            else if (++select_for == 60) game_menu_toggle();
             capture_poll();                                       /* Game > Controls asked for a new key */
         }
         int mx, my;

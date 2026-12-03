@@ -1099,8 +1099,8 @@ de = Spiel neu starten
 en = Screenshot
 de = Bildschirmfoto
 
-en = Options menu (in the game; Esc too)
-de = Optionsmenü (im Spiel; auch Esc)
+en = Options menu (in the game; Esc or SELECT held, too)
+de = Optionsmenü (im Spiel; auch Esc oder SELECT gehalten)
 
 en = Right face button
 de = Rechter Aktionsknopf
