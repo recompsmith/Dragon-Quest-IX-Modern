@@ -621,7 +621,9 @@ static const char* FS_COPY =
     "  if (u_mode == 28) { vec3 r = c.rgb / max(c.a, 0.001); float mx = max(r.r, max(r.g, r.b)), sat = (mx - min(r.r, min(r.g, r.b))) / max(mx, 0.02);\n"   /* (stats' letters: light ones light, coloured ones (a value going down: red; up) their own colour; the dark panel not) */
     "    float k = smoothstep(0.4, 0.6, sat) * smoothstep(0.5, 0.7, mx), a = max(smoothstep(0.38, 0.55, L) * (1.0 - k), k) * c.a; vec3 col = mix(vec3(0.93), r * (1.0 / max(mx, 0.01)) * 0.98, k); o_color = vec4(col * a, a); return; }\n"
     "  if (u_mode == 27) { vec3 r = c.rgb / max(c.a, 0.001);\n"   /* (the menus' hand alone, its own colours: its warm pixels (golds, browns, its pale yellow); not the window's black, its grey line, the white letters) */
-    "    float a = smoothstep(0.08, 0.13, r.r - r.b) * step(r.b, r.g + 0.02) * step(r.g, r.r + 0.02) * smoothstep(0.1, 0.16, r.r) * c.a; o_color = vec4(r * a, a); return; }\n"
+    "    float mx = max(r.r, max(r.g, r.b)), sat = (mx - min(r.r, min(r.g, r.b))) / max(mx, 0.001);\n"
+    "    float hand = max(smoothstep(0.36, 0.44, sat), step(0.9, r.r) * step(0.85, r.g) * step(r.b, 0.75));\n"   /* (its golds and browns are strong colours, its shine a pale yellow: not a beige or pink behind it (the title's), nor a greyish one) */
+    "    float a = smoothstep(0.08, 0.13, r.r - r.b) * step(r.b, r.g + 0.02) * step(r.g, r.r + 0.02) * smoothstep(0.1, 0.16, r.r) * hand * c.a; o_color = vec4(r * a, a); return; }\n"
     "  if (u_mode == 21) { o_color = vec4(0.98, 0.78, 0.16, 1.0) * 0.16; return; }\n"   /* (a chosen line lit, gold, faint) */
     "  if (u_mode == 22) { o_color = vec4(0.0); return; }\n"   /* (nothing: a touchable place only) */
     "  if (u_mode == 20) { vec3 r = c.rgb / max(c.a, 0.001);\n"   /* (signs on a book's brown panel (73, 56, 24 to 93, 73, 44): the panel see-through) */
