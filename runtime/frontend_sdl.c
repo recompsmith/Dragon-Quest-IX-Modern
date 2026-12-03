@@ -6571,14 +6571,16 @@ static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
     enum { X0 = 8, Y0 = 7, MW = 240, MH = 178, S = 6, W = MW * S, H = MH * S };
     static uint32_t last; uint32_t h = 2166136261u;
     for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x += 3) h = (h ^ px[(Y0 + y) * 256 + X0 + x]) * 16777619u;
-    static int mx = -1, my = -1;
-    {   /* the hero's mark: the map's gold dots (blue low, its land's higher) */
+    static int mx = -1, my = -1, locked; static uint64_t mark_used;
+    if (!mark_used || g_frame - mark_used > 60) locked = 0;       /* (the page up again: found again) */
+    mark_used = g_frame;
+    if (!locked) {   /* the hero's mark: the map's gold dots (blue low, its land's higher); found once, then still (it blinks, it moves) */
         int n = 0, sx = 0, sy = 0;
         for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
             uint32_t c = px[(Y0 + y) * 256 + X0 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
             if (r > 170 && g > 120 && b < 48) { n++; sx += x; sy += y; }
         }
-        if (n >= 2 && n < 200) mx = sx / n, my = sy / n;
+        if (n >= 2 && n < 200) mx = sx / n, my = sy / n, locked = 1;
     }
     *mark_x = mx; *mark_y = my;
     /* drawn once each time the page comes up: the map's blinking and moving dots (the hero's mark, the
