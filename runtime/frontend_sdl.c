@@ -6519,8 +6519,48 @@ static int ca_split(const char* s, char* a, size_t na, char* b, size_t nb) {   /
  * at the right the game's summary, our letters; our keys' bar. The outlines drawn from the game's map
  * (its land: its warm browns), again when it changes. */
 static UiPic g_story_pic; static uint32_t g_story_gen;
+/* (the mockup's own steps (its script, PIL's): S times bigger, softened, cut at its middle; opened;
+ * the band between its border a little out and a little in, softened: the line; much softened: the glow) */
+static void sm_box(float* a, float* t, int W, int H, int r) {     /* a box blur of radius r, rows then columns */
+    for (int y = 0; y < H; y++) {
+        float* row = a + (size_t)y * W, acc = 0; int n = 0;
+        for (int x = -r; x <= r; x++) if (x >= 0 && x < W) { acc += row[x]; n++; }
+        for (int x = 0; x < W; x++) {
+            t[(size_t)y * W + x] = acc / n;
+            int o = x - r, i = x + r + 1;
+            if (o >= 0) { acc -= row[o]; n--; }
+            if (i < W) { acc += row[i]; n++; }
+        }
+    }
+    for (int x = 0; x < W; x++) {
+        float acc = 0; int n = 0;
+        for (int y = -r; y <= r; y++) if (y >= 0 && y < H) { acc += t[(size_t)y * W + x]; n++; }
+        for (int y = 0; y < H; y++) {
+            a[(size_t)y * W + x] = acc / n;
+            int o = y - r, i = y + r + 1;
+            if (o >= 0) { acc -= t[(size_t)o * W + x]; n--; }
+            if (i < H) { acc += t[(size_t)i * W + x]; n++; }
+        }
+    }
+}
+static void sm_gauss(float* a, float* t, int W, int H, float sigma) {   /* three box blurs: a gaussian */
+    int r = (int)lroundf((sqrtf(12 * sigma * sigma / 3 + 1) - 1) / 2); if (r < 1) r = 1;
+    for (int k = 0; k < 3; k++) sm_box(a, t, W, H, r);
+}
+static void sm_rank(const uint8_t* a, uint8_t* o, uint8_t* t, int W, int H, int r, int mx) {   /* a square max (mx) or min filter */
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        uint8_t v = mx ? 0 : 255;
+        for (int d = -r; d <= r; d++) { int xx = x + d; if (xx < 0 || xx >= W) continue; uint8_t q = a[(size_t)y * W + xx]; v = mx ? (q > v ? q : v) : (q < v ? q : v); }
+        t[(size_t)y * W + x] = v;
+    }
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        uint8_t v = mx ? 0 : 255;
+        for (int d = -r; d <= r; d++) { int yy = y + d; if (yy < 0 || yy >= H) continue; uint8_t q = t[(size_t)yy * W + x]; v = mx ? (q > v ? q : v) : (q < v ? q : v); }
+        o[(size_t)y * W + x] = v;
+    }
+}
 static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
-    enum { X0 = 8, Y0 = 7, MW = 240, MH = 178, S = 6 };
+    enum { X0 = 8, Y0 = 7, MW = 240, MH = 178, S = 6, W = MW * S, H = MH * S };
     static uint32_t last; uint32_t h = 2166136261u;
     for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x += 3) h = (h ^ px[(Y0 + y) * 256 + X0 + x]) * 16777619u;
     static int mx = -1, my = -1;
@@ -6535,17 +6575,16 @@ static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
     *mark_x = mx; *mark_y = my;
     if (h == last && g_story_pic.px) return;
     last = h;
-    static uint8_t m[MH][MW]; static int stack[MW * MH];
+    static uint8_t m[MH][MW], c2[MH][MW]; static int stack[MW * MH];
     for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
         uint32_t c = px[(Y0 + y) * 256 + X0 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255;
         m[y][x] = r - g >= 33 && r > 110;
     }
-    /* each piece of land: kept if not a speck (a shoal's dot) nor the parchment's burnt edge */
+    /* each piece of land: kept if not a speck (a shoal's dot) nor the parchment's burnt edge (8 neighbours, as the mockup's labels... its 4) */
     static uint8_t seen[MH][MW]; memset(seen, 0, sizeof seen);
     for (int y0 = 0; y0 < MH; y0++) for (int x0 = 0; x0 < MW; x0++) {
         if (!m[y0][x0] || seen[y0][x0]) continue;
-        int n = 0, top = 0, edge = 0; stack[top++] = y0 * MW + x0; seen[y0][x0] = 1;
-        int first = 0;
+        int n = 0, top = 0, edge = 0, first = 0; stack[top++] = y0 * MW + x0; seen[y0][x0] = 1;
         while (first < top) {
             int i = stack[first++], y = i / MW, x = i % MW; n++;
             if (y <= 2 || y >= MH - 3 || x <= 2 || x >= MW - 3) edge = 1;
@@ -6558,47 +6597,37 @@ static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
         }
         if (n < 12 || edge) for (int k = 0; k < top; k++) m[stack[k] / MW][stack[k] % MW] = 0;
     }
-    {   /* the land's insides whole (its relief's darker spots, its lakes): only the sea reached from the edges stays sea */
-        memset(seen, 0, sizeof seen); int top = 0, first = 0;
-        for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++)
-            if ((y == 0 || y == MH - 1 || x == 0 || x == MW - 1) && !m[y][x]) { seen[y][x] = 1; stack[top++] = y * MW + x; }
-        while (first < top) {
-            int i = stack[first++], y = i / MW, x = i % MW;
-            static const int d[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-            for (int k = 0; k < 4; k++) {
-                int yy = y + d[k][1], xx = x + d[k][0];
-                if (yy < 0 || yy >= MH || xx < 0 || xx >= MW || m[yy][xx] || seen[yy][xx]) continue;
-                seen[yy][xx] = 1; stack[top++] = yy * MW + xx;
-            }
-        }
-        for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) if (!m[y][x] && !seen[y][x]) m[y][x] = 1;
-    }
-    /* softened (a 3x3 blur), drawn S times bigger: its outline where the land's half */
-    static float f[MH][MW];
-    for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
-        float a = 0, w = 0;
-        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-            int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= MH || xx < 0 || xx >= MW) continue;
-            float k = (dx ? 1.0f : 2.0f) * (dy ? 1.0f : 2.0f); a += k * m[yy][xx]; w += k;
-        }
-        f[y][x] = a / w;
-    }
-    int W = MW * S, H = MH * S;
+    /* closed once (a cross: dilated, eroded) */
+    for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++)
+        c2[y][x] = m[y][x] || (x > 0 && m[y][x - 1]) || (x < MW - 1 && m[y][x + 1]) || (y > 0 && m[y - 1][x]) || (y < MH - 1 && m[y + 1][x]);
+    for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++)
+        m[y][x] = c2[y][x] && (x == 0 || c2[y][x - 1]) && (x == MW - 1 || c2[y][x + 1]) && (y == 0 || c2[y - 1][x]) && (y == MH - 1 || c2[y + 1][x]);
+    float* f = (float*)malloc((size_t)W * H * sizeof(float)), *t = (float*)malloc((size_t)W * H * sizeof(float));
+    uint8_t* b = (uint8_t*)malloc((size_t)W * H), *b2 = (uint8_t*)malloc((size_t)W * H), *bt = (uint8_t*)malloc((size_t)W * H), *e = (uint8_t*)malloc((size_t)W * H);
     uint8_t* o = (uint8_t*)realloc(g_story_pic.px, (size_t)W * H * 4);
-    if (!o) return;
+    if (!f || !t || !b || !b2 || !bt || !e || !o) { free(f); free(t); free(b); free(b2); free(bt); free(e); if (o) g_story_pic.px = o; return; }
     g_story_pic.px = o; g_story_pic.w = W; g_story_pic.h = H; g_story_pic.tried = 1; g_story_gen++;
-    for (int Y = 0; Y < H; Y++) for (int X = 0; X < W; X++) {
+    for (int Y = 0; Y < H; Y++) for (int X = 0; X < W; X++) {     /* S times bigger (bilinear) */
         float fx = (X + 0.5f) / S - 0.5f, fy = (Y + 0.5f) / S - 0.5f;
         int x = (int)floorf(fx), y = (int)floorf(fy); float tx = fx - x, ty = fy - y;
-        #define F(yy, xx) ((yy) < 0 || (yy) >= MH || (xx) < 0 || (xx) >= MW ? 0.0f : f[yy][xx])
-        float v = (F(y, x) * (1 - tx) + F(y, x + 1) * tx) * (1 - ty) + (F(y + 1, x) * (1 - tx) + F(y + 1, x + 1) * tx) * ty;
+        #define F(yy, xx) ((yy) < 0 || (yy) >= MH || (xx) < 0 || (xx) >= MW ? 0.0f : (float)m[yy][xx] * 255)
+        f[(size_t)Y * W + X] = (F(y, x) * (1 - tx) + F(y, x + 1) * tx) * (1 - ty) + (F(y + 1, x) * (1 - tx) + F(y + 1, x + 1) * tx) * ty;
         #undef F
-        float d = fabsf(v - 0.5f);
-        float line = fminf(fmaxf(1.0f - (d - 0.12f) / 0.08f, 0), 1), glow = fminf(fmaxf(1.0f - d / 0.38f, 0), 1) * 0.4f;
-        float a = fmaxf(line, glow);
-        uint8_t* q = o + ((size_t)Y * W + X) * 4;
-        q[0] = 236; q[1] = 196; q[2] = 106; q[3] = (uint8_t)(a * 255);
     }
+    sm_gauss(f, t, W, H, 3);                                      /* softened, cut at its middle */
+    for (size_t i = 0; i < (size_t)W * H; i++) b[i] = f[i] > 120 ? 255 : 0;
+    sm_rank(b, b2, bt, W, H, 1, 0); sm_rank(b2, b, bt, W, H, 1, 1);   /* opened (3: the shoals' bits) */
+    sm_rank(b, b2, bt, W, H, 3, 1); sm_rank(b, e, bt, W, H, 2, 0);    /* the band: out by 3, in by 2 */
+    for (size_t i = 0; i < (size_t)W * H; i++) f[i] = (float)(b2[i] - e[i]);
+    float* g = t; memcpy(g, f, (size_t)W * H * sizeof(float));
+    float* tmp = (float*)malloc((size_t)W * H * sizeof(float));
+    if (tmp) { sm_gauss(f, tmp, W, H, 1.2f); sm_gauss(g, tmp, W, H, 6); free(tmp); }
+    for (size_t i = 0; i < (size_t)W * H; i++) {
+        float la = fminf(255, f[i] * 1.6f) / 255, ga = g[i] * 0.5f / 255;   /* the glow, the line over it */
+        float a = la + ga * (1 - la);
+        uint8_t* q = o + i * 4; q[0] = 236; q[1] = 196; q[2] = 106; q[3] = (uint8_t)fminf(255, a * 255);
+    }
+    free(f); free(t); free(b); free(b2); free(bt); free(e);
 }
 static int story_page(GlPresent* v, int ww, int wh) {
     int on = story_screen(); if (!on) return 0;
@@ -6628,17 +6657,22 @@ static int story_page(GlPresent* v, int ww, int wh) {
     static const char* const CO[5] = { "Continue", "Continuer", "Weiter", "Continua", "Continuar" };
     for (char* p = title; *p; p++) if (*p == '\n') *p = ' ';
     pg_text(92, 78, 40, WHITE, 0, title[0] ? title : T[lg]);
+    {   /* the hero's name (the party's fourth record: the leader), at the right */
+        char raw[24], nm[48]; memcpy(raw, &g_main_ram[(0x0F3888 + 3 * 0x964) & (MAIN_RAM_SIZE - 1)], 16); raw[16] = 0;
+        nm[0] = 0; if ((uint8_t)raw[0] >= 0x20) romdata_clean_name(raw, nm, sizeof nm);
+        if (nm[0]) pg_text(1842, 78, 34, WHITE, 2, nm);
+    }
     pg_text(92, 196, 28, GOLD, 0, MP[lg]); pg_box(92, 230, 1048, 1.5f, LINE, 1);
     pg_text(1242, 196, 28, GOLD, 0, RS[lg]); pg_box(1242, 230, 600, 1.5f, LINE, 1);
     {   /* the map: its outlines, the hero's mark */
         int mx, my; story_map(g_engine_out[em], &mx, &my);
         if (g_story_pic.px) {
-            float mh = 640, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 260;
+            float mh = 638, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 270;   /* (as the mockup's) */
             pg_pic(&g_story_pic, x, y, mw, mh);
             pg_box(0, 0, 1, 1, g_story_gen & 0xFFFFFF, 0);          /* (a new map: the page drawn again) */
             if (mx >= 0) {
                 float cx = x + (mx + 0.5f) * mw / 240, cy = y + (my + 0.5f) * mh / 178;
-                pg_circ(cx, cy, 16, 0x8C6A20); pg_circ(cx, cy, 9, 0xFFE6A0);
+                pg_circ(cx, cy, 21, 0x5A4A2C); pg_circ(cx, cy, 14, 0xB89A5E); pg_circ(cx, cy, 9, 0x78460A); pg_circ(cx, cy, 7.5f, 0xFFECAA);   /* (the mockup's: its glow, its ring, its brown-edged dot) */
             }
         }
     }
@@ -6657,8 +6691,9 @@ static int story_page(GlPresent* v, int ww, int wh) {
         }
         if (ln && y < 900) pg_text(1242, y, px, WHITE, 0, line);
     }
-    {   PgKey k[1] = { { { CA_A, -1 }, CO[lg] } };
-        pg_keybar(v, C, mid, oy, 50, 956, k, 1, 26);
+    {   static const char* const BK[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
+        PgKey k[2] = { { { CA_A, -1 }, CO[lg] }, { { CA_B, -1 }, BK[lg] } };
+        pg_keybar(v, C, mid, oy, 50, 956, k, 2, 26);
     }
     pg_show(v, ww, wh, C, mid, oy);
 #undef SX
