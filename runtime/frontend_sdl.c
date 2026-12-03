@@ -5951,6 +5951,7 @@ static void menu_icons_update(void) {
             keys[i] = k ? k : 0xFFFF;
         }
         changed = mapmarks_bag(keys, 8, g_ca_ic[0], g_ca_ic[1], g_ca_ic[2], g_ca_ic[3], -1, 0, 0, 0, "", 0, 0, 0, chev, 0, 0, &rgba);
+        if (g_frame % 30 == 0) changed = 1;                        /* (sent again now and then: never lost to another screen's clearing them) */
     } else if (g_xmenu && !g_xm_free && !xm_asked()) {           /* (its windows all where they are: no path, the menus behind shown; someone's list (Patty's): none either) */
         float wx, wy;
         xm_place(cw, &wx, &wy);
@@ -7200,6 +7201,14 @@ static void present_gl(void) {
         uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
         int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
         v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60);   /* (nor a moment after Attributes: its model redrawn, another character) */
+        /* out of Attributes: the game reloads the field (its screens black a moment): the field as last seen meanwhile, not black */
+        static uint64_t out_at;
+        if (g_ca_at == g_frame) out_at = 0;
+        else if (g_ca_at && g_frame - g_ca_at <= 2 && !out_at) out_at = g_frame;
+        if (out_at && g_frame - out_at <= 150 && (fading || !g_comp_has3d) && !g_title && v.npiece + 1 <= GL_MAX_PIECES) {
+            float side = (float)wide_side_target(), fw = 256 + 2 * side, k = fmaxf(v.cw / fw, v.ch / 192.0f);
+            bestiary_piece(&v, 5, -side, 0, fw, 192, 52, (v.cw - fw * k) / 2, (v.ch - 192 * k) / 2, k);
+        } else if (out_at && g_frame - out_at > 2) out_at = 0;     /* (the field back: done) */
     }
     gl_present(&v);
     window_shot_hook(w, h, 0);
