@@ -194,6 +194,7 @@ MINGW*|MSYS*)
         RP='-Wl,-rpath,$ORIGIN'; RPMK='-Wl,-rpath,\$$ORIGIN'   # (make: $$, then the recipe's shell: \$)
     fi
     case "$MK" in make*) LDF="$RPMK" ;; *) LDF="$RP" ;; esac
+    LDF="$LDF ${DQIX_LDFLAGS:-}"                 # (linux_tools.py: Zig and a newer system SDL3)
     $MK GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
          CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$SDL_CFLAGS" SDL_LIBS="$SDL_LIBS" LDFLAGS="$LDF" "$EXE" core ;;
 esac
@@ -271,10 +272,11 @@ esac
 mkdir -p build/pc
 case "$(uname -s)" in
 MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS="$SDL_CFLAGS $SDL_LIBS -lwinhttp -lcomdlg32 -mwindows ${RES:-}" ;;   # RES: the game's icon (make_icon)
-*)            LX=dqix-launcher;     LFLAGS="$SDL_CFLAGS $SDL_LIBS ${RP:-}" ;;
+*)            LX=dqix-launcher;     LFLAGS="$SDL_CFLAGS $SDL_LIBS ${RP:-} ${DQIX_LDFLAGS:-}" ;;
 esac
 # shellcheck disable=SC2086
-if gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $LFLAGS -lm; then
+# the game's compiler (on the Steam Deck: Zig from linux_tools.py, no gcc there)
+if ${CC:-gcc} -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $LFLAGS -lm; then
     if ! cmp -s build/pc/$LX game/$LX; then
         # copied whole first, then two renames (the old one to .old); a failure
         # here (an old .old still locked) never stops the game's build
