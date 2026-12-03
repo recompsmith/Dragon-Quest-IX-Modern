@@ -2415,6 +2415,8 @@ static int caract_screen(void) {                                  /* (the equipm
     return 0;
 }
 static int caract_page(GlPresent* v, int ww, int wh);
+static int story_page(GlPresent* v, int ww, int wh);
+static int story_screen(void);
 static int results_page(GlPresent* v, int ww, int wh, int eng);
 static void caract_pieces(GlPresent* v) {
     const float M = 5, t = 0.75f, km = 0.66f, kn = 0.62f, ke = 0.56f, gap = 4, IC = 10;
@@ -3509,7 +3511,20 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             bare_f = g_frame; int ca = caract_screen(); if (ca) ca_seen = g_frame;
             bare = page == 2 && (ca || (bare >= 2 && g_frame - ca_seen <= 40)) ? bare + 1 : 0;
         }
-        if (g_equip && !second && !g_peek && v->npiece + 80 <= GL_MAX_PIECES) {
+        int story = !second && !g_peek && !g_title && g_winstyle == 2 && (g_hdtext_on || g_hdtext_obs) && story_screen() && v->npiece + 24 <= GL_MAX_PIECES;
+        if (story) {
+            /* the story so far, modern: its mockup (story_page()), no screen whole */
+            v->ch = 192; v->cw = ww > 0 && wh > 0 ? fmaxf(300.0f, 192.0f * (float)ww / (float)wh) : 341.0f;
+            v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
+            v->bot[0] = v->bot[1] = v->bot[2] = v->bot[3] = 0;
+            v->topx[0] = v->botx[0] = (float)side; v->topx[1] = v->botx[1] = 256;
+            small[0] = small[1] = small[2] = small[3] = 0;
+            v->alpha = 1.0f; v->front = 0;
+            if (!story_page(v, ww, wh)) story = 0;
+            else page = 0;                                        /* (nothing popped up from its screens) */
+        }
+        if (story) ;
+        else if (g_equip && !second && !g_peek && v->npiece + 80 <= GL_MAX_PIECES) {
             /* Equip, modern: drawn again whole (equip_pieces()), no screen whole */
             v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
             v->bot[0] = v->bot[1] = v->bot[2] = v->bot[3] = 0;
@@ -3644,7 +3659,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             }
         }
         int pe = -1;
-        if ((page == 0 || (page == 1 && !(g_pop_win[2] && g_invite))) && !second && !cc_drawn && g_winstyle == 2 && in_adventure() && (pe = patty_parchment()) >= 0 && v->npiece + 52 <= GL_MAX_PIECES) {
+        if ((page == 0 || (page == 1 && !(g_pop_win[2] && g_invite))) && !story && !second && !cc_drawn && g_winstyle == 2 && in_adventure() && (pe = patty_parchment()) >= 0 && v->npiece + 52 <= GL_MAX_PIECES) {
             /* Patty's lists without the stats (Leave; Invite before they come, or on "Others"): no parchment, ever; the minimap not */
             patty_pieces(v, pe, big, 0);
             small[0] = small[1] = small[2] = small[3] = 0;
@@ -5375,11 +5390,34 @@ static int text_key(SDL_Scancode k) {                             /* a key that 
  * a title: one layer under the windows' layers) goes whole; a page drawn as one
  * picture (an item's card) is cut into its parts by colour: the parchment
  * around them, and what touches the edge (the sky, the torn border), go. */
+/* "The story so far" (the adventure's summary, at the start): its notebook, a gold line every 16 rows
+ * across the page, on one screen; the world's map on the other. 1 + the notebook's engine, 0: not it */
+static int story_scan(void) {
+    for (int e = 0; e < 2; e++) {
+        const uint32_t* px = g_engine_out[e]; int lines = 0;
+        for (int y = 0; y < 192; y++) {
+            int n = 0;
+            for (int x = 16; x < 240; x++) {
+                uint32_t c = px[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                n += r > 200 && r < 240 && g > 158 && g < 198 && b < 50;
+            }
+            if (n >= 200) lines++;
+        }
+        if (lines >= 6) return 1 + e;
+    }
+    return 0;
+}
+static int story_screen(void) {
+    static uint64_t at = (uint64_t)-1; static int on;
+    if (at != g_frame) { at = g_frame; on = story_scan(); }
+    return on;
+}
 static void pop_update(int a_on_top) {
     {   static int gone;                                          /* (not up for a while: placed afresh; a frame or two between a list and the same list greyed under a question: where it was) */
         if (g_pop_win[2]) gone = 0; else if (++gone > 20) g_pop_held = 0;
     }
     g_pop_win[2] = 0; g_quest_page = g_card_page = g_pop_nook = g_accolade_page = g_pop_modern = g_pop_panel = g_invite = 0;
+    if (story_screen() && g_winstyle == 2 && (g_hdtext_on || g_hdtext_obs)) return;   /* (the story so far: our page, story_page()) */
     bestiary_update(a_on_top);
     equip_update(a_on_top);
     static float sheet_far;                                       /* a quest's sheet: how far the 3D was since it is up (at most) */
@@ -6476,6 +6514,157 @@ static int ca_split(const char* s, char* a, size_t na, char* b, size_t nb) {   /
     snprintf(b, nb, "%s", c);
     return 1;
 }
+/* "The story so far", modern (the community's mockup): our windows over what is behind; at the left the
+ * world's map, only its coasts' outlines in gold (its land, its sea, its parchment gone), the hero's mark;
+ * at the right the game's summary, our letters; our keys' bar. The outlines drawn from the game's map
+ * (its land: its warm browns), again when it changes. */
+static UiPic g_story_pic; static uint32_t g_story_gen;
+static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
+    enum { X0 = 8, Y0 = 7, MW = 240, MH = 178, S = 6 };
+    static uint32_t last; uint32_t h = 2166136261u;
+    for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x += 3) h = (h ^ px[(Y0 + y) * 256 + X0 + x]) * 16777619u;
+    static int mx = -1, my = -1;
+    {   /* the hero's mark: the map's gold dots (blue low, its land's higher) */
+        int n = 0, sx = 0, sy = 0;
+        for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
+            uint32_t c = px[(Y0 + y) * 256 + X0 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            if (r > 170 && g > 120 && b < 48) { n++; sx += x; sy += y; }
+        }
+        if (n >= 2 && n < 200) mx = sx / n, my = sy / n;
+    }
+    *mark_x = mx; *mark_y = my;
+    if (h == last && g_story_pic.px) return;
+    last = h;
+    static uint8_t m[MH][MW]; static int stack[MW * MH];
+    for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
+        uint32_t c = px[(Y0 + y) * 256 + X0 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255;
+        m[y][x] = r - g >= 33 && r > 110;
+    }
+    /* each piece of land: kept if not a speck (a shoal's dot) nor the parchment's burnt edge */
+    static uint8_t seen[MH][MW]; memset(seen, 0, sizeof seen);
+    for (int y0 = 0; y0 < MH; y0++) for (int x0 = 0; x0 < MW; x0++) {
+        if (!m[y0][x0] || seen[y0][x0]) continue;
+        int n = 0, top = 0, edge = 0; stack[top++] = y0 * MW + x0; seen[y0][x0] = 1;
+        int first = 0;
+        while (first < top) {
+            int i = stack[first++], y = i / MW, x = i % MW; n++;
+            if (y <= 2 || y >= MH - 3 || x <= 2 || x >= MW - 3) edge = 1;
+            static const int d[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+            for (int k = 0; k < 4; k++) {
+                int yy = y + d[k][1], xx = x + d[k][0];
+                if (yy < 0 || yy >= MH || xx < 0 || xx >= MW || !m[yy][xx] || seen[yy][xx]) continue;
+                seen[yy][xx] = 1; stack[top++] = yy * MW + xx;
+            }
+        }
+        if (n < 12 || edge) for (int k = 0; k < top; k++) m[stack[k] / MW][stack[k] % MW] = 0;
+    }
+    {   /* the land's insides whole (its relief's darker spots, its lakes): only the sea reached from the edges stays sea */
+        memset(seen, 0, sizeof seen); int top = 0, first = 0;
+        for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++)
+            if ((y == 0 || y == MH - 1 || x == 0 || x == MW - 1) && !m[y][x]) { seen[y][x] = 1; stack[top++] = y * MW + x; }
+        while (first < top) {
+            int i = stack[first++], y = i / MW, x = i % MW;
+            static const int d[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+            for (int k = 0; k < 4; k++) {
+                int yy = y + d[k][1], xx = x + d[k][0];
+                if (yy < 0 || yy >= MH || xx < 0 || xx >= MW || m[yy][xx] || seen[yy][xx]) continue;
+                seen[yy][xx] = 1; stack[top++] = yy * MW + xx;
+            }
+        }
+        for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) if (!m[y][x] && !seen[y][x]) m[y][x] = 1;
+    }
+    /* softened (a 3x3 blur), drawn S times bigger: its outline where the land's half */
+    static float f[MH][MW];
+    for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
+        float a = 0, w = 0;
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+            int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= MH || xx < 0 || xx >= MW) continue;
+            float k = (dx ? 1.0f : 2.0f) * (dy ? 1.0f : 2.0f); a += k * m[yy][xx]; w += k;
+        }
+        f[y][x] = a / w;
+    }
+    int W = MW * S, H = MH * S;
+    uint8_t* o = (uint8_t*)realloc(g_story_pic.px, (size_t)W * H * 4);
+    if (!o) return;
+    g_story_pic.px = o; g_story_pic.w = W; g_story_pic.h = H; g_story_pic.tried = 1; g_story_gen++;
+    for (int Y = 0; Y < H; Y++) for (int X = 0; X < W; X++) {
+        float fx = (X + 0.5f) / S - 0.5f, fy = (Y + 0.5f) / S - 0.5f;
+        int x = (int)floorf(fx), y = (int)floorf(fy); float tx = fx - x, ty = fy - y;
+        #define F(yy, xx) ((yy) < 0 || (yy) >= MH || (xx) < 0 || (xx) >= MW ? 0.0f : f[yy][xx])
+        float v = (F(y, x) * (1 - tx) + F(y, x + 1) * tx) * (1 - ty) + (F(y + 1, x) * (1 - tx) + F(y + 1, x + 1) * tx) * ty;
+        #undef F
+        float d = fabsf(v - 0.5f);
+        float line = fminf(fmaxf(1.0f - (d - 0.12f) / 0.08f, 0), 1), glow = fminf(fmaxf(1.0f - d / 0.38f, 0), 1) * 0.4f;
+        float a = fmaxf(line, glow);
+        uint8_t* q = o + ((size_t)Y * W + X) * 4;
+        q[0] = 236; q[1] = 196; q[2] = 106; q[3] = (uint8_t)(a * 255);
+    }
+}
+static int story_page(GlPresent* v, int ww, int wh) {
+    int on = story_screen(); if (!on) return 0;
+    int en = on - 1, em = !en;                                    /* (the notebook's engine, the map's) */
+    char title[160], text[2400];
+    hdtext_text(en, 2, 0, 254, 33, title, sizeof title, NULL, NULL, NULL, 0);
+    hdtext_text(en, 2, 33, 254, 190, text, sizeof text, NULL, NULL, NULL, 0);
+    if (!text[0]) return 0;
+    set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 0, 0, v->cw, v->ch);   /* the backdrop: dark (no field yet at the adventure's start)... */
+    {   float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);   /* ...and the field as last seen, if any */
+        bestiary_piece(v, 5, -(float)wide_side_target(), 0, fw, 192, 52, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+    }
+    text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;
+    const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = 0;
+    g_pg_ext = v->ch / C - 1152;
+#define SX(m) (mid + ((m) - 966) * C)
+#define SY(m) (oy + PGY(m) * C)
+    const float WH = (PGY(936) - PGY(146)) * C;
+    const uint32_t WHITE = 0xF2F2F2, GOLD = 0xE6C25A, LINE = 0x8A8F98;
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    modern_window(v, SX(50), SY(30), 1832 * C, 96 * C);
+    modern_window(v, SX(50), SY(146), 1130 * C, WH);
+    modern_window(v, SX(1200), SY(146), 682 * C, WH);
+    static const char* const T[5] = { "The story so far", "L'histoire jusqu'ici", "Die Geschichte bisher", "La storia finora", "La historia hasta ahora" };
+    static const char* const MP[5] = { "World map", "Carte du monde", "Weltkarte", "Mappa del mondo", "Mapa del mundo" };
+    static const char* const RS[5] = { "Summary", "R\xC3\xA9sum\xC3\xA9", "Zusammenfassung", "Riassunto", "Resumen" };
+    static const char* const CO[5] = { "Continue", "Continuer", "Weiter", "Continua", "Continuar" };
+    for (char* p = title; *p; p++) if (*p == '\n') *p = ' ';
+    pg_text(92, 78, 40, WHITE, 0, title[0] ? title : T[lg]);
+    pg_text(92, 196, 28, GOLD, 0, MP[lg]); pg_box(92, 230, 1048, 1.5f, LINE, 1);
+    pg_text(1242, 196, 28, GOLD, 0, RS[lg]); pg_box(1242, 230, 600, 1.5f, LINE, 1);
+    {   /* the map: its outlines, the hero's mark */
+        int mx, my; story_map(g_engine_out[em], &mx, &my);
+        if (g_story_pic.px) {
+            float mh = 640, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 260;
+            pg_pic(&g_story_pic, x, y, mw, mh);
+            pg_box(0, 0, 1, 1, g_story_gen & 0xFFFFFF, 0);          /* (a new map: the page drawn again) */
+            if (mx >= 0) {
+                float cx = x + (mx + 0.5f) * mw / 240, cy = y + (my + 0.5f) * mh / 178;
+                pg_circ(cx, cy, 16, 0x8C6A20); pg_circ(cx, cy, 9, 0xFFE6A0);
+            }
+        }
+    }
+    {   /* the summary: the game's lines as one text, wrapped to the window */
+        char all[2400]; int n = 0;
+        for (const char* p = text; *p && n < (int)sizeof all - 1; p++) all[n++] = *p == '\n' ? ' ' : *p;
+        all[n] = 0;
+        const float px = 27, maxw = 600; float y = 290;
+        char line[400]; int ln = 0; const char* w = all;
+        while (*w && y < 900) {
+            while (*w == ' ') w++;
+            const char* e = w; while (*e && *e != ' ') e++;
+            char cand[400]; snprintf(cand, sizeof cand, "%.*s%s%.*s", ln, line, ln ? " " : "", (int)(e - w), w);
+            if (ln && pg_width(px, cand) > maxw) { pg_text(1242, y, px, WHITE, 0, line); y += 46; ln = 0; continue; }
+            snprintf(line, sizeof line, "%s", cand); ln = (int)strlen(line); w = e;
+        }
+        if (ln && y < 900) pg_text(1242, y, px, WHITE, 0, line);
+    }
+    {   PgKey k[1] = { { { CA_A, -1 }, CO[lg] } };
+        pg_keybar(v, C, mid, oy, 50, 956, k, 1, 26);
+    }
+    pg_show(v, ww, wh, C, mid, oy);
+#undef SX
+#undef SY
+    return 1;
+}
 static int caract_page(GlPresent* v, int ww, int wh) {
     if (!g_hdtext_on && !g_hdtext_obs) return 0;                 /* (with the HD text or not: the game's words read either way) */
     static uint64_t ok_at; static int ok_e;                       /* (the page as last read: kept 40 frames while the game redraws it (another character)) */
@@ -7387,7 +7576,7 @@ static void present_gl(void) {
     {   /* the field shown (not a menu with a 3D model, not fading): kept for Attributes' backdrop */
         uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
         int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
-        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60) && !(g_rs_seen && g_frame - g_rs_seen <= 60);   /* (nor a moment after Attributes or Sandy's page: its model redrawn, another character) */
+        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60) && !(g_rs_seen && g_frame - g_rs_seen <= 60) && !story_screen();   /* (nor during the story so far (no field); nor a moment after Attributes or Sandy's page: its model redrawn, another character) */
         /* out of Attributes: the game reloads the field (its screens black a moment): the field as last seen meanwhile, not black */
         static uint64_t out_at;
         uint64_t pg_at = g_ca_at > g_rs_seen ? g_ca_at : g_rs_seen;   /* (Attributes or Sandy's page: the game reloads the field out of either) */
