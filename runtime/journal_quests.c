@@ -26,14 +26,17 @@ typedef struct { int num, before; char* name; char* ask; char* hint; char* done;
 static Quest g_q[QUESTS];
 static int g_read, g_lang = -1;
 static int g_list[QUESTS], g_nlist, g_sel, g_top, g_hint;     /* the quests shown, in order; the chosen one; hint shown */
-static int g_count[4];
+static int g_count[5];
 
 static uint32_t le32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static int lang(void) { return g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0; }
 
-static int state(int q) {                                         /* 0 not offered, 1 offered, 2 under way, 3 done */
+/* 0 not offered, 1 offered, 2 under way, 3 done, 4 done before and offered
+ * again (to redo: the nibble's 4, "done at least once", mapmarks.c) */
+static int state(int q) {
     int nib = (g_main_ram[(QUEST_STATE + (q >> 1)) & (MAIN_RAM_SIZE - 1)] >> (q & 1 ? 4 : 0)) & 15;
-    return nib & 8 ? 0 : nib & 3;                                /* 8: from the Wi-Fi shop, not downloaded */
+    if (nib & 8) return 0;                                       /* 8: from the Wi-Fi shop, not downloaded */
+    return (nib & 3) == 1 && (nib & 4) ? 4 : nib & 3;
 }
 
 static void load(void) {
@@ -91,12 +94,12 @@ static void load(void) {
 
 static int adventure(void) { uint32_t v; memcpy(&v, &g_main_ram[FIELD_PTR], 4); return v != 0; }
 
-/* The list: under way, then offered, then done; each by number. */
+/* The list: under way, then offered, then to redo, then done; each by number. */
 static void make_list(void) {
     g_nlist = 0; memset(g_count, 0, sizeof g_count);
     if (!adventure()) return;
-    static const int order[3] = { 2, 1, 3 };
-    for (int k = 0; k < 3; k++) {
+    static const int order[4] = { 2, 1, 4, 3 };
+    for (int k = 0; k < 4; k++) {
         int first = g_nlist;
         for (int q = 0; q < QUESTS; q++)
             if (g_q[q].num > 0 && state(q) == order[k]) g_list[g_nlist++] = q;
@@ -118,12 +121,16 @@ static const char* title(int l) {
 }
 
 static const char* status_name(int st) {                          /* the game's quest list: Not Yet Accepted, Underway, Complete */
+    if (st == 4) {                                               /* ours: done before, offered again */
+        static const char* const redo[5] = { "Done before, can be redone", "D\xC3\xA9j\xC3\xA0 faite, \xC3\xA0 refaire", "Schon erledigt, wiederholbar", "Gi\xC3\xA0 completata, ripetibile", "Ya completada, repetible" };
+        return redo[lang()];
+    }
     const char* s = journal_game_string("data/menu/str_ql10.gp2", "str_ql10", st == 1 ? 5 : st == 2 ? 6 : 7);
     static const char* const en[3] = { "Not yet accepted", "Underway", "Complete" };
     return s ? s : en[st == 1 ? 0 : st == 2 ? 1 : 2];
 }
 
-static uint32_t status_color(int st) { return st == 2 ? 0x8CC8F2 : st == 1 ? 0x8EE28E : 0xA8A8A8; }
+static uint32_t status_color(int st) { return st == 2 ? 0x8CC8F2 : st == 1 ? 0x8EE28E : st == 4 ? 0xF5A0C8 : 0xA8A8A8; }
 
 static int key(int k) {
     int rows = 17;
@@ -197,7 +204,7 @@ static void draw(const JournalCanvas* c) {
     journal_text(c, x + 12, y + 3, 16, status_color(st), status_name(st));
     y += 44;
     if (g_q[q].before >= 0 && g_q[g_q[q].before].num > 0) {
-        int b = g_q[q].before, done = state(b) == 3;
+        int b = g_q[q].before, done = state(b) == 3 || state(b) == 4;
         char bh[200], s[260]; quest_head(b, bh, sizeof bh);
         snprintf(s, sizeof s, t_before[l], bh);
         y = journal_wrap(c, x, y, w, 17, 0xC8C8C8, s, 2);
