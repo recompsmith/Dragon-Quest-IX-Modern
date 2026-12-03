@@ -166,7 +166,13 @@ MINGW*|MSYS*)
         cmd //c "ie4uinit.exe -show" >/dev/null 2>&1 || true
     fi
     # SDL3.dll beside it, only when it changed (the game left open keeps it
-    # locked). (Before v4.5 the game ran on SDL2.dll: one left there is unused.)
+    # locked). The SDL of before v4.5 left in game/ goes; at the top of the
+    # folder too once the launcher there no longer needs it (a launcher from
+    # an older zip still does: it stays until that launcher is replaced)
+    rm -f game/SDL2.dll game/SDL2.dll.broken game/SDL2-before.dll build/SDL2-before.dll 2>/dev/null || true
+    if [ -f SDL2.dll ] && [ -f "DQIX Launcher.exe" ] && ! $OBJDUMP -p "DQIX Launcher.exe" 2>/dev/null | grep -qi "DLL Name: SDL2.dll"; then
+        $OBJDUMP -p "DQIX Launcher.exe" 2>/dev/null | grep -qi "DLL Name: SDL3.dll" && rm -f SDL2.dll SDL2.dll.broken 2>/dev/null || true
+    fi
     [ ! -f game/SDL3.dll ] || cp -f game/SDL3.dll build/SDL3-before.dll    # the one the game ran on, to put back
     cmp -s "$UCRT/bin/SDL3.dll" game/SDL3.dll || cp "$UCRT/bin/SDL3.dll" game/
     msys_dlls game/dqix.exe
