@@ -18,7 +18,7 @@
 #define GAP 30
 
 static uint8_t* g_pic; static int g_pw, g_ph;
-static KeybarEntry g_was[8]; static char g_was_what[8][64]; static int g_was_n = -1; static float g_was_u;
+static KeybarEntry g_was[12]; static char g_was_what[12][64]; static int g_was_n = -1; static float g_was_u;
 
 static void blend(uint8_t* dst, int dw, int dh, int X, int Y, const uint8_t* src, int w, int h) {
     for (int y = 0; y < h; y++)
@@ -36,13 +36,14 @@ static float key_w(const KeybarEntry* e) { return KEY_H * (e->style == HINT_KEYB
 
 const uint8_t* keybar_picture(const KeybarEntry* e, int n, float u, int* pw, int* ph, float* wu, float* hu, int* changed) {
     *changed = 0;
-    if (n > 8) n = 8;
+    if (n > 12) n = 12;
     float W = PAD;
     int shown = 0;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0, pair = 0; i < n; i++) {                             /* (an entry whose what is "": its key and the next one's together, "[Q][D] Job") */
         if (!e[i].key[0]) continue;
-        W += (shown ? GAP : 0) + key_w(&e[i]) + 10 + journal_text_width(TEXT, e[i].what);
-        shown++;
+        int alone = e[i].what && !e[i].what[0];
+        W += (shown ? (pair ? 4 : GAP) : 0) + key_w(&e[i]) + (alone ? 0 : 10 + journal_text_width(TEXT, e[i].what));
+        shown++; pair = alone;
     }
     if (!shown || u <= 0) return NULL;
     W += PAD;
@@ -68,15 +69,17 @@ const uint8_t* keybar_picture(const KeybarEntry* e, int n, float u, int* pw, int
     journal_box(&c, 0, 0, Wi, 2, 0x8A8A8A, 0.95f); journal_box(&c, 0, KB_H - 2, Wi, 2, 0x8A8A8A, 0.95f);
     journal_box(&c, 0, 0, 2, KB_H, 0x8A8A8A, 0.95f); journal_box(&c, Wi - 2, 0, 2, KB_H, 0x8A8A8A, 0.95f);
     float x = PAD;
-    for (int i = 0, k = 0; i < n; i++) {
+    for (int i = 0, k = 0, pair = 0; i < n; i++) {
         if (!e[i].key[0]) continue;
-        if (k++) x += GAP;
+        if (k++) x += pair ? 4 : GAP;
+        pair = e[i].what && !e[i].what[0];
         float kw = key_w(&e[i]);
         int iw = (int)lroundf(kw * u), ih = (int)lroundf(KEY_H * u);
         if (iw > 2 && ih > 2 && iw < 2000 && ih < 1000) {
             uint8_t* img = malloc((size_t)iw * ih * 4);
             if (img) { hint_draw(img, iw, ih, e[i].style, e[i].face, e[i].key); blend(g_pic, w, h, (int)lroundf(x * u), (int)lroundf((KB_H - KEY_H) / 2.0f * u), img, iw, ih); free(img); }
         }
+        if (pair) { x += kw; continue; }
         x += kw + 10;
         journal_text(&c, (int)lroundf(x), (KB_H - TEXT) / 2 - 2, TEXT, 0xF0F0F0, e[i].what);
         x += journal_text_width(TEXT, e[i].what);
