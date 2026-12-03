@@ -6479,7 +6479,7 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     uint32_t rgb = 0xFFFFFF;
     hdtext_text(eb, 128, 4, 254, 162, right, sizeof right, &rgb, NULL, NULL, 0);
     if (!right[0] && !(ok_at && g_frame - ok_at <= 40)) return 0;
-    text_page_font("Nunito.ttf", 0); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;   /* (its mockup's letters: Nunito, its sizes; its middle) */
+    text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;   /* (its mockup's letters: Nunito with the HD text, else the game's own pixel letters as everywhere then; its sizes; its middle) */
     for (int i = 0; i < 4; i++) hdtext_text(eb, 2, 6 + 14 * i, 127, 20 + 14 * i, idl[i], sizeof idl[i], NULL, NULL, NULL, 0);
     hdtext_text(eb, 2, 66, 127, 162, left, sizeof left, NULL, NULL, NULL, 0);
     hdtext_text(eb, 2, 2, 254, 17, title, sizeof title, NULL, NULL, NULL, 0);
