@@ -27,6 +27,8 @@ void update_check_async(void);
 int update_poll(UpdateInfo* out);
 /* now (waits for the answer, a second or two) */
 void update_check_now(UpdateInfo* out);
+/* a file of the release <tag> (e.g. its Windows zip) into dest, whole or nothing */
+int update_download_release(const char* tag, const char* asset, const char* dest, char* err, size_t en);
 
 /* Where the project is (the folder with BUILD.bat, one up from the game's),
  * or NULL: then updating isn't possible (a developer build, say). */
