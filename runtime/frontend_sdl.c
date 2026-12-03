@@ -279,7 +279,6 @@ extern int g_dlg_outline;       /* ...and the 3D screen's (the text box in battl
 void gpu_cards_hide(int eng, int y0, int y1);   /* gpu2d.c: the battle cards' boxes on those rows left out */
 extern int g_comp_win_px[2];    /* gpu2d.c: last frame, pixels of a window's panel per engine */
 static int g_paused, g_turbo;   /* Game > Pause, Game > Fast forward (latched) */
-static int g_reload_fast;       /* out of Attributes, the game reloading the field: run it fast (no wait on a black screen) */
 static int g_gpu_cap = GL_MAX_SCALE;                          /* 3D resolution Auto: the most this graphics card draws fast enough (gpu_budget) */
 static float g_gpu_load = -1;                                     /* ...the share of the time its GPU was busy, the last second (-1: not measured) */
 static int g_battle_speed = 1;  /* Modern > Battle speed: 1 to 4 times as fast (not in a session) */
@@ -7211,11 +7210,12 @@ static void present_gl(void) {
         static uint64_t out_at;
         if (g_ca_at == g_frame) out_at = 0;
         else if (g_ca_at && g_frame - g_ca_at <= 2 && !out_at) out_at = g_frame;
-        if (out_at && g_frame - out_at <= 150 && (fading || !g_comp_has3d) && !g_title && v.npiece + 1 <= GL_MAX_PIECES) {
+        static uint64_t xm_seen; if (g_xmenu) xm_seen = g_frame;   /* ...and into it (or another of the X menu's pages): its fade to black, the field instead */
+        int into = fading && xm_seen && g_frame - xm_seen <= 120 && g_ca_at != g_frame && !party_in_battle();
+        if (((out_at && g_frame - out_at <= 150 && (fading || !g_comp_has3d)) || into) && !g_title && v.npiece + 1 <= GL_MAX_PIECES) {
             float side = (float)wide_side_target(), fw = 256 + 2 * side, k = fmaxf(v.cw / fw, v.ch / 192.0f);
             bestiary_piece(&v, 5, -side, 0, fw, 192, 52, (v.cw - fw * k) / 2, (v.ch - 192 * k) / 2, k);
-            g_reload_fast = 1;
-        } else { g_reload_fast = 0; if (out_at && g_frame - out_at > 2) out_at = 0; }   /* (the field back: done) */
+        } else if (out_at && g_frame - out_at > 2) out_at = 0;     /* (the field back: done) */
     }
     gl_present(&v);
     window_shot_hook(w, h, 0);
@@ -8786,7 +8786,7 @@ void frontend_frame(void) {
         } else g_fe_keys = key_bits(ks) | pad_bits();
         equip_triggers();
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
-        g_fast = controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad) || always_fast || g_turbo || (g_farm_on && g_farm_fast) || bootskip_active() || (g_reload_fast && !session_requested());
+        g_fast = controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad) || always_fast || g_turbo || (g_farm_on && g_farm_fast) || bootskip_active();
         {   /* the controller's own shortcuts (stick clicks, triggers...): when pressed */
             static uint8_t was[CA_N];
             for (int a = CA_N_DS; a < CA_N; a++) {
