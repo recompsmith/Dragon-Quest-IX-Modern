@@ -5367,11 +5367,29 @@ static int text_key(SDL_Scancode k) {                             /* a key that 
  * a title: one layer under the windows' layers) goes whole; a page drawn as one
  * picture (an item's card) is cut into its parts by colour: the parchment
  * around them, and what touches the edge (the sky, the torn border), go. */
+/* "The story so far" (the adventure's summary): its notebook, a gold line every 16 rows across the page:
+ * shown as it is (no window popped up from it: its own text twice, white plates) until its mockup */
+static int story_screen(void) {
+    for (int e = 0; e < 2; e++) {
+        const uint32_t* px = g_engine_out[e]; int lines = 0;
+        for (int y = 0; y < 192; y++) {
+            int n = 0;
+            for (int x = 16; x < 240; x++) {
+                uint32_t c = px[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                n += r > 200 && r < 240 && g > 158 && g < 198 && b < 50;
+            }
+            if (n >= 200) lines++;
+        }
+        if (lines >= 6) return 1;
+    }
+    return 0;
+}
 static void pop_update(int a_on_top) {
     {   static int gone;                                          /* (not up for a while: placed afresh; a frame or two between a list and the same list greyed under a question: where it was) */
         if (g_pop_win[2]) gone = 0; else if (++gone > 20) g_pop_held = 0;
     }
     g_pop_win[2] = 0; g_quest_page = g_card_page = g_pop_nook = g_accolade_page = g_pop_modern = g_pop_panel = g_invite = 0;
+    if (story_screen()) return;                                   /* (the story so far: its page as it is, for now) */
     bestiary_update(a_on_top);
     equip_update(a_on_top);
     static float sheet_far;                                       /* a quest's sheet: how far the 3D was since it is up (at most) */
