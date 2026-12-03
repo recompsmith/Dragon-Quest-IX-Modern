@@ -22,6 +22,8 @@ enum { GL_LAYER_HINT,                                 /* a button's sign over th
        GL_LAYER_PARTY,                                /* the party's HP and MP, bottom left (partyhud.c) */
        GL_LAYER_KEYBAR,                               /* a row of the player's keys with what they do (keybar.c: Equip) */
        GL_LAYER_SLOTS,                                /* the title's adventure log: which save slot (its name, three dots) */
+       GL_LAYER_WORDS,                                /* our own words on a modern screen (the skill points' column names) */
+       GL_LAYER_PAGE,                                 /* a page drawn again by us over its windows: its words, lines, bars (frontend_sdl.c pg_show) */
        GL_LAYERS };
 
 int gl_render_init(int scale);                        /* 0 on failure (use the software path) */
@@ -42,7 +44,7 @@ const Renderer3D* gl_renderer3d(void);
 void gl_compose(int a_on_top, int lcd_on);           /* at VBlank: 2D + 3D -> both screens */
 /* How to show the screens: canvas (DS pixels) placed in the window at
  * (ox, oy) with sc window pixels per DS pixel. */
-#define GL_MAX_PIECES 96                             /* (a GlPresent's pieces at most) */
+#define GL_MAX_PIECES 160                            /* (a GlPresent's pieces at most) */
 typedef struct {
     int win_w, win_h;
     float ox, oy, sc, cw, ch;
@@ -63,6 +65,7 @@ typedef struct {
                                                        * 3 its light letters alone; 4 no picture: a thin grey line; 5 its red ink alone, cleaned; 6 as 1, kept sharp when small, red ink left out;
                                                        * 7 as 2, solid inside; 8 an item's rarity stars, off their plate; 9 its word's letters) */
     int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
+    int snap_field;                                   /* the field shown (no 3D model menu): kept, as the backdrop of the pages that hide it (piece screen 5) */
     int fade_last;                                    /* the last piece (a fade to black) over everything, the menu too */
     int movie2;                                       /* a movie in two halves, stacked: its sides blurred (draw_movie_sides) */
     float overlay[4];                                 /* where to draw gl_set_overlay()'s picture on the canvas (w 0: not) */
