@@ -6187,17 +6187,27 @@ static float pg_key(float x, float cy, int act) {               /* one key's rou
     return 2 * r;
 }
 static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, float y, const PgKey* k, int n, float px) {
-    const float H = 66, cy = y + H / 2;                           /* (the mockup's: its rounds, its height) */
-    float x = x0 + 22;
-    for (int i = 0; i < n; i++) {
-        for (int j = 0; j < 2 && k[i].act[j] >= 0; j++) x += pg_key(x, cy, k[i].act[j]) + 6;
-        x += 6;
-        pg_text(x, cy, px, 0xC9CCD2, 0, k[i].what);
-        x += pg_width(px, k[i].what) + 34;
+    /* our keys' bar (keybar.c), as on our other screens: the player's own keys, drawn as everywhere in the game */
+    (void)px;
+    KeybarEntry e[12]; int m = 0; memset(e, 0, sizeof e);
+    for (int i = 0; i < n && m < 11; i++)
+        for (int j = 0; j < 2 && k[i].act[j] >= 0 && m < 12; j++) {
+            KeybarEntry* q = &e[m++];
+            if (!action_sign(k[i].act[j], 0, &q->style, &q->face, q->key, sizeof q->key)) q->key[0] = 0;
+            else if (!q->key[0]) snprintf(q->key, sizeof q->key, "%s", g_ctl[k[i].act[j]].name);
+            q->what = j == 0 && k[i].act[1] >= 0 ? "" : k[i].what;
+        }
+    const float U = C * 66.0f / 64.0f;                             /* (keybar.c's units: as tall as the mockup's bar) */
+    float s = fminf(g_lay_s > 0 ? g_lay_s : 5.625f, 11.25f);
+    int pw, ph, ch; static float wu, hu; static int shown;
+    if (v->cw > 50 && v->ch > 50) {                                /* (a layout for the mouse alone: the picture kept) */
+        const uint8_t* pic = keybar_picture(e, m, U * s, &pw, &ph, &wu, &hu, &ch);
+        if (pic && (ch || !g_keybar_up)) gl_set_layer(GL_LAYER_KEYBAR, pic, pw, ph);
+        shown = pic != NULL;
+        if (pic) g_keybar_up = 1;
     }
-    float w = x - 34 + 22 - x0;
-    modern_window(v, mid + (x0 - 966) * C, oy + PGY(y) * C, w * C, H * C);
-    return w;
+    if (shown && g_keybar_up) { float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = mid + (x0 - 966) * C; q[1] = oy + PGY(y) * C; q[2] = wu * U; q[3] = hu * U; }
+    return shown ? wu * U / C : 0;
 }
 /* a sign drawn beside the game's letters (a job's, a weapon's: not a letter):
  * the box of the bright pixels, outside the letters' boxes, in [x0, x1) x [y0, y1); 0 none */
@@ -6448,9 +6458,9 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     int e = caract_screen(), et = e == 2 ? 1 : 0, eb = !et;   /* (the top screen: the equipment's engine; the stats the other's) */
     if (!e) return 0;
     set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 0, 0, v->cw, v->ch);   /* the backdrop: dark (no field seen yet) */
-    {   /* ...and the field as last seen, blurred, darker, filling the canvas (as the mockup) */
+    {   /* ...and the field as last seen, as it is (as behind our other windows), filling the canvas */
         float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);
-        bestiary_piece(v, 5, -(float)wide_side_target(), 0, fw, 192, 50, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+        bestiary_piece(v, 5, -(float)wide_side_target(), 0, fw, 192, 52, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
     }
     char idl[4][112], right[1600], left[600], title[112], page[32], nameb[112], eq[8][112];
     uint32_t rgb = 0xFFFFFF;
@@ -6494,8 +6504,7 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     {   static const float W4[4][4] = { { 50, 30, 1832, 96 }, { 50, 146, 500, 0 }, { 570, 146, 520, 0 }, { 1110, 146, 772, 0 } };
         for (int i = 0; i < 4; i++) {                              /* (darker inside, as the mockup's: the backdrop only hinted) */
             float h = W4[i][3] > 0 ? W4[i][3] * C : WH;
-            modern_window(v, SX(W4[i][0]), SY(W4[i][1]), W4[i][2] * C, h);
-            set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 16, 0, 0, 1), SX(W4[i][0]) + C * 2, SY(W4[i][1]) + C * 2, W4[i][2] * C - C * 4, h - C * 4);
+            modern_window(v, SX(W4[i][0]), SY(W4[i][1]), W4[i][2] * C, h);   /* (our windows' usual grey see-through, as everywhere) */
         }
     }
     /* the title, the tabs (A: the next), who */
