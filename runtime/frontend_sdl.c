@@ -6712,8 +6712,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
     const uint32_t WHITE = 0xF2F2F2, LABEL = 0xB4B8BF, GOLD = 0xF2C335, PINK = 0xF5A0C8, LINE = 0x8A8F98;
     int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
     if (g_rs_cer) {   /* a title given: one window in the middle, alone over the field (the page under it not shown): its gold plate (the top screen's), why, its key */
-        set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 16, 0, 0, 1), SX(466), SY(240), 1000 * C, 600 * C);
-        modern_window(v, SX(466), SY(240), 1000 * C, 600 * C);
+        modern_window(v, SX(466), SY(240), 1000 * C, 600 * C);   /* (our windows' usual grey, as everywhere) */
         const float kc = 760.0f * C / AC_PW;
         float px = SX(966) - AC_PW * kc / 2, py = SY(300);
         if (px_share(g_engine_out[et], 25, 30, 0, 6, 8, 180, 255, 140, 255, 0, 170) >= 6) {
@@ -6743,8 +6742,8 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
     }
     /* Sandy: her glow, her 3D (before the windows' words: they are the page's picture, over all the pieces) */
     set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 53, 0, 0, 1), SX(626), SY(60), 680 * C, 740 * C);   /* (her glow: gl_render's mode 53) */
-    {   float k = 648.0f * C / 116.0f;
-        bestiary_piece(v, 4, 144, 0, 80, 116, 11, SX(966) - 40 * k, SY(80), k);
+    {   float k = 648.0f * C / 116.0f;                            /* (her wings whole: wider than her body; her words, 3D too, under y 118 left out) */
+        bestiary_piece(v, 4, 112, 0, 144, 117, 11, SX(966) - 72 * k, SY(80), k);
     }
     modern_window(v, SX(80), SY(76), 624 * C, 660 * C);
     modern_window(v, SX(1228), SY(76), 624 * C, 660 * C);
