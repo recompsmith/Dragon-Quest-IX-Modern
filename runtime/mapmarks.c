@@ -538,12 +538,19 @@ static const Book* find_book(uint16_t place, int idx) {
 typedef struct { uint16_t place, npc; uint8_t num; char name[64], desc[240]; } Quest;   /* num: as the game shows it, 0 none */
 static Quest g_quest[QUESTS]; static int g_quests_read, g_quests_lang = -1;
 
-/* 0 not offered yet (or not downloaded), 1 offered, 2 under way, 3 done. */
+/* 0 not offered yet (or not downloaded), 1 offered, 2 under way, 3 done,
+ * 4 offered again: done before, to redo. A quest done that can be redone
+ * comes back offered (1) with the nibble's 4, "done at least once", set by
+ * the game (func_0206e228; func_0206e270 reads it): without it its bubble
+ * went yellow again as if never done. */
 static int quest_state(int q) {
     if (q < 0 || q >= QUESTS) return 0;
     int nib = (g_main_ram[(QUEST_STATE + (q >> 1)) & (MAIN_RAM_SIZE - 1)] >> (q & 1 ? 4 : 0)) & 15;
-    return nib & 8 ? 0 : nib & 3;                                /* 8: a quest from the Wi-Fi shop not downloaded */
+    if (nib & 8) return 0;                                       /* 8: a quest from the Wi-Fi shop not downloaded */
+    return (nib & 3) == 1 && (nib & 4) ? 4 : nib & 3;
 }
+/* which of a person's quests shows: new, under way, to redo, done */
+static int quest_rank(int st) { return st == 1 ? 0 : st == 2 ? 1 : st == 4 ? 2 : 3; }
 
 static void load_quests(void) {
     if (g_quests_read) return;
@@ -950,12 +957,13 @@ static const char* status(const Spot* b, int opened) {
 }
 
 static const char* quest_status(int state) {
-    static const char* const t[3][5] = {
+    static const char* const t[4][5] = {
         { "Not taken yet", "Pas encore accept\xC3\xA9" "e", "Noch nicht angenommen", "Non ancora accettata", "A\xC3\xBA" "n sin aceptar" },
         { "In progress", "En cours", "In Arbeit", "In corso", "En curso" },
         { "Completed", "Termin\xC3\xA9" "e", "Erledigt", "Completata", "Completada" },
+        { "Done before, can be redone", "D\xC3\xA9j\xC3\xA0 faite, \xC3\xA0 refaire", "Schon erledigt, wiederholbar", "Gi\xC3\xA0 completata, ripetibile", "Ya completada, repetible" },
     };
-    return t[state < 1 ? 0 : state > 3 ? 2 : state - 1][lang_index()];
+    return t[state < 1 ? 0 : state == 4 ? 3 : state > 3 ? 2 : state - 1][lang_index()];
 }
 
 static const char* teaches(void) {
@@ -1023,9 +1031,10 @@ static void glyph_furn(float cx, float cy, float R, int opened, float a) {   /* 
     rbox(cx + 0.7f * R, cy, 0.35f * R, 0.35f * R, 0.35f * R, opened ? 0xB0B0B0 : 0xF2C94C, a);
 }
 
-/* A speech bubble (like the game's over the giver's head): "!" offered, "..." under way, a tick done. */
+/* A speech bubble (like the game's over the giver's head): "!" offered, "..." under way,
+ * a tick done; "!" on pink: done before, offered again (to redo). */
 static void glyph_quest(float cx, float cy, float R, int state, float a) {
-    uint32_t fill = state == 1 ? 0xF2C94C : state == 2 ? 0x4AA3E8 : 0x9A9A9A;
+    uint32_t fill = state == 1 ? 0xF2C94C : state == 2 ? 0x4AA3E8 : state == 4 ? 0xEE7AB4 : 0x9A9A9A;
     for (int k = 0; k < 2; k++) {                                /* the edge, then the inside */
         float e = k ? 1.5f : 0;
         uint32_t c = k ? fill : EDGE;
@@ -1033,7 +1042,7 @@ static void glyph_quest(float cx, float cy, float R, int state, float a) {
         for (int i = 0; i < 3; i++)                              /* the tail, down to the left */
             rbox(cx - 1.2f * R - 0.45f * R * (float)i, cy + 2.0f * R + 0.45f * R * (float)i, 0.9f * R - 0.25f * R * (float)i - e * 0.5f, 0.45f * R - e * 0.3f, 0, c, a);
     }
-    if (state == 1) {
+    if (state == 1 || state == 4) {
         rbox(cx, cy - 1.0f * R, 0.42f * R, 1.1f * R, 0.3f * R, EDGE, a);
         rbox(cx, cy + 1.0f * R, 0.45f * R, 0.45f * R, 0.45f * R, EDGE, a);
     } else if (state == 2) {
@@ -1164,6 +1173,7 @@ static Line g_line[MAX_LINES]; static int g_nline;
 #define C_TEXT 0xFFFFFF
 #define C_TODO 0x8EE28E
 #define C_DONE 0xA8A8A8
+#define C_REDO 0xF5A0C8            /* a quest done before, offered again */
 #define C_RECIPE 0xC9A6FF
 #define C_HEAD 0xF2C94C
 #define C_QUEST 0x8CC8F2
@@ -1196,7 +1206,7 @@ static void quest_title(int q, char* out, size_t cap) {
     snprintf(out, cap, "%s: %s", head, g_quest[q].name[0] ? g_quest[q].name : "?");
 }
 
-static uint32_t quest_color(int state) { return state == 1 ? C_TODO : state == 2 ? C_QUEST : C_DONE; }
+static uint32_t quest_color(int state) { return state == 1 ? C_TODO : state == 2 ? C_QUEST : state == 4 ? C_REDO : C_DONE; }
 
 /* "Rank G", or "Ranks G to E" (from the lowest). */
 static void rank_line(char* out, size_t cap, int lo, int hi) {
@@ -1390,7 +1400,7 @@ static void draw_tooltip(const Mark* m) {
 /* ---------------------------------------------------------------- the legend
  * Under the place's name (top right): a sample of each kind of mark the map
  * shows now, and its name. */
-enum { L_HERE, L_MONSTER, L_GATHER, L_GATHER_WAIT, L_CHEST, L_BLUE, L_POT, L_BARREL, L_FURN, L_EMPTIED, L_SHELF, L_RECIPES, L_QUEST1, L_QUEST2, L_QUEST3, L_BUILDING, L_N };
+enum { L_HERE, L_MONSTER, L_GATHER, L_GATHER_WAIT, L_CHEST, L_BLUE, L_POT, L_BARREL, L_FURN, L_EMPTIED, L_SHELF, L_RECIPES, L_QUEST1, L_QUEST2, L_QUEST3, L_QUEST4, L_BUILDING, L_N };
 #define LEG_TOP 17                 /* top-screen pixels: under the place's name */
 #define LEG_RIGHT 254
 #define LEG_ROW 8
@@ -1408,6 +1418,7 @@ static const char* legend_name(int l) {
         { "Quest to take", "Qu\xC3\xAA" "te \xC3\xA0 prendre", "Neuer Auftrag", "Missione da accettare", "Misi\xC3\xB3n por aceptar" },
         { "Quest in progress", "Qu\xC3\xAA" "te en cours", "Auftrag in Arbeit", "Missione in corso", "Misi\xC3\xB3n en curso" },
         { "Quest completed", "Qu\xC3\xAA" "te termin\xC3\xA9" "e", "Auftrag erledigt", "Missione completata", "Misi\xC3\xB3n completada" },
+        { "Quest to redo", "Qu\xC3\xAA" "te \xC3\xA0 refaire", "Auftrag wiederholbar", "Missione ripetibile", "Misi\xC3\xB3n repetible" },
         { "In the building", "Dans le b\xC3\xA2timent", "Im Geb\xC3\xA4" "ude", "Nell'edificio", "En el edificio" },
     };
     static const int kind[L_N] = { 0, 0, 0, 0, K_CHEST, K_BLUE, K_POT, K_BARREL, K_FURN, 0, K_SHELF };
@@ -1433,7 +1444,7 @@ static void legend_sample(int l, float cx, float cy, float R) {
     case L_EMPTIED: glyph_chest(cx, cy, R, 0x8A8A8A, 0xB0B0B0, 0.6f); break;
     case L_SHELF: glyph_book(cx, cy, R, book_color(0, 0), 1); break;
     case L_RECIPES: glyph_book(cx, cy, R, book_color(1, 0), 1); break;
-    case L_QUEST1: case L_QUEST2: case L_QUEST3: glyph_quest(cx, cy, R, l - L_QUEST1 + 1, 1); break;
+    case L_QUEST1: case L_QUEST2: case L_QUEST3: case L_QUEST4: glyph_quest(cx, cy, R, l - L_QUEST1 + 1, 1); break;
     default:                                                     /* a building's badge */
         rbox(cx, cy, 3.6f * R, 3.0f * R, 1.2f * R, 0xFFF8E0, 0.9f);
         rbox(cx, cy, 3.6f * R - 2, 3.0f * R - 2, 1.2f * R - 2, 0x3A2A1A, 0.92f);
@@ -1457,10 +1468,10 @@ static void draw_legend(void) {
             if (m->furn) has[L_FURN] = 1;
             if (m->furn_done) has[L_EMPTIED] = 1;
             if (m->shelves) has[m->recipes ? L_RECIPES : L_SHELF] = 1;
-            if (m->quests && m->opened >= 1 && m->opened <= 3) has[L_QUEST1 + m->opened - 1] = 1;
+            if (m->quests && m->opened >= 1 && m->opened <= 4) has[L_QUEST1 + m->opened - 1] = 1;
         } else {
             const Spot* b = mark_spot(m->spot);
-            if (b->kind == K_QUEST) { if (m->opened >= 1 && m->opened <= 3) has[L_QUEST1 + m->opened - 1] = 1; }
+            if (b->kind == K_QUEST) { if (m->opened >= 1 && m->opened <= 4) has[L_QUEST1 + m->opened - 1] = 1; }
             else if (b->kind == K_SHELF) { const Book* bk = find_book(g_places[g_here].num, b->idx); has[bk && bk->recipes ? L_RECIPES : L_SHELF] = 1; }
             else if (m->opened) has[L_EMPTIED] = 1;
             else has[b->kind == K_BLUE ? L_BLUE : b->kind == K_POT ? L_POT : b->kind == K_BARREL ? L_BARREL : b->kind == K_FURN ? L_FURN : L_CHEST] = 1;
@@ -1959,7 +1970,7 @@ int mapmarks_update(const uint8_t** rgba) {
                         const Spot* o = g_mark[k].door < 0 ? &h->s[g_mark[k].spot] : NULL;
                         if (o && o->kind == K_QUEST && same_spot(o, b)) break;
                     }
-                    if (k < g_nmark) { if (st < g_mark[k].opened) g_mark[k].opened = st; continue; }
+                    if (k < g_nmark) { if (quest_rank(st) < quest_rank(g_mark[k].opened)) g_mark[k].opened = st; continue; }
                 }
                 add_mark(&m);
             }
@@ -1979,7 +1990,7 @@ int mapmarks_update(const uint8_t** rgba) {
                             if (bk && !bk->dull) { m.shelves++; m.recipes += bk->recipes; }
                         } else if (b->kind == K_QUEST) {
                             int st = quest_state(b->idx);
-                            if (st == 1 || st == 2) { m.quests++; if (!m.opened || st < m.opened) m.opened = st; }   /* a door's opened: its best quest state */
+                            if (st == 1 || st == 2 || st == 4) { m.quests++; if (!m.opened || quest_rank(st) < quest_rank(m.opened)) m.opened = st; }   /* a door's opened: its best quest state */
                         } else if (b->kind == K_FURN) {
                             if (flag_set(b->flag)) m.furn_done++; else m.furn++;
                         } else if (!is_box(b->kind)) {                       /* a pot or a barrel */
