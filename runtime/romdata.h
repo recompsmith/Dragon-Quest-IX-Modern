@@ -22,3 +22,5 @@ void romdata_clean_name(const char* s, char* out, size_t cap);
 
 /* An item's name (data/prm/itemname.gp2) in the game's language, as UTF-8, or NULL. */
 const char* romdata_item_name(uint16_t key);
+/* An item by its name, as the game shows it (case and spaces aside), in the game's language: 0 none. */
+uint16_t romdata_item_key(const char* name);

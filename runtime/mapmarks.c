@@ -2481,3 +2481,26 @@ uint8_t* romdata_gpc_file(const uint8_t* d, uint32_t n, const char* name, uint32
 int romdata_rec_next(const uint8_t* b, uint32_t end, uint32_t* p, Rec* r) { return rec_next(b, end, p, r); }
 void romdata_clean_name(const char* s, char* out, size_t cap) { clean_name(s, out, cap); }
 const char* romdata_item_name(uint16_t key) { load_names(g_fw_language); return item_name(key); }
+uint16_t romdata_item_key(const char* name) {                   /* an item by its name, as the game shows it (case and spaces aside): 0 none */
+    if (!name || !name[0]) return 0;
+    load_names(g_fw_language);
+    char want[96]; int n = 0;
+    #define IK_SKIP(p_) (*(p_) == ' ' || *(p_) == '\'' || *(p_) == '.' || *(p_) == '-')   /* (spaces, apostrophes, dots: written one way or another) */
+    for (const char* p = name; *p && n < 95; p++) {
+        if ((uint8_t)p[0] == 0xE2 && (uint8_t)p[1] == 0x80 && ((uint8_t)p[2] == 0x99 || (uint8_t)p[2] == 0x98)) { p += 2; continue; }   /* (a typographic apostrophe) */
+        if (!IK_SKIP(p)) want[n++] = *p;
+    }
+    want[n] = 0;
+    for (int i = 0; i < g_nnames; i++) {
+        char got[96]; int m = 0;
+        for (const char* p = g_names[i].name; *p && m < 95; p++) {
+            if ((uint8_t)p[0] == 0xE2 && (uint8_t)p[1] == 0x80 && ((uint8_t)p[2] == 0x99 || (uint8_t)p[2] == 0x98)) { p += 2; continue; }
+            if (!IK_SKIP(p)) got[m++] = *p;
+        }
+        got[m] = 0;
+        int k = 0; while (want[k] && got[k] && (want[k] | (want[k] >= 'A' && want[k] <= 'Z' ? 32 : 0)) == (got[k] | (got[k] >= 'A' && got[k] <= 'Z' ? 32 : 0))) k++;
+        if (!want[k] && !got[k]) return g_names[i].key;
+    }
+    #undef IK_SKIP
+    return 0;
+}
