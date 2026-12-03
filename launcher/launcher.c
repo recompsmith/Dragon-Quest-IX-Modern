@@ -86,7 +86,7 @@ static int size_read(void) {
     return s == 100 || s == 125 || s == 150 ? s : 0;
 }
 /* the monitor's scale (Windows' 125 %, 150 %...): SDL3 draws on real pixels,
- * where SDL2's launcher was stretched by Windows; sizes are multiplied by it,
+ * where the launcher was stretched by Windows before v4.5; sizes are multiplied by it,
  * so the window keeps the size it had, now sharp */
 static SDL_DisplayID size_display(void) {
     SDL_DisplayID d = g_win ? SDL_GetDisplayForWindow(g_win) : 0;
@@ -697,7 +697,7 @@ static int to_own_folder(void) {
     if (!SetCurrentDirectoryA("game")) return 0;
     if (file_here(LAUNCHER_EXE)) {
         /* The rescuer: it may not start (a DLL beside it that can't load:
-         * v4.2's sdl2-compat SDL2.dll without its SDL3.dll, 0xc0000142; a
+         * v4.2's broken SDL file, 0xc0000142; a
          * file missing...). Then our own SDL3.dll, which works (we run on
          * it), goes beside it and it is tried once more; if it still won't,
          * this one works here instead, and its update puts the folder right */
