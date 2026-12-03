@@ -6542,10 +6542,20 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     {   static const char* const E[5] = { "Equipment", "\xC3\x89quipement", "Ausr\xC3\xBCstung", "Equipaggiamento", "Equipo" };
         pg_text(606, 192, 28, GOLD, 0, E[lg]);
         pg_box(606, 226, 448, 1.5f, LINE, 1);
-        for (int k = 0; k < 8; k++) {                              /* (each slot's sign, the game's: its items' own icons read from memory may be another character's) */
-            float ki = 50.0f / 14.0f * C;
-            bestiary_piece(v, 0, 137, (float)(27 + 20 * k), 14, 14, 32, SX(608), SY(282 + 82 * k - 25), ki);
-            pg_text(680, 282 + 82 * k, 31, WHITE, 0, eq[k]);
+        /* each item's own icon, as in the shops and the bag (menu_icons_update(): the icons' overlay, over
+         * this column at the canvas' scale); an empty slot: the game's sign for it */
+        int who = g_main_ram[CA_WHO & (MAIN_RAM_SIZE - 1)]; if (who > 21) who = 0;
+        float k = v->ch / 192.0f, X = SX(560);
+        v->icons[0] = X; v->icons[1] = 0; v->icons[2] = 256 * k; v->icons[3] = 192 * k;
+        g_ca_ic[0] = (SX(606) - X) / k; g_ca_ic[1] = SY(282 - 27) / k; g_ca_ic[2] = (SY(282 + 82 - 27) - SY(282 - 27)) / k; g_ca_ic[3] = 54 * C / k;
+        g_ca_at = g_frame;
+        for (int j = 0; j < 8; j++) {
+            uint16_t key; memcpy(&key, g_main_ram + ((CA_EQUIP - 0x964 * who + 0x2C * CA_SLOT[j]) & (MAIN_RAM_SIZE - 1)), 2);
+            if (!key || key == 0xFFFF) {
+                float ki = 50.0f / 14.0f * C;
+                bestiary_piece(v, 0, 137, (float)(27 + 20 * j), 14, 14, 32, SX(608), SY(282 + 82 * j - 25), ki);
+            }
+            pg_text(680, 282 + 82 * j, 31, WHITE, 0, eq[j]);
         }
     }
     /* the job shown, or the category's title; its pages */
