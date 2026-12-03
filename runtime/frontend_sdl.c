@@ -3498,7 +3498,11 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         if (cc_drawn) page = 0;                                   /* (the creation drawn whole, its fade: nothing over it) */
         int hub = 0;
         static int bare; static uint64_t bare_f;                   /* (a menu of neither the records nor Al Embic, a few frames on (Attributes, its model on the top screen): the two screens, not an empty window) */
-        if (bare_f != g_frame) { bare_f = g_frame; bare = page == 2 && caract_screen() ? bare + 1 : 0; }   /* (Attributes: its equipment's panel on the top screen, two frames on) */
+        if (bare_f != g_frame) {                                  /* (Attributes: its equipment's panel on the top screen, two frames on; */
+            static uint64_t ca_seen;                              /*  kept 40 frames while the game redraws it (another character): no black between) */
+            bare_f = g_frame; int ca = caract_screen(); if (ca) ca_seen = g_frame;
+            bare = page == 2 && (ca || (bare >= 2 && g_frame - ca_seen <= 40)) ? bare + 1 : 0;
+        }
         if (g_equip && !second && !g_peek && v->npiece + 80 <= GL_MAX_PIECES) {
             /* Equip, modern: drawn again whole (equip_pieces()), no screen whole */
             v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
@@ -6455,8 +6459,10 @@ static int ca_split(const char* s, char* a, size_t na, char* b, size_t nb) {   /
 }
 static int caract_page(GlPresent* v, int ww, int wh) {
     if (!g_hdtext_on) return 0;
-    int e = caract_screen(), et = e == 2 ? 1 : 0, eb = !et;   /* (the top screen: the equipment's engine; the stats the other's) */
-    if (!e) return 0;
+    static uint64_t ok_at; static int ok_e;                       /* (the page as last read: kept 40 frames while the game redraws it (another character)) */
+    int e = caract_screen(), held = 0;
+    if (!e) { if (ok_at && g_frame - ok_at <= 40) e = ok_e, held = 1; else return 0; }
+    int et = e == 2 ? 1 : 0, eb = !et;                            /* (the top screen: the equipment's engine; the stats the other's) */
     set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 0, 0, v->cw, v->ch);   /* the backdrop: dark (no field seen yet) */
     {   /* ...and the field as last seen, as it is (as behind our other windows), filling the canvas */
         float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);
@@ -6465,7 +6471,7 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     char idl[4][112], right[1600], left[600], title[112], page[32], nameb[112], eq[8][112];
     uint32_t rgb = 0xFFFFFF;
     hdtext_text(eb, 128, 4, 254, 162, right, sizeof right, &rgb, NULL, NULL, 0);
-    if (!right[0]) return 0;
+    if (!right[0] && !(ok_at && g_frame - ok_at <= 40)) return 0;
     text_page_font("Nunito.ttf", 0); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;   /* (its mockup's letters: Nunito, its sizes; its middle) */
     for (int i = 0; i < 4; i++) hdtext_text(eb, 2, 6 + 14 * i, 127, 20 + 14 * i, idl[i], sizeof idl[i], NULL, NULL, NULL, 0);
     hdtext_text(eb, 2, 66, 127, 162, left, sizeof left, NULL, NULL, NULL, 0);
@@ -6473,6 +6479,16 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     hdtext_text(eb, 60, 162, 196, 178, page, sizeof page, NULL, NULL, NULL, 0);
     hdtext_text(et, 4, 176, 124, 191, nameb, sizeof nameb, NULL, NULL, NULL, 0);
     for (int k = 0; k < 8; k++) hdtext_text(et, 150, 27 + 20 * k, 254, 44 + 20 * k, eq[k], sizeof eq[k], NULL, NULL, NULL, 0);
+    {   static struct { char idl[4][112], right[1600], left[600], title[112], page[32], nameb[112], eq[8][112]; uint32_t rgb; } kept;
+        if (!held && right[0] && nameb[0]) {
+            memcpy(kept.idl, idl, sizeof idl); memcpy(kept.right, right, sizeof right); memcpy(kept.left, left, sizeof left); memcpy(kept.title, title, sizeof title);
+            memcpy(kept.page, page, sizeof page); memcpy(kept.nameb, nameb, sizeof nameb); memcpy(kept.eq, eq, sizeof eq); kept.rgb = rgb;
+            ok_at = g_frame; ok_e = e;
+        } else if (ok_at && g_frame - ok_at <= 40) {
+            memcpy(idl, kept.idl, sizeof idl); memcpy(right, kept.right, sizeof right); memcpy(left, kept.left, sizeof left); memcpy(title, kept.title, sizeof title);
+            memcpy(page, kept.page, sizeof page); memcpy(nameb, kept.nameb, sizeof nameb); memcpy(eq, kept.eq, sizeof eq); rgb = kept.rgb;
+        }
+    }
     const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = 0;
     g_pg_ext = v->ch / C - 1152;                                   /* (a window less wide than the mockup: the page as tall as it, its windows taller) */
 #define SX(m) (mid + ((m) - 966) * C)
@@ -7183,7 +7199,7 @@ static void present_gl(void) {
     {   /* the field shown (not a menu with a 3D model, not fading): kept for Attributes' backdrop */
         uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
         int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
-        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen();
+        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60);   /* (nor a moment after Attributes: its model redrawn, another character) */
     }
     gl_present(&v);
     window_shot_hook(w, h, 0);
