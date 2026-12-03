@@ -66,6 +66,8 @@ Claude.
   PLAY starts the game once everything is ready. On Windows the game and the
   launcher start again after an update (SDL3.dll beside the game; the
   launcher checks the game starts after every update and repairs it if not).
+  Since v4.8 the launcher updates itself first, from the version out, before
+  anything else, and an older update left waiting is dropped.
 - **Modern title screen**: the opening movie plays behind "Start your
   adventure", and the adventure log menu sits small at the bottom right.
   **HD title picture** with the logo in the game's language (with the HD
@@ -198,6 +200,10 @@ F10 bug report, Ctrl+G gold farming. Everything can be changed in
   a file that works and repairs the game by itself). With an older one,
   download the latest zip and put its **DQIX Launcher.exe** and **SDL3.dll**
   at the top of the game's folder, then open DQIX Launcher.exe: it updates.
+- **Stuck on v4.5 (the update fails again at every launch, Windows)**:
+  delete the file **update\download.zip** in the game's folder, then open
+  **DQIX Launcher.exe**: it updates to the latest version (from v4.8 the
+  launcher does this by itself).
 - **"libiconv-2.dll was not found" (v4.6, Windows)**: open **DQIX
   Launcher.exe** at the top of the game's folder: it updates to v4.7, which
   fixes it.
@@ -278,6 +284,9 @@ avec l'aide de Claude.
   seule fenêtre ; JOUER lance le jeu quand tout est prêt. Sous Windows, le jeu
   et le lanceur redémarrent après une mise à jour (SDL3.dll à côté du jeu ; le
   lanceur vérifie que le jeu démarre après chaque mise à jour et le répare sinon).
+  Depuis la v4.8, le lanceur se met d'abord à jour lui-même depuis la version
+  sortie, avant tout le reste, et une ancienne mise à jour restée en attente
+  est abandonnée.
 - **Écran titre moderne** : le film d'ouverture joue derrière « Commencer
   l'aventure », et le menu du journal d'aventure se place en petit en bas à
   droite. **Image du titre en HD** avec le logo dans la langue du jeu (avec le
@@ -422,6 +431,10 @@ change dans **Jeu > Commandes**.
   seul). Avec un plus ancien, téléchargez le dernier zip et mettez ses **DQIX
   Launcher.exe** et **SDL3.dll** à la racine du dossier du jeu, puis ouvrez
   DQIX Launcher.exe : il se met à jour.
+- **Bloqué en v4.5 (la mise à jour échoue à chaque lancement, Windows)** :
+  supprimez le fichier **update\download.zip** du dossier du jeu, puis
+  ouvrez **DQIX Launcher.exe** : il se met à jour vers la dernière version
+  (à partir de la v4.8, le lanceur le fait tout seul).
 - **« libiconv-2.dll est introuvable » (v4.6, Windows)** : ouvrez **DQIX
   Launcher.exe** à la racine du dossier du jeu : il se met à jour en v4.7, qui
   corrige ça.
