@@ -6742,8 +6742,8 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
     }
     /* Sandy: her glow, her 3D (before the windows' words: they are the page's picture, over all the pieces) */
     set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 53, 0, 0, 1), SX(626), SY(60), 680 * C, 740 * C);   /* (her glow: gl_render's mode 53) */
-    {   float k = 648.0f * C / 116.0f;                            /* (her wings whole: wider than her body; her words, 3D too, under y 118 left out) */
-        bestiary_piece(v, 4, 112, 0, 144, 117, 11, SX(966) - 72 * k, SY(80), k);
+    {   float k = 600.0f * C / 116.0f;                            /* (her wings whole: wider than her body; her words, 3D too, under y 118 left out) */
+        bestiary_piece(v, 4, 112, 0, 144, 117, 11, SX(926) - 72 * k, SY(124), k);   /* (her wings' middle in the page's) */
     }
     modern_window(v, SX(80), SY(76), 624 * C, 660 * C);
     modern_window(v, SX(1228), SY(76), 624 * C, 660 * C);
