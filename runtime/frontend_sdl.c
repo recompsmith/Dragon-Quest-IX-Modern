@@ -4117,6 +4117,7 @@ static void apply_mode(void) {
         g_renderer3d = gl_renderer3d(); g_comp_gl = 1; g_report_capture = gl_read_screens;
     }
     g_hdtext_on = g_hdtext && !g_classic;
+    g_hdtext_obs = !g_hdtext_on && !g_classic;                    /* (without it: the game's words still read, for our pages (Attributes, skill points)) */
     g_hdmovie_on = g_hdmovie && !g_classic;
     text_set_font(g_hdfont, !g_hdtext_on || !strcmp(g_hdfont, "original"));   /* our windows' text: as the game's (its font, or its own letters) */
 }
@@ -6241,7 +6242,7 @@ static int pg_sign(int eng, int x0, int y0, int x1, int y1, int b[4]) {
  * what it brings, "new" for those the added points reach); the keys under it.
  * 0: the game's letters not read (the HD text off): skill_pieces' own way. */
 static int skill_page(GlPresent* v, int ww, int wh) {
-    if (!g_hdtext_on) return 0;
+    if (!g_hdtext_on && !g_hdtext_obs) return 0;                 /* (with the HD text or not: the game's words read either way) */
     const uint32_t a = g_sk_at;
     char title[112], who[112], cf[112], pl[112], name[5][112], tab[3000];
     int wic[4][4], nwi = 0, tic[24][4], nti = 0;
@@ -6464,7 +6465,7 @@ static int ca_split(const char* s, char* a, size_t na, char* b, size_t nb) {   /
     return 1;
 }
 static int caract_page(GlPresent* v, int ww, int wh) {
-    if (!g_hdtext_on) return 0;
+    if (!g_hdtext_on && !g_hdtext_obs) return 0;                 /* (with the HD text or not: the game's words read either way) */
     static uint64_t ok_at; static int ok_e;                       /* (the page as last read: kept 40 frames while the game redraws it (another character)) */
     int e = caract_screen(), held = 0;
     if (!e) { if (ok_at && g_frame - ok_at <= 40) e = ok_e, held = 1; else return 0; }
