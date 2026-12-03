@@ -4445,7 +4445,7 @@ void frontend_init(int argc, char** argv) {
             g_ren = SDL_CreateRenderer(g_win, NULL);
             if (!g_ren) g_ren = SDL_CreateRenderer(g_win, SDL_SOFTWARE_RENDERER);
             g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 384);
-            if (g_tex) SDL_SetTextureScaleMode(g_tex, SDL_SCALEMODE_NEAREST);
+            if (g_tex) { SDL_SetTextureScaleMode(g_tex, SDL_SCALEMODE_NEAREST); SDL_SetTextureBlendMode(g_tex, SDL_BLENDMODE_NONE); }   /* (the screens' pixels carry no alpha (0): drawn as they are, not see-through: else black without OpenGL) */
         }
         window_icon();
         SDL_StartTextInput(g_win);                              /* (SDL3: typed letters only once asked - the name, the journal's search) */
