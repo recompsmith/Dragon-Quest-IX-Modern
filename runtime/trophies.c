@@ -353,12 +353,12 @@ static int quest_done(int num) {
     int q = num >= 0 && num < 256 ? index_of[num] : -1;
     if (q < 0) return 0;
     int nib = (rd8(QUESTS + (uint32_t)(q >> 1)) >> (q & 1 ? 4 : 0)) & 15;
-    return !(nib & 8) && (nib & 3) == 3;
+    return !(nib & 8) && ((nib & 3) == 3 || (nib & 4));   /* done, or done before and offered again (a quest to redo) */
 }
 
 static int quests_done(void) {
     int n = 0;
-    for (int q = 0; q < N_QUESTS; q++) { int nib = (rd8(QUESTS + (uint32_t)(q >> 1)) >> (q & 1 ? 4 : 0)) & 15; n += !(nib & 8) && (nib & 3) == 3; }
+    for (int q = 0; q < N_QUESTS; q++) { int nib = (rd8(QUESTS + (uint32_t)(q >> 1)) >> (q & 1 ? 4 : 0)) & 15; n += !(nib & 8) && ((nib & 3) == 3 || (nib & 4)); }   /* (a quest to redo counts: done once) */
     return n;
 }
 static int defeated(int num) { return num >= 1 && num <= 308 && (rd32(MONSTERS + 4u * (uint32_t)(num - 1)) & 0x3FF) != 0; }
