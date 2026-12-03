@@ -6581,12 +6581,15 @@ static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
         if (n >= 2 && n < 200) mx = sx / n, my = sy / n;
     }
     *mark_x = mx; *mark_y = my;
-    if (h == last && g_story_pic.px) return;
+    /* drawn once each time the page comes up: the map's blinking and moving dots (the hero's mark, the
+     * sea's) not popping in and out of the outlines */
+    static uint64_t used; int fresh = !used || g_frame - used > 60; used = g_frame;
+    if ((h == last || !fresh) && g_story_pic.px) return;
     last = h;
     static uint8_t m[MH][MW], c2[MH][MW]; static int stack[MW * MH];
     for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
         uint32_t c = px[(Y0 + y) * 256 + X0 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255;
-        m[y][x] = r - g >= 33 && r > 110;
+        m[y][x] = r - g >= 33 && r > 110 && !(r > 170 && g > 120 && ((c & 255) < 48));   /* (not the hero's gold mark) */
     }
     /* each piece of land: kept if not a speck (a shoal's dot) nor the parchment's burnt edge (8 neighbours, as the mockup's labels... its 4) */
     static uint8_t seen[MH][MW]; memset(seen, 0, sizeof seen);
@@ -6679,7 +6682,7 @@ static int story_page(GlPresent* v, int ww, int wh) {
     {   /* the map: its outlines, the hero's mark */
         static int mx = -1, my = -1;
         {   uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
-            if (!(((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31))) || !g_story_pic.px) story_map(g_engine_out[em], &mx, &my);   /* (fading: the map as last drawn) */
+            if (!(((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31)))) story_map(g_engine_out[em], &mx, &my);   /* (fading: the map as last drawn) */
         }
         if (g_story_pic.px) {
             float mh = 638, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 270;   /* (as the mockup's) */
