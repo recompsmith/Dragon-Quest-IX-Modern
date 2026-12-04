@@ -4163,19 +4163,30 @@ static void apply_mode(void) {
  * heard, so a slow frame only eats into that cushion instead of causing a
  * dropout. If the buffer still runs dry, output pauses until it refills
  * (a clean gap rather than stutter). */
-#define AUDIO_TARGET (32768u / 10)        /* stereo frames queued ahead (~100 ms) */
+#define AUDIO_TARGET g_audio_target       /* stereo frames queued ahead: ~100 ms, more on a slower PC */
+/* A PC (the Steam Deck) whose frames come late now and then empties 100 ms of sound:
+ * each time it runs dry after playing a while, the cushion grows by 50 ms, up to 250 ms,
+ * so the hitches stop being heard as gaps (wind, waterfall and other looping sounds). */
+#define AUDIO_TARGET_MIN (32768u / 10)
+#define AUDIO_TARGET_MAX (32768u / 4)
+static volatile uint32_t g_audio_target = AUDIO_TARGET_MIN;
 static volatile int g_audio_priming = 1;
+static uint32_t g_audio_played;                   /* frames played so far (the game's start, slow to settle, doesn't count) */
 
 static void audio_cb(void* u, Uint8* stream, int len) {
     (void)u;
     int16_t* out = (int16_t*)stream;
     uint32_t frames = (uint32_t)len / 4;
     if (g_audio_priming) {
-        if (sound_buffered() < AUDIO_TARGET / 2) { memset(stream, 0, (size_t)len); return; }
+        if (sound_buffered() < AUDIO_TARGET_MIN / 2) { memset(stream, 0, (size_t)len); return; }
         g_audio_priming = 0;
     }
     uint32_t got = sound_read(out, frames);
-    if (got < frames) {                                   /* ran dry: fade the tail, then wait to refill */
+    if (g_audio_played < 0x40000000u) g_audio_played += got;
+    if (got < frames) {
+        if (g_audio_played > 32768u * 10 && g_audio_target < AUDIO_TARGET_MAX)
+            g_audio_target = g_audio_target + 32768u / 20 > AUDIO_TARGET_MAX ? AUDIO_TARGET_MAX : g_audio_target + 32768u / 20;
+        /* ran dry: fade the tail, then wait to refill */
         int16_t l = got ? out[(got - 1) * 2] : 0, r = got ? out[(got - 1) * 2 + 1] : 0;
         for (uint32_t i = got; i < frames; i++) {
             int k = (int)(frames - i);
