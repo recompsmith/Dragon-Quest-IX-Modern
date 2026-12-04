@@ -35,6 +35,7 @@ typedef struct {
     void (*vblank)(void);                      /* every VBlank, before a possible render */
     void (*render)(const Frame3D* f);          /* a new frame after SWAP_BUFFERS */
 } Renderer3D;
+extern uint32_t g_3d_sig; extern int g_3d_npoly;   /* the last GL frame's models (textures, palettes; not their poses), its polygons */
 extern const Renderer3D* g_renderer3d;         /* NULL = software */
 extern int g_renderer3d_verify;                /* also run the software renderer (testing) */
 /* Widescreen (GPU renderer only): DS pixels added left and right of the 3D

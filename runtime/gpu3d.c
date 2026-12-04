@@ -1588,8 +1588,10 @@ static int ysort_cmp(const void* a, const void* b) {
 /* GPU renderer: the render list as screen-space polygons with float attributes. */
 static Poly g_gl_polys[POLY_MAX];
 static const Poly* g_gl_order[POLY_MAX];
+uint32_t g_3d_sig; int g_3d_npoly;                                  /* the frame's models: their textures and palettes (not their poses), how many polygons */
 static void gl_frame(void) {
     int n = 0, nop = 0;
+    uint32_t sig = 0;
     HPoly** list = render_list; u32 count = render_n;
     if (w_render_side > 0) { list = wrender_list; count = wrender_n; }
     for (u32 i = 0; i < count; i++) {
@@ -1610,9 +1612,11 @@ static void gl_frame(void) {
             if (o->y > q->ymax) q->ymax = o->y;
         }
         if (!h->translucent) nop++;
+        { uint32_t t = (h->texparam * 2654435761u) ^ (h->texpal * 40503u + 0x9E3779B9u); sig += t ^ (t >> 15); }   /* (a sum: the polygons' order not counted) */
         g_gl_order[n] = q;
         n++;
     }
+    g_3d_sig = sig + (uint32_t)n * 0x85EBCA6Bu; g_3d_npoly = n;
     Frame3D f;
     f.order = g_gl_order; f.n = n; f.n_opaque = nop;
     f.wbuf = count ? list[0]->wbuf : 0;
