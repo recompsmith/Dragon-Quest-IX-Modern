@@ -7098,7 +7098,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
                 static const char* const RN[2][6] = { { "Defeated Monster List", "Wardrobe", "Item List", "Alchenomicon", "Accolades", "Quest List" },
                     { "Liste de monstres vaincus", "Armoire", "Liste d'objets", "Alchimanach", "Distinctions re\xC3\xA7ues", "Liste de qu\xC3\xAAtes" } };
                 if (lg <= 1) {                                     /* (as big as fits before its number: the game's pixel letters, HD text off, are wider) */
-                    float fs = 30; while (fs > 18 && pg_width(fs, RN[lg][i]) > 400) fs -= 1;
+                    float fs = 29; while (fs > 18 && pg_width(fs, RN[lg][i]) > 400) fs -= 1;   /* (as the right column's) */
                     pg_text(166, i < 4 ? cy - 6 : cy + 4, fs, on ? GOLD : WHITE, 0, RN[lg][i]);
                 }
                 else { float kb = 2.9f * C; bestiary_piece(v, 3, 20, 9 + 16 * i, 128, 14, 30, SX(166), SY(i < 4 ? cy - 6 : cy + 4) - 7 * kb, kb); }
@@ -7107,7 +7107,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
             if (i < 4 && pc[i] >= 0) snprintf(val, sizeof val, "%d %%", pc[i]);
             if (i == 4 && cnt[2] >= 0) snprintf(val, sizeof val, "%d", cnt[2]);   /* (the titles: the parchment's third count; the quests its fourth) */
             if (i == 5 && cnt[3] >= 0) snprintf(val, sizeof val, "%d", cnt[3]);
-            pg_text(668, i < 4 ? cy - 6 : cy + 4, 29, on ? GOLD : LABEL, 2, val);
+            pg_text(668, i < 4 ? cy - 6 : cy + 4, 29, on ? GOLD : WHITE, 2, val);
             if (i < 4 && pc[i] >= 0) {
                 pg_box(166, cy + 20, 502, 8, 0x3A3D44, 1);
                 pg_box(166, cy + 20, 502.0f * (pc[i] > 100 ? 100 : pc[i] < 1 ? 1 : pc[i]) / 100.0f, 8, 0xE2B445, 1);
@@ -7144,7 +7144,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         }
         for (int i = 0; i < nc; i++) {
             float cy = 372 + 66 * i;
-            pg_text(1260, cy, 28, LABEL, 0, cl[i]);
+            pg_text(1260, cy, 29, WHITE, 0, cl[i]);   /* (as the left column's: one size, one white) */
             pg_text(1820, cy, 29, WHITE, 2, cv[i]);
             pg_box(1260, cy + 30, 560, 1, LINE, 0.35f);
         }
