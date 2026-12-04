@@ -6244,7 +6244,7 @@ static void pg_words(GlPresent* v, float C, float mid, float oy, float x, float 
                     continue;
                 }
                 float k = px * 1.05f / 12.0f * C;
-                bestiary_piece(v, screen, (float)b[0], (float)b[1], (float)b[2], 12, 49, mid + (x - 966) * C + px * 0.05f * C, oy + (PGY(cy) - px * 0.52f) * C, k);
+                bestiary_piece(v, screen, (float)b[0], (float)b[1], (float)b[2], 12, g_pgw_eng >= 0 ? 54 : 49, mid + (x - 966) * C + px * 0.05f * C, oy + (PGY(cy) - px * 0.52f) * C, k);
             }
             x += px * 1.05f;
             continue;
@@ -6597,7 +6597,7 @@ static int skill_page(GlPresent* v, int ww, int wh) {
                 int sb[4];                                        /* (a sign after its words: the weapon's) */
                 if (n < nl_n && pg_sign(1, lines[n][1] + 1, lines[n][0], lines[n][1] + 18, lines[n][0] + 12, sb)) {
                     float k = 34.0f / 12.0f * C;
-                    bestiary_piece(v, 0, (float)sb[0], (float)sb[1], (float)sb[2], (float)sb[3], 49, SX(1275 + pg_width(30, p) + 14), SY(cy) - sb[3] * k / 2, k);
+                    bestiary_piece(v, 0, (float)sb[0], (float)sb[1], (float)sb[2], (float)sb[3], 54, SX(1275 + pg_width(30, p) + 14), SY(cy) - sb[3] * k / 2, k);
                 }
                 if (isnew) pg_text(1850, cy, 22, GOLD, 2, NEW[lg]);
                 pg_box(1166, cy + 33, 700, 1, LINE, 0.5f);
@@ -6898,7 +6898,7 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     int greyed = ((rgb >> 16) & 255) < 170;                       /* (a job not its own now: the game greys it) */
     static int tab; static char last_title[112];
     if (stats) tab = 0;
-    else if (strcmp(title, last_title)) { tab = strchr(title, ':') ? 1 : tab >= 1 && tab < 3 ? tab + 1 : 2; }
+    else if (strcmp(title, last_title)) { tab = strchr(title, ':') ? 1 : tab >= 1 && tab < 4 ? tab + 1 : tab == 4 ? 4 : 2; }   /* (Stats, Spells, Abilities, Traits, Job levels: each A the next) */
     snprintf(last_title, sizeof last_title, "%s", stats ? "" : title);
     static char own_job[112], own_name[112], own_sex[112];         /* (its own job, its sex: from its first page; the left shows them on the others too) */
     char nm[112] = "", sex[112] = "", lvl[112] = "", who0[112];
@@ -6921,13 +6921,13 @@ static int caract_page(GlPresent* v, int ww, int wh) {
     }
     /* the title, the tabs (A: the next), who */
     {   static const char* const T[5] = { "Attributes", "Caract\xC3\xA9ristiques", "Werte", "Caratteristiche", "Atributos" };
-        static const char* const TB[5][4] = {
-            { "Stats", "Spells", "Abilities", "Traits" }, { "Statistiques", "Sorts", "Aptitudes", "Attributs" },
-            { "Werte", "Zauber", "F\xC3\xA4higkeiten", "Attribute" }, { "Statistiche", "Magie", "Abilit\xC3\xA0", "Attributi" },
-            { "Estad\xC3\xADsticas", "Hechizos", "Habilidades", "Atributos" } };
+        static const char* const TB[5][5] = {
+            { "Stats", "Spells", "Abilities", "Traits", "Vocations" }, { "Statistiques", "Sorts", "Aptitudes", "Attributs", "Vocations" },
+            { "Werte", "Zauber", "F\xC3\xA4higkeiten", "Attribute", "Berufe" }, { "Statistiche", "Magie", "Abilit\xC3\xA0", "Attributi", "Vocazioni" },
+            { "Estad\xC3\xADsticas", "Hechizos", "Habilidades", "Atributos", "Vocaciones" } };
         pg_text(92, 78, 40, WHITE, 0, T[lg]);
         float x = 92 + pg_width(40, T[lg]) + 70;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {                              /* (the fifth: the jobs' levels, A after Traits) */
             float w = pg_width(28, TB[lg][i]) + 52;
             if (i == tab) {                                        /* (the mockup's tab: gold, its edge lighter) */
                 pg_box(x, 48, w, 60, 0x6B5212, 1); pg_box(x, 48, w, 1.5f, 0xD8B34A, 1); pg_box(x, 106.5f, w, 1.5f, 0xD8B34A, 1);
