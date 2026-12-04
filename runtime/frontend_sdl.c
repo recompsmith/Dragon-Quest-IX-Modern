@@ -4581,6 +4581,21 @@ static uint16_t pad_bits(void) {
         else if (on) quiet[opp] = 8;
     }
     was = s;
+    /* No double press, whatever its cause (a worn button's bounce, a stick, a driver): a
+     * button let go comes back as a new press only after 3 frames up (~50 ms, quicker than
+     * any thumb); a shorter gap is as if it was held through. The game acts on presses, so
+     * this delays nothing but a release, by those 3 frames. */
+    {
+        static uint8_t up[16];
+        uint16_t now = k, held = 0;
+        static uint16_t out;
+        for (int b = 0; b < 16; b++) {
+            uint16_t m = (uint16_t)(1u << b);
+            if (now & m) { up[b] = 0; held |= m; }
+            else if ((out & m) && up[b] < 3) { up[b]++; held |= m; }
+        }
+        out = held; k = held;
+    }
     g_fe_stick_x = lx; g_fe_stick_y = ly; g_fe_stick_keys = s;
     g_fe_rstick_x = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX);
     return k;
