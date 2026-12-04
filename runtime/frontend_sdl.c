@@ -6526,7 +6526,7 @@ static int ca_split(const char* s, char* a, size_t na, char* b, size_t nb) {   /
  * world's map, only its coasts' outlines in gold (its land, its sea, its parchment gone), the hero's mark;
  * at the right the game's summary, our letters; our keys' bar. The outlines drawn from the game's map
  * (its land: its warm browns), again when it changes. */
-static UiPic g_story_pic; static uint32_t g_story_gen;
+static UiPic g_story_pic; static uint32_t g_story_gen; static float g_story_a = 1; static uint64_t g_story_at;   /* (the page's fade in: over all of it, present()) */
 /* (the mockup's own steps (its script, PIL's): S times bigger, softened, cut at its middle; opened;
  * the band between its border a little out and a little in, softened: the line; much softened: the glow) */
 static void sm_box(float* a, float* t, int W, int H, int r) {     /* a box blur of radius r, rows then columns */
@@ -6690,11 +6690,12 @@ static int story_page(GlPresent* v, int ww, int wh) {
         if (!used || g_frame - used > 60) since = 0, gen = g_story_gen;   /* (the page up again: the map anew) */
         used = g_frame;
         if (g_story_gen != gen && !since) since = g_frame;
+        g_story_a = since ? 1.0f : 0.0f;                          /* (all of it at once, as our other pages, once its map is ready: black till then (the game's own black)) */
+        g_story_at = g_frame;
         if (g_story_pic.px && since) {
             float mh = 638, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 270;   /* (as the mockup's) */
-            float a = fminf(1.0f, (float)(g_frame - since) / 20.0f);
+            float a = 1;
             pg_pic(&g_story_pic, x, y, mw, mh);
-            g_pg[g_pgn - 1].a = a;
             pg_box(0, 0, 1, 1, g_story_gen & 0xFFFFFF, 0);          /* (a new map: the page drawn again) */
             if (mx >= 0 && a >= 1) {
                 float cx = x + (mx + 0.5f) * mw / 240, cy = y + (my + 0.5f) * mh / 178;
@@ -7651,6 +7652,11 @@ static void present_gl(void) {
             float side = (float)wide_side_target(), fw = 256 + 2 * side, k = fmaxf(v.cw / fw, v.ch / 192.0f);
             bestiary_piece(&v, 5, -side, 0, fw, 192, 52, (v.cw - fw * k) / 2, (v.ch - 192 * k) / 2, k);
         } else if (out_at && g_frame - out_at > 2) out_at = 0;     /* (the field back: done) */
+    }
+    if (g_story_at == g_frame && g_story_a < 1 && v.npiece < GL_MAX_PIECES) {   /* the story so far fading in: black over all of it, less and less */
+        float* q = bestiary_piece(&v, 0, 0, 0, 1, 1, 46, 0, 0, 1);
+        set_rect(q, -v.cw, -v.ch, 3 * v.cw, 3 * v.ch); q[5] = 1 - g_story_a; q[6] = 0;   /* (the whole window: its sides too) */
+        v.fade_last = 1;
     }
     gl_present(&v);
     window_shot_hook(w, h, 0);
