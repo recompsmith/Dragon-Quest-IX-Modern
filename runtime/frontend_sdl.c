@@ -1040,6 +1040,22 @@ static int g_list_ghost;                                          /* a list's sc
 static void card_slots(const uint32_t* tp);
 static int card_plates(void);
 static void card_jobs(GlPresent* v, float X, float Y, float k, int n);
+/* Scrolling the monster list, the page shows the new monster's name at once but
+ * the game loads its 3D model a little later: half a second of the last one.
+ * Its picture waits for a model of other textures or palettes than the one
+ * shown when the name changed (g_3d_sig: its pose, which moves, not counted),
+ * at most 45 frames (a monster as the last one: the same model). */
+extern uint32_t g_3d_sig; extern int g_3d_npoly;
+static uint32_t g_bm_name, g_bm_sig0; static int g_bm_wait; static uint64_t g_bm_wait_at;
+static void bestiary_model_wait(int eng, const uint32_t* top) {
+    uint32_t h = 2166136261u;                                     /* the name's bar: its words (ours, read with or without the HD text) and its pixels */
+    const HdGlyph* gl = NULL; int ng = hdtext_glyphs(eng, &gl);
+    for (int i = 0; i < ng; i++) if (gl[i].y >= 2 && gl[i].y < 15) { h ^= (uint32_t)(gl[i].glyph * 31 + gl[i].font) + (uint32_t)gl[i].x * 7919u; h *= 16777619u; }
+    for (int y = 4; y < 13; y++) for (int x = 4; x < 252; x += 2) { h ^= top[y * 256 + x] & 0xF0F0F0; h *= 16777619u; }
+    if (g_bmode == BM_LIST && g_bm_name && h != g_bm_name && g_comp_gl) { g_bm_wait = 1; g_bm_sig0 = g_3d_sig; g_bm_wait_at = g_frame; }
+    g_bm_name = h;
+    if (g_bm_wait && ((g_3d_npoly > 0 && g_3d_sig != g_bm_sig0) || g_frame - g_bm_wait_at > 45)) g_bm_wait = 0;
+}
 static void bestiary_update(int a_on_top) {
     g_list_keys = list_keys;
     if (!in_adventure()) { g_bmode = BM_NONE; g_bhold = 0; g_rec_at = g_rec2d_at = 0; return; }   /* (the title, its opening movie: none of the records' screens, whatever its pictures look like) */
@@ -1095,6 +1111,7 @@ static void bestiary_update(int a_on_top) {
     if (g_winstyle == 2 && page == 2) {
         if (monster_list(list)) {
             m = BM_LIST; g_bpage = monster_page(top);
+            if (g_bpage) bestiary_model_wait(a_on_top ? 0 : 1, top); else g_bm_name = 0, g_bm_wait = 0;
             g_rows[0] = list_rows(list, 15, 118, BL_ROW0, BL_ROWS_H / 8.0f); g_rows[1] = list_rows(list, 134, 244, BL_ROW0, BL_ROWS_H / 8.0f);
         }
         else if (alchemy_list(list)) {
@@ -1186,7 +1203,7 @@ static void bestiary_pieces(GlPresent* v) {
     bestiary_piece(v, 0, 2, 3, 252, 11, 3, px + 2 * kp, py + 3 * kp, kp);                 /* its name's bar: number, name, family (inside its gold edges) */
     set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 4, 0, 0, 1), px + 4 * kp, py + 17 * kp, 248 * kp, 0.75f);
     float mk = kp * 1.3f;                                        /* the 3D monster alone (its box left out), a little bigger */
-    bestiary_piece(v, 4, 10, 24, 93, 88, 11, px + 56 * kp - 46.5f * mk, py + 68 * kp - 44 * mk, mk);
+    if (!g_bm_wait) bestiary_piece(v, 4, 10, 24, 93, 88, 11, px + 56 * kp - 46.5f * mk, py + 68 * kp - 44 * mk, mk);   /* (not the last monster's while the new one loads) */
     bestiary_piece(v, 0, 110, 22, 132, 90, 6, px + 110 * kp, py + 22 * kp, kp);           /* its numbers, what it drops */
     bestiary_piece(v, 0, 6, 123, 100, 44, 6, px + 6 * kp, py + 123 * kp, kp);             /* where it lives */
     bestiary_piece(v, 0, 109, 121, 143, 62, 3, px + 109 * kp, py + 121 * kp, kp);         /* its description (light on its panel) */
