@@ -1047,6 +1047,18 @@ static void card_jobs(GlPresent* v, float X, float Y, float k, int n);
  * at most 45 frames (a monster as the last one: the same model). */
 extern uint32_t g_3d_sig; extern int g_3d_npoly;
 static uint32_t g_bm_name, g_bm_sig0; static int g_bm_wait; static uint64_t g_bm_wait_at;
+/* A story boss's description has two pages: under it, the game's Y sign and "1/2" ("2/2").
+ * Its sign's box on the top screen (g_bm_y[2] = 0: none), for the player's own key there. */
+static int g_bm_y[4];
+static void bestiary_ysign(const uint32_t* top) {
+    int x0 = 999, y0 = 999, x1 = -1, y1 = -1, n = 0;
+    for (int y = 160; y < 188; y++) for (int x = 150; x < 240; x++) {
+        uint32_t c = top[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        if (b > 150 && b > r + 50 && g > r) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }   /* (its light blue ring) */
+    }
+    if (n >= 6 && x1 - x0 < 16 && y1 - y0 < 16) { g_bm_y[0] = x0 - 1; g_bm_y[1] = y0 - 1; g_bm_y[2] = x1 - x0 + 3; g_bm_y[3] = y1 - y0 + 3; }
+    else g_bm_y[2] = 0;
+}
 static void bestiary_model_wait(int eng, const uint32_t* top) {
     uint32_t h = 2166136261u;                                     /* the name's bar: its words (ours, read with or without the HD text) and its pixels */
     const HdGlyph* gl = NULL; int ng = hdtext_glyphs(eng, &gl);
@@ -1111,7 +1123,7 @@ static void bestiary_update(int a_on_top) {
     if (g_winstyle == 2 && page == 2) {
         if (monster_list(list)) {
             m = BM_LIST; g_bpage = monster_page(top);
-            if (g_bpage) bestiary_model_wait(a_on_top ? 0 : 1, top); else g_bm_name = 0, g_bm_wait = 0;
+            if (g_bpage) { bestiary_model_wait(a_on_top ? 0 : 1, top); bestiary_ysign(top); } else g_bm_name = 0, g_bm_wait = 0, g_bm_y[2] = 0;
             g_rows[0] = list_rows(list, 15, 118, BL_ROW0, BL_ROWS_H / 8.0f); g_rows[1] = list_rows(list, 134, 244, BL_ROW0, BL_ROWS_H / 8.0f);
         }
         else if (alchemy_list(list)) {
@@ -1207,6 +1219,13 @@ static void bestiary_pieces(GlPresent* v) {
     bestiary_piece(v, 0, 110, 22, 132, 90, 6, px + 110 * kp, py + 22 * kp, kp);           /* its numbers, what it drops */
     bestiary_piece(v, 0, 6, 123, 100, 44, 6, px + 6 * kp, py + 123 * kp, kp);             /* where it lives */
     bestiary_piece(v, 0, 109, 121, 143, 62, 3, px + 109 * kp, py + 121 * kp, kp);         /* its description (light on its panel) */
+    if (g_bm_y[2]) {                                              /* a story boss's second page: the player's key for the game's Y sign (its panel's empty left end over the sign) */
+        const int *b = g_bm_y;
+        bestiary_piece(v, 0, 114, (float)b[1], (float)b[2], (float)b[3], 3, px + b[0] * kp, py + b[1] * kp, kp);
+        float h = (b[3] + 2) * kp;
+        bestiary_key(v, GL_LAYER_KEY3, CA_Y, 0, py + (b[1] - 1) * kp, h);
+        { float* q = v->layer[GL_LAYER_KEY3]; q[0] = px + (b[0] + b[2]) * kp - q[2]; }   /* (right against "1/2"; a wide key reaches left over the empty panel) */
+    }
 }
 /* The Alchimanach's list: like the monster list, one window, the recipes in
  * one column on the left (the left column's eight, then the right one's),
