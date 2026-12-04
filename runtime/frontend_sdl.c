@@ -8970,6 +8970,14 @@ static void vpad_frame(uint64_t frame, SDL_Joystick* j) {
         if (b != SDL_GAMEPAD_BUTTON_INVALID && frame >= at && frame < at + n) down[b] = 1;
     }
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) SDL_SetJoystickVirtualButton(j, b, down[b]);
+    int lt = 0, rt = 0;                                            /* (the triggers: "lefttrigger", "righttrigger") */
+    for (const char* c = e; c && *c; c = strchr(c, ';') ? strchr(c, ';') + 1 : NULL) {
+        unsigned long long at = 0, n = 0; char name[32] = "";
+        if (sscanf(c, "%llu:%31[^:]:%llu", &at, name, &n) != 3 || frame < at || frame >= at + n) continue;
+        lt |= !strcmp(name, "lefttrigger"); rt |= !strcmp(name, "righttrigger");
+    }
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, lt ? 32767 : 0);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, rt ? 32767 : 0);
 }
 /* ---------------------------------------------------------------- the in-game menu (gamemenu.h) */
 static int g_pad_resync;                                     /* (below: a button just given out) */
@@ -9377,13 +9385,13 @@ static void handle_events(void) {
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (!g_pad) { g_pad = SDL_OpenGamepad(e.gdevice.which); controls_pad_detect(g_pad); }
-            g_pad_resync = 1;                                    /* (its buttons as they are now, not pressed: a shortcut given to one held or resting pressed (a trigger)
+            g_pad_resync = 20;                                   /* (its buttons as they are now, not pressed, for 20 frames (a driver's first report can come late): a shortcut given to one held or resting pressed (a trigger)
                                                                   * at plugging in, Modern / Classic say, no longer fires by itself) */
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = NULL;
                 if (!g_pad) g_pad = first_gamepad();   /* another one still plugged in */
-                controls_pad_detect(g_pad); g_pad_resync = 1;
+                controls_pad_detect(g_pad); g_pad_resync = 20;
             }
             break;
         }
@@ -9419,7 +9427,7 @@ void frontend_frame(void) {
                 if (now && !was[a] && !g_pad_resync) hotkey(a);
                 was[a] = (uint8_t)now;
             }
-            g_pad_resync = 0;
+            if (g_pad_resync > 0) g_pad_resync--;
             if (!wide_now()) g_peek = 0;
             { static int tp = -1; if (tp < 0) tp = getenv("DQIX_TEST_PEEK") != NULL; if (tp && wide_now()) g_peek = 1; }   /* tests */
             if (!g_vpad && getenv("DQIX_TEST_VPAD_AT")) vpad_attach();   /* (tests: plugged in late) */
