@@ -5399,7 +5399,7 @@ static int story_scan(void) {
             int n = 0;
             for (int x = 16; x < 240; x++) {
                 uint32_t c = px[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-                n += r > 40 && g * 100 >= r * 72 && g * 100 <= r * 90 && b * 100 <= r * 25;   /* (its gold (219, 178, 24): by its shares, the fades' darker or lighter too) */
+                n += r > 12 && g * 100 >= r * 72 && g * 100 <= r * 90 && b * 100 <= r * 25;   /* (its gold (219, 178, 24): by its shares, the fades' darker or lighter too) */
             }
             if (n >= 200) lines++;
         }
@@ -6199,7 +6199,7 @@ static void pg_show(GlPresent* v, int ww, int wh, float C, float mid, float oy) 
                 if (o->op == PG_BOX) journal_box(&c, (int)lroundf(o->x), (int)lroundf(o->y), (int)lroundf(o->w) < 1 ? 1 : (int)lroundf(o->w), (int)lroundf(o->h) < 1 ? 1 : (int)lroundf(o->h), o->rgb, o->a);
                 else if (o->op == PG_TRI) pg_draw_tri(&c, o);
                 else if (o->op == PG_CIRC) pg_draw_circ(&c, o);
-                else if (o->op == PG_PIC) ui_draw(c.rgba, c.pw, c.ph, (const UiPic*)o->pic, 0, 0, (float)((const UiPic*)o->pic)->w, (float)((const UiPic*)o->pic)->h, o->x * u, o->y * u, o->w * u, o->h * u, 1);
+                else if (o->op == PG_PIC) ui_draw(c.rgba, c.pw, c.ph, (const UiPic*)o->pic, 0, 0, (float)((const UiPic*)o->pic)->w, (float)((const UiPic*)o->pic)->h, o->x * u, o->y * u, o->w * u, o->h * u, o->a);
                 else {
                     float x = o->x, w = o->align ? (float)journal_text_width(o->px, o->s) : 0;
                     if (o->align == 1) x -= w / 2; else if (o->align == 2) x -= w;
@@ -6586,7 +6586,7 @@ static void story_map(const uint32_t* px, int* mark_x, int* mark_y) {
     /* drawn once each time the page comes up: the map's blinking and moving dots (the hero's mark, the
      * sea's) not popping in and out of the outlines */
     static uint64_t used; int fresh = !used || g_frame - used > 60; used = g_frame;
-    if ((h == last || !fresh) && g_story_pic.px) return;
+    if (!fresh && g_story_pic.px) return;                         /* (h: the map's own, kept for a look) */
     last = h;
     static uint8_t m[MH][MW], c2[MH][MW]; static int stack[MW * MH];
     for (int y = 0; y < MH; y++) for (int x = 0; x < MW; x++) {
@@ -6686,11 +6686,17 @@ static int story_page(GlPresent* v, int ww, int wh) {
         {   uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
             if (!(((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31)))) story_map(g_engine_out[em], &mx, &my);   /* (fading: the map as last drawn) */
         }
-        if (g_story_pic.px) {
+        static uint64_t used, since; static uint32_t gen;            /* (the map faded in: not popping up once the game's fade ends) */
+        if (!used || g_frame - used > 60) since = 0, gen = g_story_gen;   /* (the page up again: the map anew) */
+        used = g_frame;
+        if (g_story_gen != gen && !since) since = g_frame;
+        if (g_story_pic.px && since) {
             float mh = 638, mw = mh * 240 / 178, x = 50 + (1130 - mw) / 2, y = 270;   /* (as the mockup's) */
+            float a = fminf(1.0f, (float)(g_frame - since) / 20.0f);
             pg_pic(&g_story_pic, x, y, mw, mh);
+            g_pg[g_pgn - 1].a = a;
             pg_box(0, 0, 1, 1, g_story_gen & 0xFFFFFF, 0);          /* (a new map: the page drawn again) */
-            if (mx >= 0) {
+            if (mx >= 0 && a >= 1) {
                 float cx = x + (mx + 0.5f) * mw / 240, cy = y + (my + 0.5f) * mh / 178;
                 pg_circ(cx, cy, 21, 0x5A4A2C); pg_circ(cx, cy, 14, 0xB89A5E); pg_circ(cx, cy, 9, 0x78460A); pg_circ(cx, cy, 7.5f, 0xFFECAA);   /* (the mockup's: its glow, its ring, its brown-edged dot) */
             }
