@@ -62,7 +62,11 @@
  *    from those bits, which it copies to the list's +4 bits 21-28; picking
  *    one up clears both (ov017 0x0219894C). A place that comes back while
  *    the party is in the field is only in the save: nothing sparkles there
- *    until the field is entered again. So what sparkles now is the copy.
+ *    until the field is entered again. So what sparkles now is the copy, and
+ *    of it what the game made: it makes one sparkle per place due, as many as
+ *    it has room for, in a list at 0x02109020 + 0x0C (each: its place | the
+ *    spot's rank in the field's list << 3, +0x14 the next), the one picked up
+ *    taken off (func_0208f3c4).
  *
  * Read only: the game never sees any of it. */
 #include <stdio.h>
@@ -94,6 +98,7 @@ int g_map_hero_ok;
 #define MON_FIRST   0x70           /* the monsters walking around: field characters 0x70..0x7B (farm.c) */
 #define MON_COUNT   12
 #define GATHER      0x108FE4       /* the field's gathering spots (func_0208e530) */
+#define SPARKLES    0x109020       /* the sparkles made on the ground (func_0208e9f8): +0x0C the first, each +0 its place | its spot << 3, +0x14 the next */
 #define GATHER_MAX  32
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
@@ -2055,11 +2060,23 @@ int mapmarks_update(const uint8_t** rgba) {
         uint32_t p = rd32(GATHER + 4);
         if (scale > 0.1f && scale < 64 && code[0] && !strncmp((const char*)&g_main_ram[GATHER], code, 4)) {
             load_names(g_fw_language);
+            /* what sparkles on the ground: the game's own sparkles (func_0208f178 makes one per place due when the
+             * field is entered, as many as it has room for; picking one up takes it off, func_0208f3c4). The list's
+             * bits (+4, 21-28) say what was due, not what was made: a spot left without its sparkle showed a gold
+             * star where nothing lay. */
+            uint8_t made[GATHER_MAX];
+            memset(made, 0, sizeof made);
+            {   uint32_t q = rd32(SPARKLES + 0x0C);
+                for (int i = 0; i < 128 && q >= 0x02000000 && q < 0x02400000; i++, q = rd32(q + 0x14)) {
+                    uint32_t v = rd32(q);
+                    if ((v >> 3) < GATHER_MAX) made[v >> 3] |= (uint8_t)(1u << (v & 7));
+                }
+            }
             for (int k = 0; k < GATHER_MAX && p >= 0x02000000 && p < 0x02400000; k++, p = rd32(p + 0x6C)) {
                 uint32_t w0 = rd32(p), w1 = rd32(p + 4), sv = rd32(p + 8);
                 if (sv < 0x02000000 || sv >= 0x02400000) continue;            /* off (not yet in the story...) */
                 uint32_t st = rd32(sv), wait = (st >> 29) & 3, due = (st >> 17) & 0xFF;
-                uint32_t mask = (w1 >> 21) & 0xFF;                            /* sparkling on the ground now (not the save's: see above) */
+                uint32_t mask = ((w1 >> 21) & 0xFF) & made[k];                /* sparkling on the ground now: due, and made (not the save's: see above) */
                 int n = (int)((w1 >> 17) & 15);
                 if (!(st >> 31) || n < 1 || n > 8) continue;
                 mask &= (1u << n) - 1; due &= (1u << n) - 1;
