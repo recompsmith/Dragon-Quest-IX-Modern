@@ -7107,7 +7107,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
             if (i < 4 && pc[i] >= 0) snprintf(val, sizeof val, "%d %%", pc[i]);
             if (i == 4 && cnt[2] >= 0) snprintf(val, sizeof val, "%d", cnt[2]);   /* (the titles: the parchment's third count; the quests its fourth) */
             if (i == 5 && cnt[3] >= 0) snprintf(val, sizeof val, "%d", cnt[3]);
-            pg_text(668, i < 4 ? cy - 6 : cy + 4, 29, on ? GOLD : WHITE, 2, val);
+            pg_text(668, i < 4 ? cy - 4 : cy + 4, i < 4 ? 25 : 29, on ? GOLD : WHITE, 2, val);   /* (a percentage smaller: its digits and sign stand taller than the names' letters) */
             if (i < 4 && pc[i] >= 0) {
                 pg_box(166, cy + 20, 502, 8, 0x3A3D44, 1);
                 pg_box(166, cy + 20, 502.0f * (pc[i] > 100 ? 100 : pc[i] < 1 ? 1 : pc[i]) / 100.0f, 8, 0xE2B445, 1);
