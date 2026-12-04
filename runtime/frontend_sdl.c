@@ -1863,11 +1863,15 @@ static int trigger_free(int pad) {
 }
 static int equip_trig_keys(void) { return g_equip == 1 && g_pad && trigger_free(CTL_PAD_LT) && trigger_free(CTL_PAD_RT); }   /* (the list: not the bag's grid) */
 static void equip_triggers(void) {
-    static int was_l, was_r, taps, wait;
+    static int was_l, was_r, taps, wait, armed_l, armed_r, steady, gone;
     static const char* test; static int test_init;                /* tests: DQIX_TEST_TRIGGERS="frame:L,frame:R" */
     if (!test_init) { test_init = 1; test = getenv("DQIX_TEST_TRIGGERS"); }
     int l = 0, r = 0;
-    if (equip_trig_keys()) { l = controls_pad_down(g_pad, CTL_PAD_LT); r = controls_pad_down(g_pad, CTL_PAD_RT); }
+    if (equip_trig_keys()) {                                      /* a trigger: pressed past 12000, let go under 6000; one resting pressed (some drivers) counts once let go */
+        int al = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), ar = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        if (al < 6000) armed_l = 1; if (ar < 6000) armed_r = 1;
+        l = armed_l && (al > 12000 || (was_l && al >= 6000)); r = armed_r && (ar > 12000 || (was_r && ar >= 6000));
+    } else armed_l = armed_r = 0;
     if (test && g_equip == 1) {
         char at[32]; snprintf(at, sizeof at, "%llu:", (unsigned long long)g_frame);
         for (const char* t = strstr(test, at); t; t = NULL) { char c = t[strlen(at)]; l |= c == 'L'; r |= c == 'R'; }
@@ -1877,17 +1881,21 @@ static void equip_triggers(void) {
         l |= (g_fe_keys & lb) != 0; r |= (g_fe_keys & rb) != 0;
         g_fe_keys &= (uint16_t)~(lb | rb);
     }
-    if (g_equip != 1) { taps = 0; wait = 0; }
-    else {
+    /* the page seen for a while (steady), or not for a while (gone: its Y presses forgotten);
+     * a character changing makes it flicker a few frames: the presses owed wait, not lost */
+    if (g_equip == 1) { steady++; gone = 0; } else { steady = 0; gone++; }
+    if (gone > 60) { taps = 0; wait = 0; }
+    else if (g_equip == 1) {
         if (r && !was_r) taps += 1;
         if (l && !was_l) {
             int n = g_main_ram[0x0F6D58];                         /* the party's size (1 to 4) */
             if (n >= 2 && n <= 4) taps += n - 1;
         }
+        if (taps > 3) taps = 3;                                   /* (presses piling up: never more than once round the party) */
     }
     was_l = l; was_r = r;
     if (wait > 0) wait--;
-    if (taps > 0 && wait == 0) { taps--; wait = 36; }
+    if (taps > 0 && wait == 0 && steady >= 10) { taps--; wait = 36; }   /* (each press once the page is steady again: the game listening) */
     if (wait > 32) g_fe_keys |= (uint16_t)(1u << g_ctl[CA_Y].ds_bit);   /* (Y held 4 frames) */
 }
 
@@ -8936,7 +8944,9 @@ static void do_action(int id) {
 /* tests: DQIX_TEST_VPAD="frame:button:frames;..." (SDL's names: a, b, back, start, guide,
  * leftshoulder, dpup...): a virtual controller, its buttons pressed at those frames */
 static void vpad_attach(void) {
-    if (!getenv("DQIX_TEST_VPAD")) return;
+    if (!getenv("DQIX_TEST_VPAD") || g_vpad) return;
+    {   const char* at = getenv("DQIX_TEST_VPAD_AT");               /* (DQIX_TEST_VPAD_AT=frame: plugged in then, the game running: a controller plugged in late) */
+        if (at && g_frame < strtoull(at, NULL, 10)) return; }
     SDL_VirtualJoystickDesc d; SDL_INIT_INTERFACE(&d);
     d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1; d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
@@ -9404,6 +9414,7 @@ void frontend_frame(void) {
             g_pad_resync = 0;
             if (!wide_now()) g_peek = 0;
             { static int tp = -1; if (tp < 0) tp = getenv("DQIX_TEST_PEEK") != NULL; if (tp && wide_now()) g_peek = 1; }   /* tests */
+            if (!g_vpad && getenv("DQIX_TEST_VPAD_AT")) vpad_attach();   /* (tests: plugged in late) */
             if (g_vpad && g_pad) vpad_frame(g_frame, SDL_GetGamepadJoystick(g_pad));   /* (tests: read next frame) */
             /* reset: Start + Select + L + R held for a second on the controller (wherever they are mapped) */
             static int held_for;
