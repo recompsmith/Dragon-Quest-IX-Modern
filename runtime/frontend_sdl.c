@@ -7138,18 +7138,20 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         for (int y = 112; y < 188; y++) for (int x = 10; x < 246; x++) { uint32_t c = bp[y * 256 + x]; talk += ((c >> 16) & 255) < 130 && ((c >> 8) & 255) < 90; }
         if (g_rs_cer) for (int x = 20; x < 236; x += 24) { uint32_t c = bp[118 * 256 + x]; msg += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 30; }
         msg = msg >= 7;
-        if (NM[lg][0]) pg_text(140, 800, 30, PINK, 0, NM[lg]);
+        if (NM[lg][0]) pg_text(124, 800, 30, PINK, 0, NM[lg]);
         if (talk > 40) {
             char said[4][200]; int ns = rs_said(said);
             if (ns > 0) {                                          /* (our letters, large; laid out again for the window's width, not the DS's) */
                 char all[800] = "", line[400] = ""; int nl = 0;
                 for (int i = 0; i < ns; i++) { if (i) strncat(all, " ", sizeof all - strlen(all) - 1); strncat(all, said[i], sizeof all - strlen(all) - 1); }
+                const float fs = g_hdtext_on ? 44 : 38, lh = g_hdtext_on ? 60 : 52, maxw = 1696;   /* (to the window's right edge, less its margin) */
+                float y0 = g_hdtext_on ? 868 : 872;
                 for (char* w = strtok(all, " "); w && nl < 4; w = strtok(NULL, " ")) {
                     char t[400]; snprintf(t, sizeof t, "%s%s%s", line, line[0] ? " " : "", w);
-                    if (line[0] && pg_width(38, t) > 1660) { pg_text(140, 872 + 52 * nl++, 38, WHITE, 0, line); snprintf(line, sizeof line, "%s", w); }
+                    if (line[0] && pg_width(fs, t) > maxw) { pg_text(124, y0 + lh * nl++, fs, WHITE, 0, line); snprintf(line, sizeof line, "%s", w); }
                     else snprintf(line, sizeof line, "%s", t);
                 }
-                if (line[0] && nl < 4) pg_text(140, 872 + 52 * nl, 38, WHITE, 0, line);
+                if (line[0] && nl < 4) pg_text(124, y0 + lh * nl, fs, WHITE, 0, line);
             }
             else {                                                 /* (not found: the game's 3D letters, moved) */
                 float kw = fminf(1700.0f / 236, 190.0f / 64) * C;
