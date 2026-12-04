@@ -2492,26 +2492,34 @@ uint8_t* romdata_gpc_file(const uint8_t* d, uint32_t n, const char* name, uint32
 int romdata_rec_next(const uint8_t* b, uint32_t end, uint32_t* p, Rec* r) { return rec_next(b, end, p, r); }
 void romdata_clean_name(const char* s, char* out, size_t cap) { clean_name(s, out, cap); }
 const char* romdata_item_name(uint16_t key) { load_names(g_fw_language); return item_name(key); }
-uint16_t romdata_item_key(const char* name) {                   /* an item by its name, as the game shows it (case and spaces aside): 0 none */
+/* a name folded for matching: lower case, accents off (\xC3\x89pée = épée = epee), no spaces,
+ * apostrophes, dots or dashes (written one way or another); its last letter before a dot: an
+ * abbreviation ("Épée en acier in." for a long name) */
+static int ik_fold(const char* s, char* out, int max, int* abbrev) {
+    int n = 0; if (abbrev) *abbrev = 0;
+    static const char lat[] = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";   /* (U+00E0..U+00FF; the capitals U+00C0..U+00DF the same) */
+    for (const uint8_t* p = (const uint8_t*)s; *p && n < max - 1; p++) {
+        if (p[0] == 0xE2 && p[1] == 0x80 && (p[2] == 0x99 || p[2] == 0x98)) { p += 2; continue; }   /* (a typographic apostrophe) */
+        if (*p == '.') { if (abbrev && !p[1]) *abbrev = 1; continue; }
+        if (*p == ' ' || *p == '\'' || *p == '-') continue;
+        if (p[0] == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) { int c = (p[1] & 0x1F); out[n++] = lat[c]; p++; continue; }
+        if (p[0] == 0xC5 && (p[1] == 0x92 || p[1] == 0x93)) { out[n++] = 'o'; if (n < max - 1) out[n++] = 'e'; p++; continue; }   /* (œ) */
+        out[n++] = (char)(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
+    }
+    out[n] = 0;
+    return n;
+}
+uint16_t romdata_item_key(const char* name) {                   /* an item by its name, as the game shows it (case, accents and spaces aside): 0 none */
     if (!name || !name[0]) return 0;
     load_names(g_fw_language);
-    char want[96]; int n = 0;
-    #define IK_SKIP(p_) (*(p_) == ' ' || *(p_) == '\'' || *(p_) == '.' || *(p_) == '-')   /* (spaces, apostrophes, dots: written one way or another) */
-    for (const char* p = name; *p && n < 95; p++) {
-        if ((uint8_t)p[0] == 0xE2 && (uint8_t)p[1] == 0x80 && ((uint8_t)p[2] == 0x99 || (uint8_t)p[2] == 0x98)) { p += 2; continue; }   /* (a typographic apostrophe) */
-        if (!IK_SKIP(p)) want[n++] = *p;
-    }
-    want[n] = 0;
+    char want[96], got[96]; int ab = 0;
+    int n = ik_fold(name, want, sizeof want, &ab);
+    if (!n) return 0;
+    uint16_t pre = 0; int npre = 0;
     for (int i = 0; i < g_nnames; i++) {
-        char got[96]; int m = 0;
-        for (const char* p = g_names[i].name; *p && m < 95; p++) {
-            if ((uint8_t)p[0] == 0xE2 && (uint8_t)p[1] == 0x80 && ((uint8_t)p[2] == 0x99 || (uint8_t)p[2] == 0x98)) { p += 2; continue; }
-            if (!IK_SKIP(p)) got[m++] = *p;
-        }
-        got[m] = 0;
-        int k = 0; while (want[k] && got[k] && (want[k] | (want[k] >= 'A' && want[k] <= 'Z' ? 32 : 0)) == (got[k] | (got[k] >= 'A' && got[k] <= 'Z' ? 32 : 0))) k++;
-        if (!want[k] && !got[k]) return g_names[i].key;
+        ik_fold(g_names[i].name, got, sizeof got, NULL);
+        if (!strcmp(want, got)) return g_names[i].key;
+        if (ab && n >= 4 && !strncmp(want, got, (size_t)n)) { pre = g_names[i].key; npre++; }   /* (an abbreviation: the one name it starts) */
     }
-    #undef IK_SKIP
-    return 0;
+    return npre == 1 ? pre : 0;
 }
