@@ -127,9 +127,14 @@ static Uint64 g_pad_ev_ns;                                       /* the last con
 static int key_from_pad(Uint64 t) {
     if (!g_pad) return 0;
     if (g_pad_ev_ns && (t > g_pad_ev_ns ? t - g_pad_ev_ns : g_pad_ev_ns - t) < 150000000ull) return 1;
-    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++)
-        if (SDL_GetGamepadButton(g_pad, (SDL_GamepadButton)b)) return 1;
-    return 0;
+    static Uint64 since[SDL_GAMEPAD_BUTTON_COUNT];               /* (a button held over 3 s: stuck, or a pad's own (a touchpad, a paddle): not counted, the keyboard not shut out) */
+    int held = 0; Uint64 now = SDL_GetTicksNS();
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+        if (!SDL_GetGamepadButton(g_pad, (SDL_GamepadButton)b)) { since[b] = 0; continue; }
+        if (!since[b]) since[b] = now;
+        if (now - since[b] < 3000000000ull) held = 1;
+    }
+    return held;
 }
 static int g_minimap = 1;                                         /* widescreen: the map small in a corner of the one window (no second window), not in battles */
 static int g_map_shown = 1;                                       /* ...shown (Modern > Map in the top right corner) */
@@ -1797,6 +1802,7 @@ static void equip_update(int a_on_top) {
     if (px_share(px, 6, 160, 8, 0, 15, 240, 255, 240, 255, 240, 255) < 9 || px_share(px, 6, 175, 8, 0, 15, 240, 255, 240, 255, 240, 255) < 9 ||
         !bar_colour(px, 48) || px_share(px, 6, 149, 2, 0, 5, 70, 92, 100, 125, 150, 175) < 4) {
         if (was && g_frame - seen < 60 && bar_faded(px)) g_equip = was;   /* (fading in or out: as it was, not the DS's screens a moment) */
+        else if (was == 1 && g_frame - seen < 10) g_equip = was;  /* (another character coming: the bar redrawn a few frames; not the DS's screens either) */
         return;
     }
     seen = g_frame;
@@ -9371,11 +9377,13 @@ static void handle_events(void) {
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (!g_pad) { g_pad = SDL_OpenGamepad(e.gdevice.which); controls_pad_detect(g_pad); }
+            g_pad_resync = 1;                                    /* (its buttons as they are now, not pressed: a shortcut given to one held or resting pressed (a trigger)
+                                                                  * at plugging in, Modern / Classic say, no longer fires by itself) */
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = NULL;
                 if (!g_pad) g_pad = first_gamepad();   /* another one still plugged in */
-                controls_pad_detect(g_pad);
+                controls_pad_detect(g_pad); g_pad_resync = 1;
             }
             break;
         }
