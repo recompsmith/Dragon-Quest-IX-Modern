@@ -6962,6 +6962,38 @@ static int caract_page(GlPresent* v, int ww, int wh) {
 static void rs_nospace(char* s) {                                 /* "96 : 12" -> "96:12" */
     char* o = s; for (char* p = s; *p; p++) if (*p != ' ') *o++ = *p; *o = 0;
 }
+/* Stella's words as the game lays them out (her page's 3D letters: no HD text to read them): its text's
+ * buffer in RAM, its lines split where the game breaks them (a code < 0x20 then 0xFF), "\n" 0xFF at its end,
+ * its letter codes made UTF-8 (romdata_clean_name). The buffer last found is tried first. 0: none. */
+static int rs_ok(const uint8_t* m, uint32_t a) {                  /* (a laid-out text: printable, 1 to 3 breaks, its end mark) */
+    if (a == 0 || a + 4 >= MAIN_RAM_SIZE || m[a - 1] != 0 || m[a] < 0x20 || m[a] > 0x7E) return 0;
+    int br = 0;
+    for (uint32_t i = a; i < a + 600 && i + 1 < MAIN_RAM_SIZE; i++) {
+        uint8_t c = m[i];
+        if (c < 0x20 && m[i + 1] == 0xFF) { if (c == '\n') return br >= 1 && br <= 3; br++; i++; continue; }
+        if (c < 0x20 || c > 0x7E) return 0;
+    }
+    return 0;
+}
+static int rs_said(char lines[4][200]) {
+    static uint32_t at = 0x118D7C;
+    const uint8_t* m = g_main_ram;
+    if (!rs_ok(m, at)) {                                              /* (found again: the heap's, a laid-out text of 2 to 4 lines) */
+        at = 0;
+        for (uint32_t a = 0x100000; a + 8 < 0x180000 && !at; a++) if (m[a] == 0x18 && m[a + 1] == 0xFF) {
+            uint32_t b = a; while (b > 0x100000 && m[b - 1] && a - b < 300) b--;
+            if (rs_ok(m, b)) at = b;
+        }
+        if (!at) return 0;
+    }
+    int n = 0; char raw[600]; int k = 0;
+    for (uint32_t i = at; i + 1 < MAIN_RAM_SIZE && n < 4; i++) {
+        uint8_t c = m[i];
+        if (c < 0x20 && m[i + 1] == 0xFF) { raw[k] = 0; romdata_clean_name(raw, lines[n], sizeof lines[n]); n++; k = 0; if (c == '\n') break; i++; continue; }
+        if (k < (int)sizeof raw - 1) raw[k++] = (char)c;
+    }
+    return n;
+}
 static int results_page(GlPresent* v, int ww, int wh, int eng) {
     if (!g_hdtext_on && !g_hdtext_obs) return 0;                 /* (with the HD text or not: the game's words read either way) */
     const int eb = eng, et = !eng;                                /* (the pink page with the buttons; the parchment of numbers) */
@@ -7108,8 +7140,21 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         msg = msg >= 7;
         if (NM[lg][0]) pg_text(140, 800, 30, PINK, 0, NM[lg]);
         if (talk > 40) {
-            float kw = fminf(1700.0f / 236, 190.0f / 64) * C;
-            bestiary_piece(v, 1, 10, 120 + 8 * msg, 236, 64 - 8 * msg, 34, SX(130), SY(NM[lg][0] ? 828 : 800), kw);
+            char said[4][200]; int ns = rs_said(said);
+            if (ns > 0) {                                          /* (our letters, large; laid out again for the window's width, not the DS's) */
+                char all[800] = "", line[400] = ""; int nl = 0;
+                for (int i = 0; i < ns; i++) { if (i) strncat(all, " ", sizeof all - strlen(all) - 1); strncat(all, said[i], sizeof all - strlen(all) - 1); }
+                for (char* w = strtok(all, " "); w && nl < 4; w = strtok(NULL, " ")) {
+                    char t[400]; snprintf(t, sizeof t, "%s%s%s", line, line[0] ? " " : "", w);
+                    if (line[0] && pg_width(38, t) > 1660) { pg_text(140, 872 + 52 * nl++, 38, WHITE, 0, line); snprintf(line, sizeof line, "%s", w); }
+                    else snprintf(line, sizeof line, "%s", t);
+                }
+                if (line[0] && nl < 4) pg_text(140, 872 + 52 * nl, 38, WHITE, 0, line);
+            }
+            else {                                                 /* (not found: the game's 3D letters, moved) */
+                float kw = fminf(1700.0f / 236, 190.0f / 64) * C;
+                bestiary_piece(v, 1, 10, 120 + 8 * msg, 236, 64 - 8 * msg, 34, SX(130), SY(NM[lg][0] ? 828 : 800), kw);
+            }
         }
     }
     {   static const char* const op[5] = { "Open", "Ouvrir", "\xC3\x96" "ffnen", "Apri", "Abrir" };
