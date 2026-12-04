@@ -7144,8 +7144,8 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
             if (ns > 0) {                                          /* (our letters, large; laid out again for the window's width, not the DS's) */
                 char all[800] = "", line[400] = ""; int nl = 0;
                 for (int i = 0; i < ns; i++) { if (i) strncat(all, " ", sizeof all - strlen(all) - 1); strncat(all, said[i], sizeof all - strlen(all) - 1); }
-                const float fs = g_hdtext_on ? 44 : 38, lh = g_hdtext_on ? 60 : 52, maxw = 1696;   /* (to the window's right edge, less its margin) */
-                float y0 = g_hdtext_on ? 868 : 872;
+                const float fs = 38, lh = 52, maxw = 1696;   /* (the size as before; to the window's right edge, less its margin) */
+                float y0 = 872;
                 for (char* w = strtok(all, " "); w && nl < 4; w = strtok(NULL, " ")) {
                     char t[400]; snprintf(t, sizeof t, "%s%s%s", line, line[0] ? " " : "", w);
                     if (line[0] && pg_width(fs, t) > maxw) { pg_text(124, y0 + lh * nl++, fs, WHITE, 0, line); snprintf(line, sizeof line, "%s", w); }
