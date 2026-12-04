@@ -1279,7 +1279,10 @@ static GLuint pack_texture(uint64_t key) {
  * palettes of one picture; one whose colours come out the same twice (black
  * eyes, black lines) takes a base of its size whose texels of one colour are
  * of one colour in it too. */
-#define RECOLOR_DIR PACK_DIR "/recolor"
+/* textures/recolor/ (made on the PC), else the HD pack's (textures/hd-pack/recolor/: the
+ * pack installs its zips' textures/ there) */
+static const char* g_recolor_dir = PACK_DIR "/recolor";
+#define RECOLOR_DIR g_recolor_dir
 #define RECOLOR_LIVE 48                                        /* made ones kept in the GPU */
 typedef struct { uint64_t shape; int w, h, tried, ncol; uint8_t *lo, *hd, *idx; } RecolorBase;
 static RecolorBase* g_rcb; static int g_rcb_n = -1;            /* -1: textures/recolor not read yet */
@@ -1315,18 +1318,22 @@ static void recolor_add(const char* name) {                   /* <16 hex digits>
 
 static void recolor_scan(void) {
     g_rcb_n = 0;
+    for (int pass = 0; pass < 2 && !g_rcb_n; pass++) {
+    g_recolor_dir = pass ? PACK_DIR "/hd-pack/recolor" : PACK_DIR "/recolor";
 #ifdef _WIN32
-    struct _finddata_t fd; intptr_t h = _findfirst(RECOLOR_DIR "/*-lo.png", &fd);
-    if (h == -1) return;
+    char pat[96]; snprintf(pat, sizeof pat, "%s/*-lo.png", RECOLOR_DIR);
+    struct _finddata_t fd; intptr_t h = _findfirst(pat, &fd);
+    if (h == -1) continue;
     do recolor_add(fd.name); while (_findnext(h, &fd) == 0);
     _findclose(h);
 #else
     DIR* d = opendir(RECOLOR_DIR);
-    if (!d) return;
+    if (!d) continue;
     struct dirent* e;
     while ((e = readdir(d))) recolor_add(e->d_name);
     closedir(d);
 #endif
+    }
     if (g_rcb_n) fprintf(stderr, "HD textures: %d pictures in other colours in %s/\n", g_rcb_n, RECOLOR_DIR);
 }
 
@@ -1339,8 +1346,8 @@ static void recolor_unload(void) {
 static void recolor_load(RecolorBase* b) {
     b->tried = 1;
     char p[160]; int lw, lh, hw, hh, ch;
-    snprintf(p, sizeof p, RECOLOR_DIR "/%016llx-lo.png", (unsigned long long)b->shape); b->lo = stbi_load(p, &lw, &lh, &ch, 4);
-    snprintf(p, sizeof p, RECOLOR_DIR "/%016llx-hd.png", (unsigned long long)b->shape); b->hd = stbi_load(p, &hw, &hh, &ch, 4);
+    snprintf(p, sizeof p, "%s/%016llx-lo.png", RECOLOR_DIR, (unsigned long long)b->shape); b->lo = stbi_load(p, &lw, &lh, &ch, 4);
+    snprintf(p, sizeof p, "%s/%016llx-hd.png", RECOLOR_DIR, (unsigned long long)b->shape); b->hd = stbi_load(p, &hw, &hh, &ch, 4);
     if (!b->lo || !b->hd || hw != 4 * lw || hh != 4 * lh || lw * lh > 256 * 256) {
         stbi_image_free(b->lo); stbi_image_free(b->hd); b->lo = b->hd = NULL;
         fprintf(stderr, "HD textures: can't use %s\n", p);
