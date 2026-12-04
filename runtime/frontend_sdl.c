@@ -120,6 +120,17 @@ static int g_hdr_fix = 1;                                         /* fullscreen 
 static int g_wide_pop = 0;                                        /* widescreen: the small screen in its own window (the field alone; no longer offered) */
 static int g_hints = 1;                                           /* the DS buttons the game shows ("X Menu"): the player's own (hints.c) */
 static int g_hint_pad = -1;                                       /* ...the last used: 1 the controller, 0 the keyboard, -1 not yet */
+static Uint64 g_pad_ev_ns;                                       /* the last controller button's event (ns) */
+/* A key that a controller button sends at the same moment: Steam Input (the Steam Deck's
+ * desktop layout, its action sets) types Escape for B, and other keys, along with the button.
+ * Such a key must neither open the options menu nor turn the keys' bar to the keyboard. */
+static int key_from_pad(Uint64 t) {
+    if (!g_pad) return 0;
+    if (g_pad_ev_ns && (t > g_pad_ev_ns ? t - g_pad_ev_ns : g_pad_ev_ns - t) < 150000000ull) return 1;
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++)
+        if (SDL_GetGamepadButton(g_pad, (SDL_GamepadButton)b)) return 1;
+    return 0;
+}
 static int g_minimap = 1;                                         /* widescreen: the map small in a corner of the one window (no second window), not in battles */
 static int g_map_shown = 1;                                       /* ...shown (Modern > Map in the top right corner) */
 static int g_round_map = 1;                                       /* ...round, centred on the hero, a silver ring round it (Modern > Round map) */
@@ -9165,11 +9176,14 @@ static void handle_events(void) {
                 else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) name_typed('\n');
                 break;
             }
+            int echo = key_from_pad(e.key.timestamp);           /* (sent by Steam with a button: see key_from_pad) */
+            if (k == SDL_SCANCODE_ESCAPE && echo) break;
             if (k == SDL_SCANCODE_ESCAPE) { if (in2 && g_win2_full) second_window_fullscreen(); else game_menu_toggle(); break; }   /* the in-game menu */
             if (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)) { if (in2) { second_window_fullscreen(); settings_save(); } else do_action(MI_FULL); break; }
             if (k == SDL_SCANCODE_G && (e.key.mod & SDL_KMOD_CTRL)) { do_action(MI_FARM); break; }   /* Modern > Farm gold by itself */
             int a = controls_key_action(k, e.key.mod);
-            { int o = controls_key_owner((int)k, NULL); if (o >= 0 && o < CA_N_DS) g_hint_pad = 0; }   /* a DS button on the keyboard */
+            { int o = controls_key_owner((int)k, NULL); if (o >= 0 && o < CA_N_DS && !echo) g_hint_pad = 0; }   /* a DS button on the keyboard */
+            if (echo) break;                                   /* (no shortcut either: the button does its own job) */
             if (a == CA_FULL && in2) { second_window_fullscreen(); settings_save(); break; }
             if (a >= 0) hotkey(a);
             break;
@@ -9183,7 +9197,9 @@ static void handle_events(void) {
                     if (c >= ' ') name_typed(c);
                 }
             break;
+        case SDL_EVENT_GAMEPAD_BUTTON_UP: g_pad_ev_ns = e.gbutton.timestamp; break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            g_pad_ev_ns = e.gbutton.timestamp;
             g_hint_pad = 1;
             if (g_cap_action >= 0) capture_pad(e.gbutton.button);
             break;
