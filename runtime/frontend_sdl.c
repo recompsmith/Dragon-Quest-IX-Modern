@@ -4558,16 +4558,29 @@ void frontend_init(int argc, char** argv) {
     g_fps_t0 = g_next_frame;
 }
 
-static uint16_t key_bits(const bool* ks) { return controls_ds_keys(ks); }   /* Game > Controls (controls.c) */
+/* Game > Controls (controls.c). Not while a controller button is held: Steam Input types keys
+ * along with the buttons (key_from_pad), which pressed a second DS button with the first. */
+static int key_from_pad(Uint64 t);
+static uint16_t key_bits(const bool* ks) { return key_from_pad(SDL_GetTicksNS()) ? 0 : controls_ds_keys(ks); }
 
 static uint16_t pad_bits(void) {
     if (!g_pad) { g_fe_stick_x = g_fe_stick_y = g_fe_rstick_x = 0; g_fe_stick_keys = 0; return 0; }
     SDL_Gamepad* p = g_pad;
     uint16_t k = controls_ds_pad(p);                           /* the buttons: Game > Controls (by position by default, like a DS) */
     int lx = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY);
-    uint16_t s = 0;                                              /* the stick as a D-pad (input.c decides) */
-    if (lx > 16000) s |= 1 << 4; if (lx < -16000) s |= 1 << 5;
-    if (ly < -16000) s |= 1 << 6; if (ly > 16000) s |= 1 << 7;
+    /* the stick as a D-pad (input.c decides). Pushed past 16000, let go under 11000: a stick
+     * held near the line, or springing back, doesn't press twice; and for 8 frames after a
+     * direction is let go its opposite isn't pressed (the stick overshooting the middle). */
+    static uint16_t was; static int quiet[4];
+    const int axis[4] = { lx, -lx, -ly, ly };                    /* right, left, up, down: bits 4..7 */
+    uint16_t s = 0;
+    for (int d = 0; d < 4; d++) {
+        int on = (was >> (4 + d)) & 1, opp = d ^ 1;
+        if (quiet[d] > 0) quiet[d]--;
+        if (axis[d] > (on ? 11000 : 16000) && !quiet[d]) s |= (uint16_t)(1 << (4 + d));
+        else if (on) quiet[opp] = 8;
+    }
+    was = s;
     g_fe_stick_x = lx; g_fe_stick_y = ly; g_fe_stick_keys = s;
     g_fe_rstick_x = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX);
     return k;
