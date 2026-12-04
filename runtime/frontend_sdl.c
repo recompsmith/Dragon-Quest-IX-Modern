@@ -7781,7 +7781,7 @@ static void present_gl(void) {
     {   /* the field shown (not a menu with a 3D model, not fading): kept for Attributes' backdrop */
         uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
         int fading = ((mba >> 14) && (mba & 31)) || ((mbb >> 14) && (mbb & 31));
-        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60) && !(g_rs_seen && g_frame - g_rs_seen <= 60) && !story_screen();   /* (nor during the story so far (no field); nor a moment after Attributes or Sandy's page: its model redrawn, another character) */
+        v.snap_field = !g_title && !fading && g_comp_3d_on2d * 4 <= 256 * 192 && !caract_screen() && !(g_ca_at && g_frame - g_ca_at <= 60) && !(g_rs_seen && g_frame - g_rs_seen <= 60) && !(g_rec_at && g_frame - g_rec_at <= 60) && !story_screen();   /* (nor in the records' lists: back on Sandy's page, the field as before them, not a list's black) */   /* (nor during the story so far (no field); nor a moment after Attributes or Sandy's page: its model redrawn, another character) */
         /* out of Attributes: the game reloads the field (its screens black a moment): the field as last seen meanwhile, not black */
         static uint64_t out_at;
         uint64_t pg_at = g_ca_at > g_rs_seen ? g_ca_at : g_rs_seen;   /* (Attributes or Sandy's page: the game reloads the field out of either) */
