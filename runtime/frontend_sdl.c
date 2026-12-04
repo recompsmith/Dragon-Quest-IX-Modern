@@ -2283,7 +2283,7 @@ static void bag_pieces(GlPresent* v) {
         BAG_WIN(x0, wy, BAG_W, BAG_DH);
         if (g_bag_ink[1] >= g_bag_ink[0]) {
             float h = (float)(g_bag_ink[1] - g_bag_ink[0] + 3), k = fminf(0.6f, (BAG_DH - 5) / h);
-            bestiary_piece(v, 0, 60, g_bag_ink[0] - 1, 110, h, 6, x0 + 6 + BAG_BIG + 6, wy + (BAG_DH - h * k) / 2, k);
+            bestiary_piece(v, 0, 60, g_bag_ink[0] - 1, g_hdtext_on ? 114 : 110, h, 6, x0 + 6 + BAG_BIG + 6, wy + (BAG_DH - h * k) / 2, k);   /* (HD letters a little wider than the game's) */
         }
     }
     #undef BAG_WIN
@@ -5664,14 +5664,16 @@ static void bag_update(int a_on_top) {
     }
     if (hand > 10) ok = 0;
     odd = 0;
+    const uint8_t* lm = g_hdtext_on ? g_hdtext_mask[0] : NULL;    /* (the HD text on: a letter's box over the line (its page's "1/5") hides it there) */
     for (int x = BAG_X0; ok && x <= BAG_X1; x++) {
-        odd += ((px[BAG_Y0 * 256 + x] & 0xFFFFFF) != gl) + ((px[BAG_Y1 * 256 + x] & 0xFFFFFF) != gl); ok = odd <= 2 * tol;
+        odd += ((px[BAG_Y0 * 256 + x] & 0xFFFFFF) != gl && !(lm && lm[BAG_Y0 * 256 + x])) + ((px[BAG_Y1 * 256 + x] & 0xFFFFFF) != gl && !(lm && lm[BAG_Y1 * 256 + x])); ok = odd <= 2 * tol;
     }
     if (ok) ok = (px[12 * 256 + 116] & 0xFFFFFF) != 0x828282 && (g_comp_info[(12 * 256 + 116) * 4] & 3) != 1;
     if (ok) {                                                     /* the bag's lines have their numbers at the right; a character's things none */
         int nums = 0;
+        const uint8_t* hm = g_hdtext_on ? g_hdtext_mask[0] : NULL;  /* (the HD text on: its letters not in the screen's picture, in its mask) */
         for (int y = BAG_LY; y < BAG_LY + 8 * BAG_DY; y++)
-            for (int x = 230; x < BAG_X1 - 2; x++) { uint32_t c = px[y * 256 + x]; nums += ((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 200 && (c & 255) > 200; }
+            for (int x = 230; x < BAG_X1 - 2; x++) { uint32_t c = px[y * 256 + x]; nums += (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 200 && (c & 255) > 200) || (hm && hm[y * 256 + x]); }
         n = mapmarks_bag_list(nums < 8, keys, &sel);
     }
     if (getenv("DQIX_XMDBG") && ok && (n <= 0 || gl != 0x828282)) fprintf(stderr, "bag f%llu list %d grey %06x (kept %d)\n", (unsigned long long)g_frame, n, gl, keep);
@@ -5701,7 +5703,7 @@ static void bag_update(int a_on_top) {
         const uint32_t* t = g_engine_out[1];
         for (int y = 30; y < 96; y++) {
             int ink = 0;
-            for (int x = 60; x < 170; x++) { uint32_t c = t[y * 256 + x]; ink += ((c >> 16) & 255) < 110 && ((c >> 8) & 255) < 90 && (c & 255) < 80; }
+            for (int x = 60; x < 170; x++) { uint32_t c = t[y * 256 + x]; ink += (((c >> 16) & 255) < 110 && ((c >> 8) & 255) < 90 && (c & 255) < 80) || (g_hdtext_on && g_hdtext_mask[1][y * 256 + x]); }
             if (ink >= 2) { if (g_bag_ink[1] < g_bag_ink[0]) g_bag_ink[0] = y; g_bag_ink[1] = y; }
         }
     }
@@ -5712,8 +5714,10 @@ static void bag_update(int a_on_top) {
     if (g_frame - menus > 60) word2[2] = 0;                       /* (kept through the item's windows over it: back on the list, the hand faint) */
     g_bag_word[0][2] = g_bag_word[1][2] = g_bag_word[2][2] = 0;
     if (ok) {
-        bag_word(px, 16, 12, 64, 28, g_bag_word[0]);              /* "Items" */
-        bag_word(px, 16, 38, 104, 52, g_bag_word[1]);             /* "Current items" */
+        #define BAG_WORD(x0_, y0_, x1_, y1_, b_) do { (b_)[2] = 0; if (g_hdtext_on) hd_word(g_hdtext_mask[0], x0_, y0_, x1_, y1_, b_); \
+            if (!(b_)[2]) bag_word(px, x0_, y0_, x1_, y1_, b_); } while (0)   /* (the HD text on: its words in its mask, not the screen's picture (a few light pixels there: not a word)) */
+        BAG_WORD(16, 12, 64, 28, g_bag_word[0]);                  /* "Items" */
+        BAG_WORD(16, 38, 104, 52, g_bag_word[1]);                 /* "Current items" */
         int best = 0, at = -1;                                    /* the line the grey hand points at */
         for (int y = 64; y + 10 < 192; y += BAG_DY) {
             int k = 0;
@@ -5724,7 +5728,8 @@ static void bag_update(int a_on_top) {
                 }
             if (k > best) { best = k; at = y; }
         }
-        if (best >= 16) { int w[4]; bag_word(px, 20, at - 3, 106, at + 10, w); if (w[2]) memcpy(word2, w, sizeof w); }
+        if (best >= 16) { int w[4]; BAG_WORD(20, at - 3, 106, at + 10, w); if (w[2]) memcpy(word2, w, sizeof w); }
+        #undef BAG_WORD
         if (getenv("DQIX_XMDBG")) fprintf(stderr, "bag f%llu hand %d at %d word %d\n", (unsigned long long)g_frame, best, at, word2[2]);   /* (the hand: 30 or so of its greys (a window's corner: 9); none or no words there (the hand faint, back from an item used): the last one kept) */
         memcpy(g_bag_word[2], word2, sizeof word2);
         g_bag_path_n = 0;
@@ -6998,7 +7003,6 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
     }
     modern_window(v, SX(80), SY(76), 624 * C, 660 * C);
     modern_window(v, SX(1228), SY(76), 624 * C, 660 * C);
-    set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 16, 0, 0, 1), SX(80), SY(764), 1772 * C, 260 * C);   /* (her words' window darker: read over any field) */
     modern_window(v, SX(80), SY(764), 1772 * C, 260 * C);
     {   /* the message window's pink edge, its point toward Sandy */
         pg_box(80, 764, 1772, 3, PINK, 0.9f); pg_box(80, 1021, 1772, 3, PINK, 0.9f); pg_box(80, 764, 3, 260, PINK, 0.9f); pg_box(1849, 764, 3, 260, PINK, 0.9f);
@@ -7019,8 +7023,14 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         for (int i = 0; i < 6; i++) {
             float cy = 210 + 88 * i; int on = i == sel;
             if (on) pg_box(146, cy - 30, 540, 70, 0xD6AA3C, 0.30f);
-            {   float kb = 2.9f * C;                               /* its name: the game's letters (30: not the button), as big as our words */
-                bestiary_piece(v, 3, 20, 9 + 16 * i, 128, 14, 30, SX(166), SY(i < 4 ? cy - 6 : cy + 4) - 7 * kb, kb);
+            {   /* its name: ours where the game's words are known (its buttons are pictures, not letters to read), else the game's pixels */
+                static const char* const RN[2][6] = { { "Defeated Monster List", "Wardrobe", "Item List", "Alchenomicon", "Accolades", "Quest List" },
+                    { "Liste de monstres vaincus", "Armoire", "Liste d'objets", "Alchimanach", "Distinctions re\xC3\xA7ues", "Liste de qu\xC3\xAAtes" } };
+                if (lg <= 1) {                                     /* (as big as fits before its number: the game's pixel letters, HD text off, are wider) */
+                    float fs = 30; while (fs > 18 && pg_width(fs, RN[lg][i]) > 400) fs -= 1;
+                    pg_text(166, i < 4 ? cy - 6 : cy + 4, fs, on ? GOLD : WHITE, 0, RN[lg][i]);
+                }
+                else { float kb = 2.9f * C; bestiary_piece(v, 3, 20, 9 + 16 * i, 128, 14, 30, SX(166), SY(i < 4 ? cy - 6 : cy + 4) - 7 * kb, kb); }
             }
             char val[32] = "";
             if (i < 4 && pc[i] >= 0) snprintf(val, sizeof val, "%d %%", pc[i]);
@@ -7069,7 +7079,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         }
     }
     /* Sandy's words, large: the game's (white on her dark box: 34) */
-    {   static const char* const NM[5] = { "Stella", "Sandy", "", "", "" };
+    {   static const char* const NM[5] = { "Stella", "Stella", "Stella", "Stella", "Estela" };   /* (her name in each language: Sandy is the Japanese one) */
         const uint32_t* bp = g_engine_out[eb]; int talk = 0, msg = 0;
         for (int y = 112; y < 188; y++) for (int x = 10; x < 246; x++) { uint32_t c = bp[y * 256 + x]; talk += ((c >> 16) & 255) < 130 && ((c >> 8) & 255) < 90; }
         if (g_rs_cer) for (int x = 20; x < 236; x += 24) { uint32_t c = bp[118 * 256 + x]; msg += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 30; }
