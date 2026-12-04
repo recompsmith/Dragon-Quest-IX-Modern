@@ -6215,6 +6215,7 @@ static float pg_width(float px, const char* s) {                 /* (the units a
 }
 /* a text with the game's icons in it ("\x01": the next box in ic, a letter's
  * box on that screen): its words in the picture, its icons as pieces */
+static int g_pgw_eng = -1;                                        /* pg_words: the engine its signs are on (-1: not looked at) */
 static void pg_words(GlPresent* v, float C, float mid, float oy, float x, float cy, float px, uint32_t rgb, int align, const char* s, int screen, int (*ic)[4], int* nic, int maxic) {
     float w = pg_width(px, s);
     if (align == 1) x -= w / 2; else if (align == 2) x -= w;
@@ -6227,6 +6228,21 @@ static void pg_words(GlPresent* v, float C, float mid, float oy, float x, float 
             if (!*p) break;
             if (*nic < maxic) {                                   /* (the icon: as tall as the letters, in its own colours) */
                 const int* b = ic[(*nic)++];
+                int t[4] = { 0 };
+                if (g_pgw_eng >= 0) {                             /* a small sign among the letters (the arrow of "crit. \xE2\x86\x91"): its own pixels, as tall as our capitals */
+                    const uint32_t* e = g_engine_out[g_pgw_eng]; int x0 = 999, y0 = 999, x1 = -1, y1 = -1;
+                    for (int yy = b[1]; yy < b[1] + 12 && yy < 192; yy++) for (int xx = b[0]; xx < b[0] + b[2] && xx < 256; xx++) {
+                        uint32_t c = e[yy * 256 + xx]; if (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 330) continue;
+                        if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+                    }
+                    if (x1 >= 0 && y1 - y0 < 8) { t[0] = x0; t[1] = y0; t[2] = x1 - x0 + 1; t[3] = y1 - y0 + 1; }
+                }
+                if (t[2]) {
+                    float h = px * 0.62f, k = h / (float)t[3] * C;
+                    bestiary_piece(v, screen, (float)t[0], (float)t[1], (float)t[2], (float)t[3], 49, mid + (x + px * 0.12f - 966) * C, oy + (PGY(cy) - px * 0.2f - h / 2) * C, k);
+                    x += t[2] * k / C + px * 0.24f;
+                    continue;
+                }
                 float k = px * 1.05f / 12.0f * C;
                 bestiary_piece(v, screen, (float)b[0], (float)b[1], (float)b[2], 12, 49, mid + (x - 966) * C + px * 0.05f * C, oy + (PGY(cy) - px * 0.52f) * C, k);
             }
@@ -6338,13 +6354,29 @@ static void pg_keyname(int act, char* lab, size_t n) {
     const char* const ar[4] = { "Left", "Right", "Up", "Down" };   /* (an arrow key: its arrow, drawn: "\x02" + which) */
     for (int i = 0; i < 4; i++) if (!SDL_strcasecmp(lab, ar[i])) { lab[0] = 2; lab[1] = (char)('0' + i); lab[2] = 0; }
 }
-static float pg_key(float x, float cy, int act) {               /* one key's round at x: its width */
-    char lab[48]; pg_keyname(act, lab, sizeof lab);
-    float tw = lab[0] == 2 ? 0 : pg_width(19, lab), r = fmaxf(21, tw / 2 + 9);
-    pg_circ(x + r, cy, r, 0x2B3A8C);
-    if (lab[0] == 2) pg_tri(x + r - 6.4f, cy, 16, lab[1] - '0', 0xFFFFFF);
-    else pg_text(x + r, cy, 19, 0xFFFFFF, 1, lab);
-    return 2 * r;
+/* one key at x, as in our keys' bar (keybar.c: the player's own key or button, drawn the
+ * same), 40 units tall, centred on cy: its width */
+static float pg_key(float x, float cy, int act) {
+    static struct { char id[112]; UiPic p; uint8_t* px; } slot[6];
+    int style = 0, face = 0; char lab[96] = "";
+    if (!action_sign(act, 0, &style, &face, lab, sizeof lab)) lab[0] = 0;
+    else if (!lab[0]) snprintf(lab, sizeof lab, "%s", g_ctl[act].name);
+    char id[112]; snprintf(id, sizeof id, "%d %d %s", style, face, lab);
+    const float H = 40, aw = style == HINT_KEYBOARD ? fmaxf(1, hint_key_aspect(lab)) : 1;
+    int k = -1;
+    for (int i = 0; i < 6 && k < 0; i++) if (!strcmp(slot[i].id, id)) k = i;
+    if (k < 0) {                                                  /* (drawn once: 96 pixels tall, its alpha made straight for ui_draw) */
+        static int next; k = next; next = (next + 1) % 6;
+        int h = 96, w = (int)lroundf(96 * aw);
+        free(slot[k].px); slot[k].px = calloc((size_t)w * h, 4);
+        if (!slot[k].px) { slot[k].id[0] = 0; return H; }
+        hint_draw(slot[k].px, w, h, style, face, lab);
+        for (int i = 0; i < w * h; i++) { uint8_t* o = &slot[k].px[i * 4]; if (o[3]) for (int c = 0; c < 3; c++) o[c] = (uint8_t)fminf(255, o[c] * 255 / o[3]); }
+        snprintf(slot[k].id, sizeof slot[k].id, "%s", id);
+        slot[k].p.px = slot[k].px; slot[k].p.w = w; slot[k].p.h = h; slot[k].p.tried = 1;
+    }
+    pg_pic(&slot[k].p, x, cy - H / 2, H * aw, H);
+    return H * aw;
 }
 static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, float y, const PgKey* k, int n, float px) {
     /* our keys' bar (keybar.c), as on our other screens: the player's own keys, drawn as everywhere in the game */
@@ -6357,16 +6389,21 @@ static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, flo
             else if (!q->key[0]) snprintf(q->key, sizeof q->key, "%s", g_ctl[k[i].act[j]].name);
             q->what = j == 0 && k[i].act[1] >= 0 ? "" : k[i].what;
         }
-    const float U = C * 66.0f / 64.0f;                             /* (keybar.c's units: as tall as the mockup's bar) */
+    const float U = C * 66.0f / 64.0f * (fabsf(px) > 28 ? fabsf(px) / 26.0f : 1);   /* (keybar.c's units: as tall as the mockup's bar; px over 28: its words that tall, the bar with them) */
     float s = fminf(g_lay_s > 0 ? g_lay_s : 5.625f, 11.25f);
     int pw, ph, ch; static float wu, hu; static int shown;
     if (v->cw > 50 && v->ch > 50) {                                /* (a layout for the mouse alone: the picture kept) */
+        g_keybar_bare = px >= 0;                                   /* (our window round it, as the page's others: their grey, their edge; px < 0: its own box, in a window) */
         const uint8_t* pic = keybar_picture(e, m, U * s, &pw, &ph, &wu, &hu, &ch);
+        g_keybar_bare = 0;
         if (pic && (ch || !g_keybar_up)) gl_set_layer(GL_LAYER_KEYBAR, pic, pw, ph);
         shown = pic != NULL;
         if (pic) g_keybar_up = 1;
     }
-    if (shown && g_keybar_up) { float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = mid + (x0 - 966) * C; q[1] = oy + PGY(y) * C; q[2] = wu * U; q[3] = hu * U; }
+    if (shown && g_keybar_up) {
+        float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = mid + (x0 - 966) * C; q[1] = oy + PGY(y) * C; q[2] = wu * U; q[3] = hu * U;
+        if (px >= 0) modern_window(v, q[0], q[1], q[2], q[3]);
+    }
     return shown ? wu * U / C : 0;
 }
 /* a sign drawn beside the game's letters (a job's, a weapon's: not a letter):
@@ -6457,10 +6494,9 @@ static int skill_page(GlPresent* v, int ww, int wh) {
     if (nm8 > 0) {
         float w[4], tw = 0;
         for (int i = 0; i < nm8; i++) { w[i] = 56 + pg_width(28, mate[i]) + (i == g_skp.cur ? 14 + pg_width(20, lvs) : 0) + 22; tw += w[i] + 8; }
-        char lq[48], le[48]; pg_keyname(CA_L, lq, sizeof lq); pg_keyname(CA_R, le, sizeof le);
-        float rq = fmaxf(21, pg_width(19, lq) / 2 + 9), re = fmaxf(21, pg_width(19, le) / 2 + 9);
-        float x = 1856 - (2 * re + 12) - tw - (2 * rq + 12);
-        if (nm8 > 1) x += pg_key(x, 88, CA_L) + 12; else x += 2 * rq + 12;
+        float kq = pg_key(-999, -999, CA_L), ke = pg_key(-999, -999, CA_R);   /* (their widths; drawn off the page) */
+        float x = 1856 - (ke + 12) - tw - (kq + 12);
+        if (nm8 > 1) x += pg_key(x, 88, CA_L) + 12; else x += kq + 12;
         for (int i = 0; i < nm8; i++) {
             int me = i == g_skp.cur;
             if (me) {
@@ -6481,8 +6517,8 @@ static int skill_page(GlPresent* v, int ww, int wh) {
             { "Skill", "Progress", "Added", "Total" }, { "Comp\xC3\xA9tence", "Progression", "Ajout", "Total" },
             { "Fertigkeit", "Fortschritt", "Neu", "Gesamt" }, { "Abilit\xC3\xA0", "Progresso", "Aggiunti", "Totale" },
             { "Habilidad", "Progreso", "A\xC3\xB1" "adidos", "Total" } };
-        pg_text(95, 208, 24, LABEL, 0, H[lg][0]); pg_text(335, 208, 24, LABEL, 0, H[lg][1]);
-        pg_text(800, 208, 24, LABEL, 1, H[lg][2]); pg_text(1100, 208, 24, LABEL, 2, H[lg][3]);
+        pg_text(95, 206, 30, LABEL, 0, H[lg][0]); pg_text(335, 206, 30, LABEL, 0, H[lg][1]);   /* (as tall as the table's words, "Bouclier humain") */
+        pg_text(800, 206, 30, LABEL, 1, H[lg][2]); pg_text(1100, 206, 30, LABEL, 2, H[lg][3]);
         pg_box(66, 233, 1048, 1.5f, LINE, 1);
     }
     for (int i = 0; i < 5; i++) {
@@ -6514,15 +6550,14 @@ static int skill_page(GlPresent* v, int ww, int wh) {
         }
         if (confirm && cf[0]) {                                   /* Confirm (its key), Cancel (its key), as the mockup */
             static const char* const CN[5] = { "Cancel", "Annuler", "Abbrechen", "Annulla", "Cancelar" };
-            char ka[48], kb[48]; pg_keyname(CA_A, ka, sizeof ka); pg_keyname(CA_B, kb, sizeof kb);
-            float ra = fmaxf(21, pg_width(19, ka) / 2 + 9), rb = fmaxf(21, pg_width(19, kb) / 2 + 9);
-            float xc = 1100 - pg_width(28, CN[lg]) - 2 * rb - 10, xa = xc - 34 - pg_width(28, cf) - 2 * ra - 10;
+            float wa = pg_key(-999, -999, CA_A), wb = pg_key(-999, -999, CA_B);
+            float xc = 1100 - pg_width(28, CN[lg]) - wb - 10, xa = xc - 34 - pg_width(28, cf) - wa - 10;
             if (row == 5) {
                 for (int k = 0; k < 3; k++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 21, 0, 0, 1), SX(xa - 12), SY(668), (xc - 34 - xa + 24) * C, 76 * C);
                 bestiary_piece(v, 3, 0, 88, 20, 13, 27, SX(xa - 52), SY(706) - 6.5f * KL, KL);
             }
-            pg_key(xa, 706, CA_A); pg_text(xa + 2 * ra + 10, 706, 28, WHITE, 0, cf);
-            pg_key(xc, 706, CA_B); pg_text(xc + 2 * rb + 10, 706, 28, WHITE, 0, CN[lg]);
+            pg_key(xa, 706, CA_A); pg_text(xa + wa + 10, 706, 28, WHITE, 0, cf);
+            pg_key(xc, 706, CA_B); pg_text(xc + wb + 10, 706, 28, WHITE, 0, CN[lg]);
             set_rect(bestiary_piece(v, 3, 16, 88, 80, 13, 51, 0, 0, 1), SX(xa - 12), SY(668), (xc - 34 - xa + 24) * C, 76 * C);   /* (a click on Confirm: the game's) */
         }
     }
@@ -6548,7 +6583,7 @@ static int skill_page(GlPresent* v, int ww, int wh) {
         while (line && *line && n < 12) {
             char* nl = strchr(line, '\n'); if (nl) *nl = 0;
             if (!n) {
-                int k0 = used; pg_words(v, C, mid, oy, 1188, 210, 30, WHITE, 0, line, 1, tic, &k0, nti); used = k0;
+                g_pgw_eng = 1; int k0 = used; pg_words(v, C, mid, oy, 1188, 210, 30, WHITE, 0, line, 0, tic, &k0, nti); used = k0; g_pgw_eng = -1;
                 if (row < 5) { char t[48]; snprintf(t, sizeof t, "%u / 100 %s", t1, PTS[lg]); pg_text(1852, 212, 24, LABEL, 2, t); }
                 pg_box(1166, 233, 700, 1.5f, LINE, 1);
             } else {
@@ -6558,7 +6593,7 @@ static int skill_page(GlPresent* v, int ww, int wh) {
                 int got = lv && (uint32_t)lv <= t1, isnew = got && (uint32_t)lv > t0;
                 char num[16]; snprintf(num, sizeof num, "%d", lv);
                 if (lv) pg_text(1240, cy, 26, isnew ? GOLD : got ? WHITE : GREY, 2, num);
-                int k0 = used; pg_words(v, C, mid, oy, 1275, cy, 30, got ? WHITE : GREY, 0, p, 1, tic, &k0, nti); used = k0;
+                g_pgw_eng = 1; int k0 = used; pg_words(v, C, mid, oy, 1275, cy, 30, got ? WHITE : GREY, 0, p, 0, tic, &k0, nti); used = k0; g_pgw_eng = -1;   /* (its signs, "\xE2\x86\x91"...: from the top screen, the table's (engine 1), not the touch screen) */
                 int sb[4];                                        /* (a sign after its words: the weapon's) */
                 if (n < nl_n && pg_sign(1, lines[n][1] + 1, lines[n][0], lines[n][1] + 18, lines[n][0] + 12, sb)) {
                     float k = 34.0f / 12.0f * C;
@@ -6586,10 +6621,10 @@ static int skill_page(GlPresent* v, int ww, int wh) {
                                            "Maus: eine Zeile, die Pfeile oder eine Figur anklicken", "Mouse: clic su una riga, sulle frecce o su un personaggio", "Rat\xC3\xB3n: clic en una l\xC3\xAD" "nea, en las flechas o en un personaje" };
         PgKey k[4] = { { { CA_UP, CA_DOWN }, SK[lg] }, { { CA_LEFT, CA_RIGHT }, AD[lg] }, { { CA_L, CA_R }, CH[lg] }, { { CA_X, -1 }, RZ[lg] } };
         if (nm8 <= 1) k[2] = k[3];                                 /* (alone: no other character) */
-        pg_keybar(v, C, mid, oy, 50, 952, k, nm8 > 1 ? 4 : 3, 24);
-        float mw = pg_width(22, MS[lg]) + 44;
-        modern_window(v, SX(50), SY(1026), mw * C, 46 * C);
-        pg_text(72, 1049, 22, 0xB4B8BF, 0, MS[lg]);
+        pg_keybar(v, C, mid, oy, 50, 952, k, nm8 > 1 ? 4 : 3, 34);   /* (its words as tall as the page's: "Bouclier humain") */
+        float mw = pg_width(24, MS[lg]) + 48;                     /* (its accents inside its window: the line centred in a taller one) */
+        modern_window(v, SX(50), SY(1052), mw * C, 58 * C);
+        pg_text(74, 1083, 24, 0xB4B8BF, 0, MS[lg]);
     }
     pg_show(v, ww, wh, C, mid, oy);
 #undef SX
@@ -7103,7 +7138,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         }
         static const char* const ct[5] = { "Continue", "Continuer", "Weiter", "Continua", "Continuar" };
         PgKey k[1] = { { { CA_A, -1 }, ct[lg] } };
-        pg_keybar(v, C, mid, oy, 500, 760, k, 1, 26);              /* (in the window: its bottom left) */
+        pg_keybar(v, C, mid, oy, 500, 760, k, 1, -26);             /* (in the window: its bottom left; its own box) */
         pg_show(v, ww, wh, C, mid, oy);
         return 1;
     }

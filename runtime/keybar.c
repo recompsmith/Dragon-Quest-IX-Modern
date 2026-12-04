@@ -18,6 +18,7 @@
 #define GAP 30
 
 static uint8_t* g_pic; static int g_pw, g_ph;
+int g_keybar_bare;                       /* 1: the keys and words alone, no box (a page draws its own window round them) */
 static KeybarEntry g_was[12]; static char g_was_what[12][64]; static int g_was_n = -1; static float g_was_u;
 
 static void blend(uint8_t* dst, int dw, int dh, int X, int Y, const uint8_t* src, int w, int h) {
@@ -49,8 +50,9 @@ const uint8_t* keybar_picture(const KeybarEntry* e, int n, float u, int* pw, int
     W += PAD;
     *wu = W; *hu = KB_H;
     static unsigned font;                                                /* (the font changed: drawn again) */
-    int same = g_pic && n == g_was_n && u == g_was_u && font == text_font_gen();
-    font = text_font_gen();
+    static int bare;
+    int same = g_pic && n == g_was_n && u == g_was_u && font == text_font_gen() && bare == g_keybar_bare;
+    font = text_font_gen(); bare = g_keybar_bare;
     for (int i = 0; same && i < n; i++)
         same = g_was[i].style == e[i].style && g_was[i].face == e[i].face && !strcmp(g_was[i].key, e[i].key) && !strcmp(g_was_what[i], e[i].what ? e[i].what : "");
     if (same) { *pw = g_pw; *ph = g_ph; return g_pic; }
@@ -65,9 +67,11 @@ const uint8_t* keybar_picture(const KeybarEntry* e, int n, float u, int* pw, int
     *pw = w; *ph = h; *changed = 1;
     JournalCanvas c = { g_pic, w, h, u, 0, 0, 0, 0, (int)W, KB_H, 0 };
     int Wi = (int)ceilf(W);
-    journal_box(&c, 0, 0, Wi, KB_H, 0x0E1014, 0.72f);
-    journal_box(&c, 0, 0, Wi, 2, 0x8A8A8A, 0.95f); journal_box(&c, 0, KB_H - 2, Wi, 2, 0x8A8A8A, 0.95f);
-    journal_box(&c, 0, 0, 2, KB_H, 0x8A8A8A, 0.95f); journal_box(&c, Wi - 2, 0, 2, KB_H, 0x8A8A8A, 0.95f);
+    if (!g_keybar_bare) {
+        journal_box(&c, 0, 0, Wi, KB_H, 0x0E1014, 0.72f);
+        journal_box(&c, 0, 0, Wi, 2, 0x8A8A8A, 0.95f); journal_box(&c, 0, KB_H - 2, Wi, 2, 0x8A8A8A, 0.95f);
+        journal_box(&c, 0, 0, 2, KB_H, 0x8A8A8A, 0.95f); journal_box(&c, Wi - 2, 0, 2, KB_H, 0x8A8A8A, 0.95f);
+    }
     float x = PAD;
     for (int i = 0, k = 0, pair = 0; i < n; i++) {
         if (!e[i].key[0]) continue;
