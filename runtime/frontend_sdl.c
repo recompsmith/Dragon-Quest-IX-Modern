@@ -6239,7 +6239,7 @@ static void pg_words(GlPresent* v, float C, float mid, float oy, float x, float 
                 }
                 if (t[2]) {
                     float h = px * 0.62f, k = h / (float)t[3] * C;
-                    bestiary_piece(v, screen, (float)t[0], (float)t[1], (float)t[2], (float)t[3], 49, mid + (x + px * 0.12f - 966) * C, oy + (PGY(cy) - px * 0.2f - h / 2) * C, k);
+                    bestiary_piece(v, screen, (float)t[0], (float)t[1], (float)t[2], (float)t[3], 49, mid + (x + px * 0.12f - 966) * C, oy + (PGY(cy) - px * 0.1f - h / 2) * C, k);
                     x += t[2] * k / C + px * 0.24f;
                     continue;
                 }
@@ -6433,7 +6433,7 @@ static int skill_page(GlPresent* v, int ww, int wh) {
     char title[112], who[112], cf[112], pl[112], name[5][112], tab[3000];
     int wic[4][4], nwi = 0, tic[24][4], nti = 0;
     if (!hdtext_text(0, 10, 3, 246, 16, title, sizeof title, NULL, NULL, NULL, 0)) return 0;
-    text_page_font("Nunito.ttf", 1); text_page(1); PG_K = 1.45f;  /* (its mockup's letters: the game's own, smoothed; its sizes) */
+    text_page_font("Nunito.ttf", 1); text_page(1); PG_K = 1.45f; g_pg_yk = 0.57f;   /* (its mockup's letters: the game's own, smoothed; its sizes; their middle on the line's: centred in their rows and boxes) */
     for (int i = 0; i < 5; i++) hdtext_text(0, 17, 20 + 13 * i, 98, 33 + 13 * i, name[i], sizeof name[i], NULL, NULL, NULL, 0);
     if (!name[0][0]) { text_page(0); return 0; }
     char nm[112] = "", lvs[112] = ""; int sign[4] = { 0 }, has_sign = 0;
@@ -6624,7 +6624,7 @@ static int skill_page(GlPresent* v, int ww, int wh) {
         pg_keybar(v, C, mid, oy, 50, 952, k, nm8 > 1 ? 4 : 3, 34);   /* (its words as tall as the page's: "Bouclier humain") */
         float mw = pg_width(24, MS[lg]) + 48;                     /* (its accents inside its window: the line centred in a taller one) */
         modern_window(v, SX(50), SY(1052), mw * C, 58 * C);
-        pg_text(74, 1083, 24, 0xB4B8BF, 0, MS[lg]);
+        pg_text(74, 1081, 24, 0xB4B8BF, 0, MS[lg]);
     }
     pg_show(v, ww, wh, C, mid, oy);
 #undef SX
