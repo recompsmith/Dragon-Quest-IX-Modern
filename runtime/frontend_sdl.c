@@ -6496,7 +6496,11 @@ static void shop_pieces(GlPresent* v, int ww, int wh, float x0, float k, float y
     for (int i = 0; i < t->n && i < 4; i++) {
         float cy = HH + 1 + RR * (i + 0.5f);
         pg_text(DX(6), DY(cy), 10.5f * f, WHITE, 0, t->name[i]);
-        if (!t->can[i]) { pg_text(DX(NW + (TW - NW) / 2), DY(cy), 9 * f, GREY, 1, CANT[lg]); continue; }
+        if (!t->can[i]) {                                          /* (across the stats' columns; too long for one: against the window's right) */
+            if (pg_width(9 * f, CANT[lg]) <= (TW - NW - 8) * f) pg_text(DX(NW + (TW - NW) / 2), DY(cy), 9 * f, GREY, 1, CANT[lg]);
+            else pg_text(DX(TW - 6), DY(cy), 9 * f, GREY, 2, CANT[lg]);
+            continue;
+        }
         for (int c = 0; c < t->nc; c++) {
             float m = NW + CW * (c + 0.5f);
             int d = t->dlt[i][c];
@@ -6505,9 +6509,9 @@ static void shop_pieces(GlPresent* v, int ww, int wh, float x0, float k, float y
             if (c) pg_box(DX(NW + CW * c), DY(cy - RR / 2 + 2), 1.2f * f / 5, (RR - 4) * f, SEP, 0.35f);
             if (t->known[i][c]) {
                 snprintf(a, sizeof a, "%d", t->cur[i][c]); snprintf(b, sizeof b, "%d", t->cur[i][c] + d);
-                pg_text(DX(m - 4), DY(cy), 10 * f, WHITE, 2, a);
+                pg_text(DX(m - 5), DY(cy), 10 * f, WHITE, 2, a);
                 pg_tri(DX(m - 2.2f), DY(cy), 5.5f * f, 1, WHITE);
-                pg_text(DX(m + 4), DY(cy), 10 * f, col, 0, b);
+                pg_text(DX(m + 5), DY(cy), 10 * f, col, 0, b);
             } else {
                 if (d) snprintf(a, sizeof a, "%+d", d); else snprintf(a, sizeof a, "0");
                 pg_text(DX(m), DY(cy), 10 * f, d ? col : GREY, 1, a);
