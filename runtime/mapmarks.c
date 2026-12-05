@@ -2247,6 +2247,8 @@ static void draw_icon(uint16_t key, int x0, int y0, int size) {
         }
 }
 
+static uint16_t g_shop_sel_key;
+uint16_t mapmarks_shop_key(void) { return g_shop_sel_key; }
 int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba, int* changed) {
     static uint32_t last_key;
     static int sel;                                               /* the line the hand points at (it blinks: kept while hidden) */
@@ -2270,7 +2272,7 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
             }
         if (white < 6) { lines = 0; break; }
     }
-    if (lines <= 0) { if (last_key) { last_key = 0; memset(g_icons, 0, sizeof g_icons); *changed = 1; } return 0; }
+    if (lines <= 0) { g_shop_sel_key = 0; if (last_key) { last_key = 0; memset(g_icons, 0, sizeof g_icons); *changed = 1; } return 0; }
     for (int i = 0; i < lines; i++) {
         int yellow = 0;
         for (int y = SHOP_Y0 + SHOP_DY * i; y < SHOP_Y0 + SHOP_DY * i + SHOP_DY; y++)
@@ -2281,6 +2283,7 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
         if (yellow >= 6) sel = i;
     }
     if (sel >= lines) sel = lines - 1;
+    g_shop_sel_key = rd16(shop + 0x70 + 2 * (page * SHOP_LINES + sel));
     uint32_t key = 2166136261u;
     for (int i = 0; i < lines; i++) key = (key ^ rd16(shop + 0x70 + 2 * (page * SHOP_LINES + i))) * 16777619u;
     key = (key ^ (uint32_t)lines) * 16777619u;
@@ -2307,6 +2310,59 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
             }
     }
     return 1;
+}
+
+/* An equipment's stats (data/prm/itemdt_<c>.gp2, one per slot): each file a table
+ * of 32-byte records (+0x14 the item's key; +8 a u32 whose bits 12..23 are its stats'
+ * record's number, counted from the file's first), then the stats' records, 32 bytes
+ * of bit fields: +0 the vocations that can wear it (bit voc - 1), attack at bit 32,
+ * defence 42, block (tenths of a %) 64, deftness 96, agility 106, magical might 116,
+ * magical mending 128, max HP 138, max MP 148, 10 bits each, signed. (Found against
+ * the game's own figures: 70 items, every one right.) */
+typedef struct { uint16_t key, jobs; int8_t slot; int16_t st[EQ_N]; } Equip;
+static Equip* g_eq; static int g_neq = -1;
+static int sbits(const uint8_t* r, int off, int w) {
+    uint32_t v = 0;
+    for (int b = 0; b < w; b++) v |= (uint32_t)((r[(off + b) >> 3] >> ((off + b) & 7)) & 1) << b;
+    return v >> (w - 1) ? (int)v - (1 << w) : (int)v;
+}
+static void load_equip(void) {
+    static const char CAT[8] = { 'w', 'b', 's', 'h', 'a', 'u', 'l', 'd' };   /* (the slots: weapon, body, shield, head, arms, legs, feet, accessory) */
+    static const int OFF[EQ_N] = { 32, 42, 96, 106, 116, 128, 138, 148, 64 }, WID[EQ_N] = { 10, 10, 10, 10, 12, 10, 10, 10, 10 };
+    g_neq = 0;
+    for (int c = 0; c < 8; c++) {
+        char path[40], name[40]; uint32_t n = 0, sz = 0;
+        snprintf(path, sizeof path, "data/prm/itemdt_%c.gp2", CAT[c]);
+        snprintf(name, sizeof name, "itemdt_%c_en.nat", CAT[c]);
+        const uint8_t* pack = rom_file(path, &n);
+        uint8_t* b = pack ? gpc_file(pack, n, name, &sz) : NULL;
+        if (!b || sz < 16) { free(b); continue; }
+        uint32_t cnt = le16(b), t = 0x10 + 32 * cnt, base = 0xFFFFFFFF;
+        if (t > sz) { free(b); continue; }
+        for (uint32_t i = 0; i < cnt; i++) { uint32_t g = (le32(b + 0x10 + 32 * i + 8) >> 12) & 0xFFF; if (g < base) base = g; }
+        Equip* e = realloc(g_eq, sizeof(Equip) * (size_t)(g_neq + (int)cnt));
+        if (!e) { free(b); continue; }
+        g_eq = e;
+        for (uint32_t i = 0; i < cnt; i++) {
+            const uint8_t* r = b + 0x10 + 32 * i;
+            uint32_t row = ((le32(r + 8) >> 12) & 0xFFF) - base, at = t + 32 * row;
+            if (at + 32 > sz) continue;
+            Equip* q = &g_eq[g_neq++];
+            q->key = le16(r + 0x14); q->slot = (int8_t)c; q->jobs = le16(b + at);
+            for (int k = 0; k < EQ_N; k++) q->st[k] = (int16_t)sbits(b + at, OFF[k], WID[k]);
+        }
+        free(b);
+    }
+}
+int romdata_equip(uint16_t key, int* slot, int16_t st[EQ_N], uint16_t* jobs) {
+    if (g_neq < 0) load_equip();
+    for (int i = 0; key && i < g_neq; i++) if (g_eq[i].key == key) {
+        if (slot) *slot = g_eq[i].slot;
+        if (st) memcpy(st, g_eq[i].st, sizeof g_eq[i].st);
+        if (jobs) *jobs = g_eq[i].jobs;
+        return 1;
+    }
+    return 0;
 }
 
 /* The bag (Items: the bag): its items' keys, u16 each in the order its list
