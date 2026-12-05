@@ -2272,7 +2272,7 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
             }
         if (white < 6) { lines = 0; break; }
     }
-    if (lines <= 0) { g_shop_sel_key = 0; if (last_key) { last_key = 0; memset(g_icons, 0, sizeof g_icons); *changed = 1; } return 0; }
+    if (lines <= 0) { g_shop_sel_key = 0; sel = 0; if (last_key) { last_key = 0; memset(g_icons, 0, sizeof g_icons); *changed = 1; } return 0; }
     for (int i = 0; i < lines; i++) {
         int yellow = 0;
         for (int y = SHOP_Y0 + SHOP_DY * i; y < SHOP_Y0 + SHOP_DY * i + SHOP_DY; y++)
