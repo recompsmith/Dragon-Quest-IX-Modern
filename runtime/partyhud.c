@@ -4,11 +4,12 @@
  * companion knocked out: the name red. (TitanFr199's mockup "carte ronde v2", 31/10:
  * drawn in its pixels, 4 per DS pixel; the caller scales it.)
  *
- * From main RAM (journal_party.c): the names in the order the menus show
- * them, 0x34 apart from 0x020FB258 (the level at +0x32); each one's record
- * among the party's four, 0x964 apart from 0x020F3888, found by the name:
- * the max HP and MP at +0x30 and +0x32, the HP and MP now at -0x20 and -0x1E
- * (found by their values against the game's "To whom?" window). */
+ * From main RAM (journal_party.c): the party's four records, 0x964 apart
+ * from 0x020F3888, the leader the fourth (the menus' order: the fourth first);
+ * an empty place: no name. In each: the max HP and MP at +0x30 and +0x32, the
+ * HP and MP now at -0x20 and -0x1E (found by their values against the game's
+ * "To whom?" window), the vocation at +0x914 and its level at +0x130. Read
+ * every frame (a few bytes), drawn again only when something changed. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,6 @@
 
 #define PARTY  0x0F3888
 #define MEMBER 0x964
-#define NAMES  0x0FB258
 
 typedef struct { char name[40]; int lv, hp, hpm, mp, mpm; } Member;
 
@@ -28,17 +28,16 @@ static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_
 
 static int read_party(Member* m) {
     int n = 0;
-    for (int s = 0; s < 4; s++) {
-        const char* nm = (const char*)&g_main_ram[NAMES + 0x34u * (uint32_t)s];
-        if (!nm[0]) break;
-        uint32_t rec = 0;
-        for (int i = 0; i < 4 && !rec; i++) { uint32_t r = PARTY + MEMBER * (uint32_t)i; if (!strncmp(nm, (const char*)&g_main_ram[r], 12)) rec = r; }
-        if (!rec) break;
+    for (int s = 3; s >= 0; s--) {                                       /* (the party's own records, the leader the fourth: as the menus show them; the */
+        uint32_t rec = PARTY + MEMBER * (uint32_t)s;                     /*  names' list at NAMES is not kept up when one leaves, comes or moves) */
+        const char* nm = (const char*)&g_main_ram[rec];
+        uint32_t voc; memcpy(&voc, &g_main_ram[rec + 0x914], 4);
+        if ((uint8_t)nm[0] < 0x20 || voc >= 13) continue;                /* (an empty place) */
         char raw[16]; memcpy(raw, nm, 12); raw[12] = 0;
         Member* p = &m[n++];
         memset(p, 0, sizeof *p);
         romdata_clean_name(raw, p->name, sizeof p->name);
-        p->lv = rd16(NAMES + 0x34u * (uint32_t)s + 0x32);
+        p->lv = rd16(rec + 0x130 + 2 * voc);                             /* (its vocation's level) */
         p->hp = rd16(rec - 0x20); p->mp = rd16(rec - 0x1E);
         p->hpm = rd16(rec + 0x30); p->mpm = rd16(rec + 0x32);
         if (p->hpm > 9999 || p->mpm > 9999 || p->hp > p->hpm || p->mp > p->mpm || p->lv < 1 || p->lv > 99) return 0;   /* (not the game's party yet) */

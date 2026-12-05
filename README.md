@@ -59,8 +59,8 @@ Claude.
   background, thin grey line. Minimal and white outline styles also available.
 - **Modern battles**: battle HUD over the 3D, party cards and battle menus in
   the modern style, also for a lone hero.
-- **In-game options menu** (Esc or the PS / Xbox / Home button), works with a
-  controller, game paused.
+- **In-game options menu** (Esc, SELECT held a second, or the PS / Xbox / Home
+  button), works with a controller, game paused; its last line quits (chosen twice).
 - **PC-style start**: the logos are skipped.
 - **Launcher**: news, updates, the HD pack, options and keys in one window;
   PLAY starts the game once everything is ready. On Windows the game and the
@@ -277,8 +277,8 @@ avec l'aide de Claude.
   disponibles.
 - **Combat moderne** : HUD de combat par-dessus la 3D, cartes de l'équipe et
   menus de combat au style moderne, aussi pour un héros seul.
-- **Menu d'options dans le jeu** (Échap ou bouton PS / Xbox / Home), jouable à
-  la manette, jeu en pause.
+- **Menu d'options dans le jeu** (Échap, SELECT maintenu une seconde, ou bouton
+  PS / Xbox / Home), jouable à la manette, jeu en pause ; sa dernière ligne quitte le jeu (choisie deux fois).
 - **Démarrage façon PC** : les logos sont passés.
 - **Lanceur** : actualités, mises à jour, pack HD, options et touches dans une
   seule fenêtre ; JOUER lance le jeu quand tout est prêt. Sous Windows, le jeu

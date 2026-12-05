@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 extern int g_hdtext_on;                       /* set by the frontend (Enhanced only) */
+extern int g_hdtext_obs;   /* the letters read without the HD text drawn (pages that need the game's words: Attributes) */
 extern int g_hdtext_any;                      /* some memory carries tags */
 
 /* memory */
@@ -30,13 +31,16 @@ uint32_t hdtext_tag(uint32_t src2);           /* the tag of a VRAM pixel: src2 =
 #define HDT_WIN      2u                       /* (bit 1) a text window's letter (GlyphBlit): written again unchanged, it keeps its tags */
 
 /* per frame, from the 2D engines */
-typedef struct { int x, y, w; int font, glyph; uint32_t color; int has_color; uint32_t inst; int whole_box; } HdGlyph;   /* glyph: for hdtext_render; whole_box: shown in all its box (hdtext_seen_ink) */
+typedef struct { int x, y, w; int font, glyph; uint32_t color; int has_color; uint32_t inst; int whole_box; int vy0, vy1; } HdGlyph;   /* glyph: for hdtext_render; whole_box: shown in all its box (hdtext_seen_ink); vy0..vy1: the rows of its box seen (a window over the rest) */
 void hdtext_frame_start(void);
 void hdtext_seen(int eng, uint32_t tag, int x, int y, int ink_shown, uint32_t rgb);   /* a letter's pixel shows at (x, y) (its ink in this colour) */
 /* a letter's ink shows at (x, y), where only its ink carries tags (letters drawn into sprites): it shows in all its box */
 void hdtext_seen_ink(int eng, uint32_t tag, int x, int y, uint32_t rgb);
 extern uint8_t g_hdtext_mask[2][256 * 192];   /* 255 where a letter's box shows */
-int hdtext_glyphs(int eng, const HdGlyph** out);                    /* this frame's letters, in drawing order */
+extern uint32_t g_hdtext_ink[2][256 * 192];   /* where a letter's ink shows: 0xFF000000 | its colour (the game's own letter, as without the HD text) */
+int hdtext_glyphs(int eng, const HdGlyph** out);
+extern int hdtext_lines[16][2], hdtext_nlines, hdtext_gap[16][2];   /* hdtext_text's lines: top row, right end */
+int hdtext_text(int eng, int x0, int y0, int x1, int y1, char* out, int max, uint32_t* rgb, int (*icons)[4], int* nicons, int max_icons);   /* the letters in a box as UTF-8 ("\x01": an icon, its box in icons) */                    /* this frame's letters, in drawing order */
 
 /* letters drawn into a texture (GlyphCell): a 4-bit texture, w x h, at p
  * (rows of w / 2 bytes); rgba: it decoded. out (w * HDT_R x h * HDT_R RGBA)
