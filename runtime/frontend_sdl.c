@@ -2423,7 +2423,11 @@ static int caract_screen(void) {                                  /* (the equipm
 static int caract_page(GlPresent* v, int ww, int wh);
 static int story_page(GlPresent* v, int ww, int wh);
 static int story_screen(void);
+static int voc_screen(void);
+static int voc_card_screen(void);
+static void voc_confirm(GlPresent* v, int ww, int wh, int eb);
 static int results_page(GlPresent* v, int ww, int wh, int eng);
+static int voc_page(GlPresent* v, int ww, int wh, int e);
 static void caract_pieces(GlPresent* v) {
     const float M = 5, t = 0.75f, km = 0.66f, kn = 0.62f, ke = 0.56f, gap = 4, IC = 10;
     #define CA_WIN(X_, Y_, W_, H_) do { set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 16, 0, 0, 1), X_, Y_, W_, H_); \
@@ -3510,7 +3514,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         int bmode = g_bmode ? g_bmode : g_winstyle == 2 ? BM_MENU : BM_NONE;   /* (the first frame, before bestiary_update() saw it: one window too) */
         if (g_bmode == BM_TITLES || g_bmode == BM_COLL) page = 2;   /* (these lists: no 3D, their window all the same) */                       /* (the titles' list: no 3D, its window all the same) */
         if (cc_drawn) page = 0;                                   /* (the creation drawn whole, its fade: nothing over it) */
-        int hub = 0;
+        int hub = 0, vocs = 0;
         static int bare; static uint64_t bare_f;                   /* (a menu of neither the records nor Al Embic, a few frames on (Attributes, its model on the top screen): the two screens, not an empty window) */
         if (bare_f != g_frame) {                                  /* (Attributes: its equipment's panel on the top screen, two frames on; */
             static uint64_t ca_seen;                              /*  kept 40 frames while the game redraws it (another character): no black between) */
@@ -3530,7 +3534,16 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             else page = 0;                                        /* (nothing popped up from its screens) */
         }
         if (story) ;
-        else if (g_equip && !second && !g_peek && v->npiece + 80 <= GL_MAX_PIECES) {
+        else if (!second && !g_peek && (vocs = voc_screen()) && v->npiece + 64 <= GL_MAX_PIECES) {
+            /* changing vocation at the Abbey, modern: our page (voc_page()) */
+            small[0] = small[1] = small[2] = small[3] = 0;
+            big[0] = big[1] = big[2] = big[3] = 0;
+            v->ch = 192; v->cw = ww > 0 && wh > 0 ? fmaxf(300.0f, 192.0f * (float)ww / (float)wh) : 341.0f;
+            v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
+            v->bot[0] = v->bot[1] = v->bot[2] = v->bot[3] = 0;
+            v->alpha = 1.0f; v->front = 0;
+            voc_page(v, ww, wh, vocs - 1);
+        } else if (g_equip && !second && !g_peek && v->npiece + 80 <= GL_MAX_PIECES) {
             /* Equip, modern: drawn again whole (equip_pieces()), no screen whole */
             v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
             v->bot[0] = v->bot[1] = v->bot[2] = v->bot[3] = 0;
@@ -3670,10 +3683,16 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             }
         }
         int pe = -1;
-        if ((page == 0 || (page == 1 && !(g_pop_win[2] && g_invite))) && !story && !second && !cc_drawn && g_winstyle == 2 && in_adventure() && (pe = patty_parchment()) >= 0 && v->npiece + 52 <= GL_MAX_PIECES) {
+        if ((page == 0 || (page == 1 && !(g_pop_win[2] && g_invite))) && !story && !vocs && !second && !cc_drawn && g_winstyle == 2 && in_adventure() && !voc_card_screen() && (pe = patty_parchment()) >= 0 && v->npiece + 52 <= GL_MAX_PIECES) {
             /* Patty's lists without the stats (Leave; Invite before they come, or on "Others"): no parchment, ever; the minimap not */
             patty_pieces(v, pe, big, 0);
             small[0] = small[1] = small[2] = small[3] = 0;
+        }
+        {   int vc;                                               /* changing vocation, the job chosen: its card over the abbot's question (voc_confirm()) */
+            if (!vocs && !story && !second && !g_peek && !cc_drawn && (vc = voc_card_screen()) && v->npiece + 8 <= GL_MAX_PIECES) {
+                voc_confirm(v, ww, wh, vc - 1);
+                small[0] = small[1] = small[2] = small[3] = 0;
+            }
         }
         if (pop) {                                                /* first window: the field alone; second: the small screen, whole */
             v->alpha = 1.0f;
@@ -5486,6 +5505,7 @@ static void pop_update(int a_on_top) {
     }
     g_pop_win[2] = 0; g_quest_page = g_card_page = g_pop_nook = g_accolade_page = g_pop_modern = g_pop_panel = g_invite = 0;
     if (story_screen() && g_winstyle == 2 && (g_hdtext_on || g_hdtext_obs)) return;   /* (the story so far: our page, story_page()) */
+    if (voc_screen() || voc_card_screen()) return;                /* (changing vocation: our page, voc_page(); the job chosen, its card: voc_confirm()) */
     bestiary_update(a_on_top);
     equip_update(a_on_top);
     static float sheet_far;                                       /* a quest's sheet: how far the 3D was since it is up (at most) */
@@ -6075,6 +6095,7 @@ static void xmenu_update(int a_on_top) {
     if (g_bag) seen = g_frame;
     g_xm_msg[2] = 0;
     g_xm_hold = 0;
+    if (voc_screen() || voc_card_screen()) { g_xmenu = 0; return; }                    /* (changing vocation: its list's window is not the X menu's; our page, voc_page()) */
     if (xmenu_detect(a_on_top)) { g_xmenu = 1; last = seen = g_frame; if (g_xm_win[0] <= 12) g_bag_path_n = 0; return; }   /* (back in the menus' column: not over the bag) */
     const uint32_t* px = g_engine_out[0];
     uint32_t wl = px[g_xm_win[1] * 256 + g_xm_win[0] + 6] & 0xFFFFFF;   /* (the last window's top line still there: the menus up) */
@@ -7170,6 +7191,303 @@ static int caract_page(GlPresent* v, int ww, int wh) {
 #undef SY
     return 1;
 }
+/* Changing vocation at Alltrades Abbey, modern: our page (its mockup "Changement de
+ * vocation – Abbaye", 966 x 576, here in its units doubled), over the field. The game
+ * shows two screens: on the field's, a black window, its list of jobs (two columns,
+ * three rows at a time: each one's name, its level; the hand on the one shown); on
+ * the other, a parchment: the job's name, its description (four ruled lines), and the
+ * character's stats with it (a brown panel, two columns). Left untouched, the
+ * windows' cutter (pop_update()) took the parchment for a backdrop: cut text, white
+ * bars, no stats. Here: at the left the whole list (as the player scrolls it, its rows
+ * gathered: the game shows six at a time), each job's sign (ui/jobs) and level, the
+ * one now the character's tagged; at the right the job's coat of arms (ui/crests), its
+ * name, its description, its stats. The words are the game's (hdtext_text: any
+ * language), the stats' names ours if the game's are not letters it writes. */
+#define VOC_MAX 12
+static struct { char name[48]; int lv, id; } g_voc[VOC_MAX];
+static int g_voc_n;
+static uint64_t g_voc_at;                                         /* (the last frame the page was drawn) */
+static int g_voc_sel = -1;                                        /* (the job shown, in g_voc) */
+static int voc_rgb_near(uint32_t c, int r, int g, int b, int d) {
+    return abs((int)((c >> 16) & 255) - r) <= d && abs((int)((c >> 8) & 255) - g) <= d && abs((int)(c & 255) - b) <= d;
+}
+static int voc_parchment(int e) {                                 /* its header's brown bar, the four gold rules, the stats' brown panel */
+    const uint32_t* p = g_engine_out[e]; int ok = 0;
+    for (int i = 0; i < 4; i++) { int x = 40 + 50 * i; ok += voc_rgb_near(p[24 * 256 + x], 97, 65, 44, 14); }
+    if (ok < 3) return 0;
+    ok = 0;
+    for (int r = 0; r < 4; r++) for (int i = 0; i < 4; i++) ok += voc_rgb_near(p[(48 + 16 * r) * 256 + 30 + 60 * i], 219, 186, 32, 16);
+    if (ok < 12) return 0;
+    ok = 0;
+    for (int i = 0; i < 4; i++) { uint32_t c = p[(i & 1 ? 166 : 118) * 256 + (i & 2 ? 240 : 12)]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; ok += r > 100 && r < 150 && g > 60 && g < 100 && b < 60; }   /* (its margins, between the rows) */
+    return ok >= 3;
+}
+static int voc_list(int e) {                                      /* the black window, its grey edge, the line under its title */
+    const uint32_t* p = g_engine_out[e]; int ok = 0;
+    ok += voc_rgb_near(p[64 * 256 + 128], 130, 130, 130, 12) && voc_rgb_near(p[64 * 256 + 60], 130, 130, 130, 12);
+    ok += voc_rgb_near(p[100 * 256 + 17], 130, 130, 130, 12) && voc_rgb_near(p[100 * 256 + 238], 130, 130, 130, 12);
+    ok += voc_rgb_near(p[142 * 256 + 128], 130, 130, 130, 12);
+    return ok == 3;
+}
+static int voc_screen(void) {                                     /* the parchment's engine + 1 (0: not this page) */
+    if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs)) return 0;
+    static int last; static uint64_t seen;
+    for (int e = 0; e < 2; e++) if (voc_parchment(e) && voc_list(!e)) { last = e + 1; seen = g_frame; return last; }
+    if (last && g_frame - seen <= 8 && (voc_parchment(last - 1) || voc_list(2 - last))) return last;   /* (the game redrawing one of them: a frame or two, the page kept) */
+    return 0;
+}
+/* a job by its name, in the five languages (the start of its name; -1: not known) */
+static int voc_job(const char* s) {
+    static const char* const P[13][9] = { { 0 },
+        { "Warr", "Guerr", "Krieg", 0 }, { "Pri", "Pr\xC3\xAA", "Sacerd", 0 }, { "Mag", 0 },
+        { "Martial", "Artiste", "Kampf", "Lottat", "Luchad", 0 }, { "Thie", "Vole", "Dieb", "Ladr", 0 },
+        { "Minst", "M\xC3\xA9nes", "Troub", "Saltim", "Gaukl", "Clown", "Jugl", 0 }, { "Gladia", 0 }, { "Armament", "Waffen", 0 },
+        { "Palad", 0 }, { "Sage", "Weise", "Saggi", "Sabi", 0 }, { "Lumin", "Superstar", "Star", "Celeb", "Divo", 0 },
+        { "Ranger", "R\xC3\xB4" "deur", "Waldl", "Explor", "Cacciat", 0 } };
+    for (int j = 1; j <= 12; j++) for (int k = 0; P[j][k]; k++) if (!strncmp(s, P[j][k], strlen(P[j][k]))) return j;
+    return -1;
+}
+static void voc_trim(char* s) {
+    char* nl = strchr(s, '\n'); if (nl) *nl = 0;
+    int n = (int)strlen(s); while (n > 0 && s[n - 1] == ' ') s[--n] = 0;
+    if (s[0] == ' ') memmove(s, s + 1, strlen(s));
+}
+/* the list as the game shows it now (row by row), merged into the whole one gathered */
+static int voc_read(int ea, int* sel) {
+    char nm[6][48]; int lv[6], n = 0, hx = -1, hy = -1;
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 2; c++) {
+        char t[160]; hdtext_text(ea, 18 + 110 * c, 66 + 25 * r, 127 + 110 * c, 91 + 25 * r, t, sizeof t, NULL, NULL, NULL, 0);
+        int l = pg_last_int(t, NULL, 0);
+        voc_trim(t);
+        if (!t[0] || l < 1 || l > 99) continue;
+        snprintf(nm[n], sizeof nm[n], "%s", t); lv[n] = l;
+        n++;
+    }
+    {   const uint32_t* p = g_engine_out[ea]; int sx = 0, sy = 0, k = 0;   /* the hand: its gold */
+        for (int y = 66; y < 141; y++) for (int x = 6; x < 150; x++) { uint32_t c = p[y * 256 + x]; if (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 130 && (c & 255) < 100) { sx += x; sy += y; k++; } }
+        if (k >= 4) { hx = sx / k; hy = sy / k; }
+    }
+    *sel = -1;
+    if (!n) return 0;
+    int at = 0, vis = -1;
+    if (hx >= 0) { int r = (hy - 66) / 25, c = hx > 70; vis = r * 2 + c; }
+    /* merge: where the shown ones start in the gathered list */
+    int o = -1;
+    for (int i = 0; i < g_voc_n && o < 0; i++) if (!strcmp(g_voc[i].name, nm[0])) o = i;
+    if (o < 0) {                                                   /* (scrolled up past its start: the shown ones before it) */
+        int k = -1; for (int j = 1; j < n && k < 0; j++) if (g_voc_n && !strcmp(nm[j], g_voc[0].name)) k = j;
+        if (k > 0 && g_voc_n + k <= VOC_MAX) { memmove(&g_voc[k], &g_voc[0], g_voc_n * sizeof g_voc[0]); g_voc_n += k; o = 0; }
+        else { g_voc_n = 0; o = 0; }
+    }
+    for (int j = 0; j < n && o + j < VOC_MAX; j++) {
+        snprintf(g_voc[o + j].name, sizeof g_voc[0].name, "%s", nm[j]); g_voc[o + j].lv = lv[j]; g_voc[o + j].id = voc_job(nm[j]);
+        if (o + j >= g_voc_n) g_voc_n = o + j + 1;
+    }
+    at = o;
+    if (vis >= 0 && vis < n) *sel = at + vis;
+    return 1;
+}
+/* whose list (the party's record whose levels are the list's), its job now */
+static int voc_who(char* name, size_t cap, int* job, int* jlv) {
+    int best = -1, bm = 0;
+    for (int s = 3; s >= 0; s--) {
+        uint32_t rec = 0x0F3888 + 0x964 * (uint32_t)s, voc; memcpy(&voc, &g_main_ram[rec + 0x914], 4);
+        if (g_main_ram[rec] < 0x20 || voc >= 13) continue;
+        int m = 0, bad = 0;
+        for (int i = 0; i < g_voc_n; i++) {
+            if (g_voc[i].id < 1) continue;
+            uint16_t l; memcpy(&l, &g_main_ram[rec + 0x130 + 2 * g_voc[i].id], 2);
+            if (l == g_voc[i].lv) m++; else bad++;
+        }
+        if (!bad && m > bm) { bm = m; best = s; }
+    }
+    if (best < 0) return 0;
+    uint32_t rec = 0x0F3888 + 0x964 * (uint32_t)best, voc; memcpy(&voc, &g_main_ram[rec + 0x914], 4);
+    char raw[16]; memcpy(raw, &g_main_ram[rec], 12); raw[12] = 0;
+    romdata_clean_name(raw, name, cap);
+    uint16_t l; memcpy(&l, &g_main_ram[rec + 0x130 + 2 * voc], 2);
+    *job = (int)voc; *jlv = l;
+    return 1;
+}
+/* the job's coat of arms (ui/crests), its signs down the list (ui/jobs): layers, made again when they change */
+static int voc_crest_layer(int job) {
+    const UiPic* p = crest_pic(job);
+    static int shown = -1;
+    if (!p) return 0;
+    if (shown != job) {
+        uint8_t* img = (uint8_t*)malloc((size_t)p->w * p->h * 4);
+        if (!img) return 0;
+        for (int i = 0; i < p->w * p->h; i++) { const uint8_t* s = &p->px[i * 4]; uint8_t* o = &img[i * 4]; o[0] = (uint8_t)(s[0] * s[3] / 255); o[1] = (uint8_t)(s[1] * s[3] / 255); o[2] = (uint8_t)(s[2] * s[3] / 255); o[3] = s[3]; }
+        gl_set_layer(GL_LAYER_CREST, img, p->w, p->h); free(img); shown = job;
+    }
+    return 1;
+}
+#define VOC_IC 96                                                 /* (a sign's pixels; a row's: VOC_IC * pitch / its size) */
+static int voc_signs_layer(int rows_px) {
+    static int last[VOC_MAX], ln = -1, lrp;
+    int ids[VOC_MAX]; for (int i = 0; i < VOC_MAX; i++) ids[i] = i < g_voc_n ? g_voc[i].id : 0;
+    if (ln == g_voc_n && lrp == rows_px && !memcmp(last, ids, sizeof ids)) return 1;
+    int H = rows_px * (g_voc_n ? g_voc_n : 1);
+    uint8_t* img = (uint8_t*)calloc((size_t)VOC_IC * H, 4);
+    if (!img) return 0;
+    for (int i = 0; i < g_voc_n; i++) {
+        const UiPic* p = plate_pic(ids[i]);
+        if (!p) continue;
+        ui_draw(img, VOC_IC, H, p, 0, 0, (float)p->w, (float)p->h, 0, (float)(i * rows_px + (rows_px - VOC_IC) / 2), VOC_IC, VOC_IC, 1);
+    }
+    for (int i = 0; i < VOC_IC * H; i++) { uint8_t* o = &img[i * 4]; o[0] = (uint8_t)(o[0] * o[3] / 255); o[1] = (uint8_t)(o[1] * o[3] / 255); o[2] = (uint8_t)(o[2] * o[3] / 255); }
+    gl_set_layer(GL_LAYER_VOCS, img, VOC_IC, H); free(img);
+    memcpy(last, ids, sizeof ids); ln = g_voc_n; lrp = rows_px;
+    return 1;
+}
+/* the job's card: its coat of arms, its name, its level (now its own: a badge), its description; not compact: its stats.
+ * At the page's right; or alone, moved (dx, dy), over the abbot's question once it is chosen */
+static void voc_card(GlPresent* v, float C, float mid, float oy, int eb, const char* title, char* desc, int job, int cur, int lg, float dx, float dy, int compact) {
+#define SX(m) (mid + ((m) - 966) * C)
+#define SY(m) (oy + (m) * C)
+    const uint32_t WHITE = 0xF2F2F2, LABEL = 0xB4B8BF, BADGE = 0xE6C25A, LINE = 0x8A8F98;
+    static const char* const NV[5] = { "Lv.", "Niv.", "St.", "Liv.", "Nv." };
+    /* the job shown: its coat of arms, its name, its level (now its own: a badge), its description, its stats */
+    {   if (job > 0 && voc_crest_layer(job)) { float* q = v->layer[GL_LAYER_CREST]; q[0] = SX(828 + dx); q[1] = SY(112 + dy); q[2] = 184 * C; q[3] = 230 * C; }
+        float tx = (job > 0 && crest_pic(job) ? 1052 : 828) + dx;
+        pg_text(tx, 186 + dy, 60, WHITE, 0, title);
+        int lvl = 0; for (int i = 0; i < g_voc_n; i++) if (!strcmp(g_voc[i].name, title)) lvl = g_voc[i].lv;
+        float bx = tx;
+        if (cur > 0 && job == cur) {
+            static const char* const VN[5] = { "Current vocation", "Vocation actuelle", "Aktuelle Berufung", "Vocazione attuale", "Vocaci\xC3\xB3n actual" };
+            float w = pg_width(26, VN[lg]) + 32;
+            pg_box(bx, 236 + dy, w, 40, 0xD8B34A, 0.18f);
+            pg_box(bx, 236 + dy, w, 1.5f, 0xA8862F, 1); pg_box(bx, 274.5f + dy, w, 1.5f, 0xA8862F, 1); pg_box(bx, 236 + dy, 1.5f, 40, 0xA8862F, 1); pg_box(bx + w - 1.5f, 236 + dy, 1.5f, 40, 0xA8862F, 1);
+            pg_text(bx + w / 2, 256 + dy, 26, BADGE, 1, VN[lg]);
+            bx += w + 20;
+        }
+        if (lvl > 0) { char b[32]; snprintf(b, sizeof b, "%s %d", NV[lg], lvl); pg_text(bx, 256 + dy, 32, 0xC8CCD4, 0, b); }
+        /* the description: the game's lines as one text, laid out again across the window */
+        for (char* p = desc; *p; p++) if (*p == '\n') *p = ' ';
+        {   const float maxw = 976, fs = compact ? 34 : 38, lh = compact ? 50 : 56; float y = (compact ? 400 : 410) + dy; char line[400] = ""; const char* p = desc; int r = 0;
+            while (*p && r < 5) {
+                while (*p == ' ') p++;
+                const char* q = p; while (*q && *q != ' ') q++;
+                char word[120]; snprintf(word, sizeof word, "%.*s", (int)(q - p), p);
+                char test[520]; snprintf(test, sizeof test, "%s%s%s", line, line[0] ? " " : "", word);
+                if (line[0] && pg_width(fs, test) > maxw) { pg_text(828 + dx, y, fs, WHITE, 0, line); y += lh; r++; snprintf(line, sizeof line, "%s", word); }
+                else snprintf(line, sizeof line, "%s", test);
+                p = q;
+            }
+            if (line[0] && r < 5) pg_text(828 + dx, y, fs, WHITE, 0, line);
+        }
+        if (compact) return;
+        static const char* const SC[5] = { "Stats with this vocation", "Caract\xC3\xA9ristiques avec cette vocation", "Werte mit dieser Berufung", "Caratteristiche con questa vocazione", "Atributos con esta vocaci\xC3\xB3n" };
+        pg_text(828, 676, 28, BADGE, 0, SC[lg]);
+        pg_box(828, 700, 976, 1.5f, LINE, 1);
+        static const char* const ST[5][9] = {
+            { "Strength", "Agility", "Resilience", "Deftness", "Charm", "Magical mending", "Magical might", "Max. HP", "Max. MP" },
+            { "Force", "Agilit\xC3\xA9", "R\xC3\xA9sistance", "Dext\xC3\xA9rit\xC3\xA9", "Charme", "Soins magiques", "Puissance magique", "PV max.", "PM max." },
+            { "St\xC3\xA4rke", "Agilit\xC3\xA4t", "Widerstand", "Geschick", "Charme", "Heilmagie", "Angriffsmagie", "Max. LP", "Max. MP" },
+            { "Forza", "Agilit\xC3\xA0", "Resistenza", "Destrezza", "Charme", "Cura magica", "Forza magica", "PV max.", "PM max." },
+            { "Fuerza", "Agilidad", "Aguante", "Destreza", "Encanto", "Magia curativa", "Magia ofensiva", "PV m\xC3\xA1x.", "PM m\xC3\xA1x." } };
+        for (int c = 0; c < 2; c++) for (int r = 0; r < 5 - c; r++) {
+            int cy = 121 + 13 * r; char t[160], a[112], b[112];
+            hdtext_text(eb, c ? 128 : 8, cy - 6, c ? 250 : 127, cy + 7, t, sizeof t, NULL, NULL, NULL, 0);
+            int n = pg_last_int(t, a, sizeof a); voc_trim(a);
+            if (n < 0) continue;
+            snprintf(b, sizeof b, "%d", n);
+            const char* lab = a[0] && !(a[0] >= '0' && a[0] <= '9') ? a : ST[lg][c * 5 + r];
+            float x = c ? 1340 : 828, y = 744 + 54 * r;
+            pg_text(x, y, 30, LABEL, 0, lab); pg_text(x + 464, y, 30, WHITE, 2, b);
+            pg_box(x, y + 24, 464, 1, LINE, 0.35f);
+        }
+    }
+#undef SX
+#undef SY
+}
+static int voc_page(GlPresent* v, int ww, int wh, int e) {
+    const int eb = e, ea = !e;                                    /* (the parchment's engine; the list's) */
+    static int sel_kept = -1;
+    if (g_frame - g_voc_at > 60) g_voc_n = 0, sel_kept = -1;      /* (a new visit: the list gathered afresh) */
+    int sel; voc_read(ea, &sel);
+    if (sel >= 0) sel_kept = sel; else sel = sel_kept;
+    g_voc_sel = sel;
+    if (!g_voc_n) return 0;
+    g_voc_at = g_frame;
+    char title[112], desc[600];
+    hdtext_text(eb, 12, 17, 244, 31, title, sizeof title, NULL, NULL, NULL, 0); voc_trim(title);
+    hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
+    if (sel >= 0 && sel < g_voc_n) snprintf(title, sizeof title, "%s", g_voc[sel].name);   /* (its name on the parchment: the game's pixels, not letters to read; the list's) */
+    int job = sel >= 0 && sel < g_voc_n ? g_voc[sel].id : voc_job(title);
+    char who[48] = ""; int cur = -1, curlv = 0;
+    voc_who(who, sizeof who, &cur, &curlv);
+    /* the backdrop: the field live, its 3D alone (gl_set_split(): the list's window apart, not over it) */
+    {   float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);
+        bestiary_piece(v, 4, -(float)wide_side_target(), 0, fw, 192, 11, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+    }
+    text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;
+    const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
+#define SX(m) (mid + ((m) - 966) * C)
+#define SY(m) (oy + (m) * C)
+    const uint32_t WHITE = 0xF2F2F2, GOLD = 0xF2C335, BADGE = 0xE6C25A, LINE = 0x8A8F98;
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    modern_window(v, SX(80), SY(76), 660 * C, 948 * C);
+    modern_window(v, SX(780), SY(76), 1072 * C, 948 * C);
+    {   static const char* const AB[5] = { "Alltrades Abbey", "Abbaye des Vocations", "Abtei der Berufungen", "Abbazia Mutationis", "Abad\xC3\xAD" "a de Alltrades" };
+        static const char* const CH[5] = { "Change vocation", "Changer de vocation", "Berufung wechseln", "Cambiare vocazione", "Cambiar de vocaci\xC3\xB3n" };
+        pg_text(80, 36, 26, 0x9DA1A8, 0, AB[lg]);
+        float x = 80 + pg_width(26, AB[lg]) + 14; pg_tri(x, 36, 14, 1, 0x8A8E96);
+        pg_text(x + 24, 36, 26, 0xC8CCD4, 0, CH[lg]);
+    }
+    static const char* const NV[5] = { "Lv.", "Niv.", "St.", "Liv.", "Nv." };
+    static const char* const NOW[5] = { "current", "actuelle", "aktuell", "attuale", "actual" };
+    /* the list: who, then each job (its sign, its name, its level; the one shown lit, the hand at it) */
+    {   pg_text(112, 120, 36, WHITE, 0, who);
+        if (curlv > 0) { char b[32]; snprintf(b, sizeof b, "%s %d", NV[lg], curlv); pg_text(708, 120, 30, 0xC8CCD4, 2, b); }
+        pg_box(92, 156, 636, 1.5f, LINE, 1);
+        const float y0 = 176, P = 70, RH = 64;
+        for (int i = 0; i < g_voc_n; i++) {
+            float y = y0 + P * i, cy = y + RH / 2; int s = i == sel;
+            if (s) { pg_box(132, y, 588, RH, 0xD6AA3C, 0.30f); pg_tri(100, cy, 22, 1, GOLD); }
+            pg_text(216, cy, 32, s ? GOLD : WHITE, 0, g_voc[i].name);
+            if (cur > 0 && g_voc[i].id == cur) {
+                float x = 216 + pg_width(32, g_voc[i].name) + 14, w = pg_width(21, NOW[lg]) + 18;
+                pg_box(x, cy - 14, w, 28, 0xA8862F, 1); pg_box(x + 1.5f, cy - 12.5f, w - 3, 25, 0x1E1A10, 1);
+                pg_text(x + w / 2, cy, 21, BADGE, 1, NOW[lg]);
+            }
+            char b[32]; snprintf(b, sizeof b, "%s %d", NV[lg], g_voc[i].lv);
+            pg_text(704, cy, 30, s ? GOLD : 0xC8CCD4, 2, b);
+        }
+        if (voc_signs_layer(VOC_IC * 70 / 48)) { float* q = v->layer[GL_LAYER_VOCS]; q[0] = SX(152); q[1] = SY(y0 + RH / 2 - 35); q[2] = 48 * C; q[3] = 70 * C * g_voc_n; }
+    }
+    voc_card(v, C, mid, oy, eb, title, desc, job, cur, lg, 0, 0, 0);
+    {   static const char* const ok[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
+        static const char* const bk[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
+        static const char* const br[5] = { "Browse", "Parcourir", "Bl\xC3\xA4ttern", "Scorri", "Recorrer" };
+        PgKey k[3] = { { { CA_A, -1 }, ok[lg] }, { { CA_B, -1 }, bk[lg] }, { { CA_UP, CA_DOWN }, br[lg] } };
+        pg_keybar(v, C, mid, oy, 80, 1056, k, 3, 26);
+    }
+    pg_show(v, ww, wh, C, mid, oy);
+#undef SX
+#undef SY
+    return 1;
+}
+/* A job chosen: the abbot asks if it is the one (his words in the field's usual window), the parchment
+ * still up without the list. Its card alone at the top, compact, over the field as it is (the
+ * parchment not cut by pop_update()). The engine + 1 of the parchment; 0: not this. */
+static int voc_card_screen(void) {
+    if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs) || !g_voc_n || g_frame - g_voc_at > 1800) return 0;
+    for (int e = 0; e < 2; e++) if (voc_parchment(e) && !voc_list(!e)) return e + 1;
+    return 0;
+}
+static void voc_confirm(GlPresent* v, int ww, int wh, int eb) {
+    char desc[600]; hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
+    const char* title = g_voc_sel >= 0 && g_voc_sel < g_voc_n ? g_voc[g_voc_sel].name : "";
+    int job = g_voc_sel >= 0 && g_voc_sel < g_voc_n ? g_voc[g_voc_sel].id : -1;
+    char who[48]; int cur = -1, curlv = 0; voc_who(who, sizeof who, &cur, &curlv);
+    text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;
+    const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    modern_window(v, mid + (380 - 966) * C, oy + 40 * C, 1072 * C, 520 * C);   /* (left of the game's Yes/No) */
+    voc_card(v, C, mid, oy, eb, title, desc, job, cur, lg, -400, -36, 1);
+    pg_show(v, ww, wh, C, mid, oy);
+}
 /* Battle records' first page (Sandy's), as its mockup (Résultats v3 B, 966 x
  * 576, here in its units doubled): over the field, at the left the records
  * (the game's buttons as lines, the chosen one lit with the hand; the four
@@ -7852,7 +8170,7 @@ static void present_gl(void) {
     }
     name_typing_step((pow >> 15) & 1);
     gl_set_top_cut(g_pop_win[2] && !g_quest_page && !g_card_page && !g_accolade_page);
-    gl_set_split(g_shop || g_bag || g_skill || (g_xmenu && xm_field()) || results_hub());   /* (Sandy's page: her 3D apart from her page) */
+    gl_set_split(g_shop || g_bag || g_skill || (g_xmenu && xm_field()) || results_hub() || voc_screen());   /* (Sandy's page: her 3D apart from her page) */
     {   /* between two of our menus' layouts (one window closing, the next not yet found), the
          * game's own windows on the field a few frames: the last picture kept instead (up to 10 frames);
          * DQIX_RAWCHK: the frames where they show all the same */
