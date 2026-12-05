@@ -566,6 +566,12 @@ fr = Rétablir par défaut
 en = Resume
 fr = Reprendre
 
+en = Quit the game
+fr = Quitter le jeu
+
+en = Quit? Choose again (anything not saved in the game is lost)
+fr = Quitter ? Choisissez encore (ce qui n'est pas sauvegardé dans le jeu est perdu)
+
 en = Trophies
 fr = Trophées
 
@@ -1099,8 +1105,8 @@ fr = Redémarrer le jeu
 en = Screenshot
 fr = Capture d'écran
 
-en = Options menu (in the game; Esc too)
-fr = Menu des options (dans le jeu ; Échap aussi)
+en = Options menu (in the game; Esc or SELECT held, too)
+fr = Menu des options (dans le jeu ; Échap ou SELECT maintenu aussi)
 
 en = Right face button
 fr = Bouton de droite

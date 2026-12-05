@@ -34,6 +34,7 @@ void mapmarks_hover(float x, float y);
  * its description. */
 #define SHOP_DESC_X    18
 #define SHOP_DESC_ICON 32
+uint16_t mapmarks_shop_key(void);                                /* the shop's chosen line: its item (0 none) */
 int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba, int* changed);
 /* The bag's list's lines on show (hero: the leader's things instead): their
  * items' keys; *sel the chosen line (-1: unknown). 0: not found. */

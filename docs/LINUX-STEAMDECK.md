@@ -57,11 +57,9 @@ Python 3 et SDL3, que SteamOS et la plupart des distributions récentes ont déj
 - La manette du Deck est reconnue comme une manette Xbox : A, B, X, Y, les
   gâchettes et les sticks marchent comme sur PC.
 - L'écran tactile du Deck sert d'écran tactile de la DS, comme la souris sur PC.
-- Le **menu du jeu** (réglages, trophées, quitter) s'ouvre sur PC avec la touche
-  Échap ou le bouton PS/Xbox. Sur le Deck, le bouton Steam est pris par Steam.
-  Associez donc une touche arrière à Échap : sur la page du jeu, choisissez
-  **Paramètres de la manette** > **Modifier la disposition** >
-  **Boutons arrière** > **L4** > **Clavier** > **Échap**.
+- Le **menu du jeu** (réglages, trophées, quitter) s'ouvre en **maintenant
+  SELECT une seconde** (le bouton ⧉ du Deck), sans rien régler. Échap le fait
+  aussi au clavier ; le bouton Steam, lui, est pris par Steam.
 
 ## Linux (PC de bureau)
 
@@ -117,10 +115,9 @@ Use full screen (RecompLauncher's *Full screen* setting, or F11). Gaming Mode
 shows it at 1280×800 anyway.
 
 **Controls**: the Deck's controller works as an Xbox pad, and its touchscreen
-is the DS touch screen. The game menu (settings, trophies, quit) opens with Esc
-or the PS/Xbox button on PC. The Steam button belongs to Steam, so map a back
-button to Esc: Controller Settings > Edit Layout > Back Grip Buttons > L4 >
-Keyboard > Esc.
+is the DS touch screen. The game menu (settings, trophies, quit) opens by
+**holding SELECT for a second** (the Deck's ⧉ button), nothing to set up; Esc
+too on a keyboard. The Steam button belongs to Steam.
 
 ## Linux desktop
 

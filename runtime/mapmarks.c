@@ -62,7 +62,11 @@
  *    from those bits, which it copies to the list's +4 bits 21-28; picking
  *    one up clears both (ov017 0x0219894C). A place that comes back while
  *    the party is in the field is only in the save: nothing sparkles there
- *    until the field is entered again. So what sparkles now is the copy.
+ *    until the field is entered again. So what sparkles now is the copy, and
+ *    of it what the game made: it makes one sparkle per place due, as many as
+ *    it has room for, in a list at 0x02109020 + 0x0C (each: its place | the
+ *    spot's rank in the field's list << 3, +0x14 the next), the one picked up
+ *    taken off (func_0208f3c4).
  *
  * Read only: the game never sees any of it. */
 #include <stdio.h>
@@ -94,6 +98,7 @@ int g_map_hero_ok;
 #define MON_FIRST   0x70           /* the monsters walking around: field characters 0x70..0x7B (farm.c) */
 #define MON_COUNT   12
 #define GATHER      0x108FE4       /* the field's gathering spots (func_0208e530) */
+#define SPARKLES    0x109020       /* the sparkles made on the ground (func_0208e9f8): +0x0C the first, each +0 its place | its spot << 3, +0x14 the next */
 #define GATHER_MAX  32
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
@@ -538,12 +543,19 @@ static const Book* find_book(uint16_t place, int idx) {
 typedef struct { uint16_t place, npc; uint8_t num; char name[64], desc[240]; } Quest;   /* num: as the game shows it, 0 none */
 static Quest g_quest[QUESTS]; static int g_quests_read, g_quests_lang = -1;
 
-/* 0 not offered yet (or not downloaded), 1 offered, 2 under way, 3 done. */
+/* 0 not offered yet (or not downloaded), 1 offered, 2 under way, 3 done,
+ * 4 offered again: done before, to redo. A quest done that can be redone
+ * comes back offered (1) with the nibble's 4, "done at least once", set by
+ * the game (func_0206e228; func_0206e270 reads it): without it its bubble
+ * went yellow again as if never done. */
 static int quest_state(int q) {
     if (q < 0 || q >= QUESTS) return 0;
     int nib = (g_main_ram[(QUEST_STATE + (q >> 1)) & (MAIN_RAM_SIZE - 1)] >> (q & 1 ? 4 : 0)) & 15;
-    return nib & 8 ? 0 : nib & 3;                                /* 8: a quest from the Wi-Fi shop not downloaded */
+    if (nib & 8) return 0;                                       /* 8: a quest from the Wi-Fi shop not downloaded */
+    return (nib & 3) == 1 && (nib & 4) ? 4 : nib & 3;
 }
+/* which of a person's quests shows: new, under way, to redo, done */
+static int quest_rank(int st) { return st == 1 ? 0 : st == 2 ? 1 : st == 4 ? 2 : 3; }
 
 static void load_quests(void) {
     if (g_quests_read) return;
@@ -950,12 +962,13 @@ static const char* status(const Spot* b, int opened) {
 }
 
 static const char* quest_status(int state) {
-    static const char* const t[3][5] = {
+    static const char* const t[4][5] = {
         { "Not taken yet", "Pas encore accept\xC3\xA9" "e", "Noch nicht angenommen", "Non ancora accettata", "A\xC3\xBA" "n sin aceptar" },
         { "In progress", "En cours", "In Arbeit", "In corso", "En curso" },
         { "Completed", "Termin\xC3\xA9" "e", "Erledigt", "Completata", "Completada" },
+        { "Done before, can be redone", "D\xC3\xA9j\xC3\xA0 faite, \xC3\xA0 refaire", "Schon erledigt, wiederholbar", "Gi\xC3\xA0 completata, ripetibile", "Ya completada, repetible" },
     };
-    return t[state < 1 ? 0 : state > 3 ? 2 : state - 1][lang_index()];
+    return t[state < 1 ? 0 : state == 4 ? 3 : state > 3 ? 2 : state - 1][lang_index()];
 }
 
 static const char* teaches(void) {
@@ -1023,9 +1036,10 @@ static void glyph_furn(float cx, float cy, float R, int opened, float a) {   /* 
     rbox(cx + 0.7f * R, cy, 0.35f * R, 0.35f * R, 0.35f * R, opened ? 0xB0B0B0 : 0xF2C94C, a);
 }
 
-/* A speech bubble (like the game's over the giver's head): "!" offered, "..." under way, a tick done. */
+/* A speech bubble (like the game's over the giver's head): "!" offered, "..." under way,
+ * a tick done; "!" on pink: done before, offered again (to redo). */
 static void glyph_quest(float cx, float cy, float R, int state, float a) {
-    uint32_t fill = state == 1 ? 0xF2C94C : state == 2 ? 0x4AA3E8 : 0x9A9A9A;
+    uint32_t fill = state == 1 ? 0xF2C94C : state == 2 ? 0x4AA3E8 : state == 4 ? 0xEE7AB4 : 0x9A9A9A;
     for (int k = 0; k < 2; k++) {                                /* the edge, then the inside */
         float e = k ? 1.5f : 0;
         uint32_t c = k ? fill : EDGE;
@@ -1033,7 +1047,7 @@ static void glyph_quest(float cx, float cy, float R, int state, float a) {
         for (int i = 0; i < 3; i++)                              /* the tail, down to the left */
             rbox(cx - 1.2f * R - 0.45f * R * (float)i, cy + 2.0f * R + 0.45f * R * (float)i, 0.9f * R - 0.25f * R * (float)i - e * 0.5f, 0.45f * R - e * 0.3f, 0, c, a);
     }
-    if (state == 1) {
+    if (state == 1 || state == 4) {
         rbox(cx, cy - 1.0f * R, 0.42f * R, 1.1f * R, 0.3f * R, EDGE, a);
         rbox(cx, cy + 1.0f * R, 0.45f * R, 0.45f * R, 0.45f * R, EDGE, a);
     } else if (state == 2) {
@@ -1164,6 +1178,7 @@ static Line g_line[MAX_LINES]; static int g_nline;
 #define C_TEXT 0xFFFFFF
 #define C_TODO 0x8EE28E
 #define C_DONE 0xA8A8A8
+#define C_REDO 0xF5A0C8            /* a quest done before, offered again */
 #define C_RECIPE 0xC9A6FF
 #define C_HEAD 0xF2C94C
 #define C_QUEST 0x8CC8F2
@@ -1196,7 +1211,7 @@ static void quest_title(int q, char* out, size_t cap) {
     snprintf(out, cap, "%s: %s", head, g_quest[q].name[0] ? g_quest[q].name : "?");
 }
 
-static uint32_t quest_color(int state) { return state == 1 ? C_TODO : state == 2 ? C_QUEST : C_DONE; }
+static uint32_t quest_color(int state) { return state == 1 ? C_TODO : state == 2 ? C_QUEST : state == 4 ? C_REDO : C_DONE; }
 
 /* "Rank G", or "Ranks G to E" (from the lowest). */
 static void rank_line(char* out, size_t cap, int lo, int hi) {
@@ -1390,7 +1405,7 @@ static void draw_tooltip(const Mark* m) {
 /* ---------------------------------------------------------------- the legend
  * Under the place's name (top right): a sample of each kind of mark the map
  * shows now, and its name. */
-enum { L_HERE, L_MONSTER, L_GATHER, L_GATHER_WAIT, L_CHEST, L_BLUE, L_POT, L_BARREL, L_FURN, L_EMPTIED, L_SHELF, L_RECIPES, L_QUEST1, L_QUEST2, L_QUEST3, L_BUILDING, L_N };
+enum { L_HERE, L_MONSTER, L_GATHER, L_GATHER_WAIT, L_CHEST, L_BLUE, L_POT, L_BARREL, L_FURN, L_EMPTIED, L_SHELF, L_RECIPES, L_QUEST1, L_QUEST2, L_QUEST3, L_QUEST4, L_BUILDING, L_N };
 #define LEG_TOP 17                 /* top-screen pixels: under the place's name */
 #define LEG_RIGHT 254
 #define LEG_ROW 8
@@ -1408,6 +1423,7 @@ static const char* legend_name(int l) {
         { "Quest to take", "Qu\xC3\xAA" "te \xC3\xA0 prendre", "Neuer Auftrag", "Missione da accettare", "Misi\xC3\xB3n por aceptar" },
         { "Quest in progress", "Qu\xC3\xAA" "te en cours", "Auftrag in Arbeit", "Missione in corso", "Misi\xC3\xB3n en curso" },
         { "Quest completed", "Qu\xC3\xAA" "te termin\xC3\xA9" "e", "Auftrag erledigt", "Missione completata", "Misi\xC3\xB3n completada" },
+        { "Quest to redo", "Qu\xC3\xAA" "te \xC3\xA0 refaire", "Auftrag wiederholbar", "Missione ripetibile", "Misi\xC3\xB3n repetible" },
         { "In the building", "Dans le b\xC3\xA2timent", "Im Geb\xC3\xA4" "ude", "Nell'edificio", "En el edificio" },
     };
     static const int kind[L_N] = { 0, 0, 0, 0, K_CHEST, K_BLUE, K_POT, K_BARREL, K_FURN, 0, K_SHELF };
@@ -1433,7 +1449,7 @@ static void legend_sample(int l, float cx, float cy, float R) {
     case L_EMPTIED: glyph_chest(cx, cy, R, 0x8A8A8A, 0xB0B0B0, 0.6f); break;
     case L_SHELF: glyph_book(cx, cy, R, book_color(0, 0), 1); break;
     case L_RECIPES: glyph_book(cx, cy, R, book_color(1, 0), 1); break;
-    case L_QUEST1: case L_QUEST2: case L_QUEST3: glyph_quest(cx, cy, R, l - L_QUEST1 + 1, 1); break;
+    case L_QUEST1: case L_QUEST2: case L_QUEST3: case L_QUEST4: glyph_quest(cx, cy, R, l - L_QUEST1 + 1, 1); break;
     default:                                                     /* a building's badge */
         rbox(cx, cy, 3.6f * R, 3.0f * R, 1.2f * R, 0xFFF8E0, 0.9f);
         rbox(cx, cy, 3.6f * R - 2, 3.0f * R - 2, 1.2f * R - 2, 0x3A2A1A, 0.92f);
@@ -1457,10 +1473,10 @@ static void draw_legend(void) {
             if (m->furn) has[L_FURN] = 1;
             if (m->furn_done) has[L_EMPTIED] = 1;
             if (m->shelves) has[m->recipes ? L_RECIPES : L_SHELF] = 1;
-            if (m->quests && m->opened >= 1 && m->opened <= 3) has[L_QUEST1 + m->opened - 1] = 1;
+            if (m->quests && m->opened >= 1 && m->opened <= 4) has[L_QUEST1 + m->opened - 1] = 1;
         } else {
             const Spot* b = mark_spot(m->spot);
-            if (b->kind == K_QUEST) { if (m->opened >= 1 && m->opened <= 3) has[L_QUEST1 + m->opened - 1] = 1; }
+            if (b->kind == K_QUEST) { if (m->opened >= 1 && m->opened <= 4) has[L_QUEST1 + m->opened - 1] = 1; }
             else if (b->kind == K_SHELF) { const Book* bk = find_book(g_places[g_here].num, b->idx); has[bk && bk->recipes ? L_RECIPES : L_SHELF] = 1; }
             else if (m->opened) has[L_EMPTIED] = 1;
             else has[b->kind == K_BLUE ? L_BLUE : b->kind == K_POT ? L_POT : b->kind == K_BARREL ? L_BARREL : b->kind == K_FURN ? L_FURN : L_CHEST] = 1;
@@ -1959,7 +1975,7 @@ int mapmarks_update(const uint8_t** rgba) {
                         const Spot* o = g_mark[k].door < 0 ? &h->s[g_mark[k].spot] : NULL;
                         if (o && o->kind == K_QUEST && same_spot(o, b)) break;
                     }
-                    if (k < g_nmark) { if (st < g_mark[k].opened) g_mark[k].opened = st; continue; }
+                    if (k < g_nmark) { if (quest_rank(st) < quest_rank(g_mark[k].opened)) g_mark[k].opened = st; continue; }
                 }
                 add_mark(&m);
             }
@@ -1979,7 +1995,7 @@ int mapmarks_update(const uint8_t** rgba) {
                             if (bk && !bk->dull) { m.shelves++; m.recipes += bk->recipes; }
                         } else if (b->kind == K_QUEST) {
                             int st = quest_state(b->idx);
-                            if (st == 1 || st == 2) { m.quests++; if (!m.opened || st < m.opened) m.opened = st; }   /* a door's opened: its best quest state */
+                            if (st == 1 || st == 2 || st == 4) { m.quests++; if (!m.opened || quest_rank(st) < quest_rank(m.opened)) m.opened = st; }   /* a door's opened: its best quest state */
                         } else if (b->kind == K_FURN) {
                             if (flag_set(b->flag)) m.furn_done++; else m.furn++;
                         } else if (!is_box(b->kind)) {                       /* a pot or a barrel */
@@ -2044,11 +2060,23 @@ int mapmarks_update(const uint8_t** rgba) {
         uint32_t p = rd32(GATHER + 4);
         if (scale > 0.1f && scale < 64 && code[0] && !strncmp((const char*)&g_main_ram[GATHER], code, 4)) {
             load_names(g_fw_language);
+            /* what sparkles on the ground: the game's own sparkles (func_0208f178 makes one per place due when the
+             * field is entered, as many as it has room for; picking one up takes it off, func_0208f3c4). The list's
+             * bits (+4, 21-28) say what was due, not what was made: a spot left without its sparkle showed a gold
+             * star where nothing lay. */
+            uint8_t made[GATHER_MAX];
+            memset(made, 0, sizeof made);
+            {   uint32_t q = rd32(SPARKLES + 0x0C);
+                for (int i = 0; i < 128 && q >= 0x02000000 && q < 0x02400000; i++, q = rd32(q + 0x14)) {
+                    uint32_t v = rd32(q);
+                    if ((v >> 3) < GATHER_MAX) made[v >> 3] |= (uint8_t)(1u << (v & 7));
+                }
+            }
             for (int k = 0; k < GATHER_MAX && p >= 0x02000000 && p < 0x02400000; k++, p = rd32(p + 0x6C)) {
                 uint32_t w0 = rd32(p), w1 = rd32(p + 4), sv = rd32(p + 8);
                 if (sv < 0x02000000 || sv >= 0x02400000) continue;            /* off (not yet in the story...) */
                 uint32_t st = rd32(sv), wait = (st >> 29) & 3, due = (st >> 17) & 0xFF;
-                uint32_t mask = (w1 >> 21) & 0xFF;                            /* sparkling on the ground now (not the save's: see above) */
+                uint32_t mask = ((w1 >> 21) & 0xFF) & made[k];                /* sparkling on the ground now: due, and made (not the save's: see above) */
                 int n = (int)((w1 >> 17) & 15);
                 if (!(st >> 31) || n < 1 || n > 8) continue;
                 mask &= (1u << n) - 1; due &= (1u << n) - 1;
@@ -2219,6 +2247,8 @@ static void draw_icon(uint16_t key, int x0, int y0, int size) {
         }
 }
 
+static uint16_t g_shop_sel_key;
+uint16_t mapmarks_shop_key(void) { return g_shop_sel_key; }
 int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba, int* changed) {
     static uint32_t last_key;
     static int sel;                                               /* the line the hand points at (it blinks: kept while hidden) */
@@ -2242,7 +2272,7 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
             }
         if (white < 6) { lines = 0; break; }
     }
-    if (lines <= 0) { if (last_key) { last_key = 0; memset(g_icons, 0, sizeof g_icons); *changed = 1; } return 0; }
+    if (lines <= 0) { g_shop_sel_key = 0; if (last_key) { last_key = 0; memset(g_icons, 0, sizeof g_icons); *changed = 1; } return 0; }
     for (int i = 0; i < lines; i++) {
         int yellow = 0;
         for (int y = SHOP_Y0 + SHOP_DY * i; y < SHOP_Y0 + SHOP_DY * i + SHOP_DY; y++)
@@ -2253,6 +2283,7 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
         if (yellow >= 6) sel = i;
     }
     if (sel >= lines) sel = lines - 1;
+    g_shop_sel_key = rd16(shop + 0x70 + 2 * (page * SHOP_LINES + sel));
     uint32_t key = 2166136261u;
     for (int i = 0; i < lines; i++) key = (key ^ rd16(shop + 0x70 + 2 * (page * SHOP_LINES + i))) * 16777619u;
     key = (key ^ (uint32_t)lines) * 16777619u;
@@ -2279,6 +2310,59 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
             }
     }
     return 1;
+}
+
+/* An equipment's stats (data/prm/itemdt_<c>.gp2, one per slot): each file a table
+ * of 32-byte records (+0x14 the item's key; +8 a u32 whose bits 12..23 are its stats'
+ * record's number, counted from the file's first), then the stats' records, 32 bytes
+ * of bit fields: +0 the vocations that can wear it (bit voc - 1), attack at bit 32,
+ * defence 42, block (tenths of a %) 64, deftness 96, agility 106, magical might 116,
+ * magical mending 128, max HP 138, max MP 148, 10 bits each, signed. (Found against
+ * the game's own figures: 70 items, every one right.) */
+typedef struct { uint16_t key, jobs; int8_t slot; int16_t st[EQ_N]; } Equip;
+static Equip* g_eq; static int g_neq = -1;
+static int sbits(const uint8_t* r, int off, int w) {
+    uint32_t v = 0;
+    for (int b = 0; b < w; b++) v |= (uint32_t)((r[(off + b) >> 3] >> ((off + b) & 7)) & 1) << b;
+    return v >> (w - 1) ? (int)v - (1 << w) : (int)v;
+}
+static void load_equip(void) {
+    static const char CAT[8] = { 'w', 'b', 's', 'h', 'a', 'u', 'l', 'd' };   /* (the slots: weapon, body, shield, head, arms, legs, feet, accessory) */
+    static const int OFF[EQ_N] = { 32, 42, 96, 106, 116, 128, 138, 148, 64 }, WID[EQ_N] = { 10, 10, 10, 10, 12, 10, 10, 10, 10 };
+    g_neq = 0;
+    for (int c = 0; c < 8; c++) {
+        char path[40], name[40]; uint32_t n = 0, sz = 0;
+        snprintf(path, sizeof path, "data/prm/itemdt_%c.gp2", CAT[c]);
+        snprintf(name, sizeof name, "itemdt_%c_en.nat", CAT[c]);
+        const uint8_t* pack = rom_file(path, &n);
+        uint8_t* b = pack ? gpc_file(pack, n, name, &sz) : NULL;
+        if (!b || sz < 16) { free(b); continue; }
+        uint32_t cnt = le16(b), t = 0x10 + 32 * cnt, base = 0xFFFFFFFF;
+        if (t > sz) { free(b); continue; }
+        for (uint32_t i = 0; i < cnt; i++) { uint32_t g = (le32(b + 0x10 + 32 * i + 8) >> 12) & 0xFFF; if (g < base) base = g; }
+        Equip* e = realloc(g_eq, sizeof(Equip) * (size_t)(g_neq + (int)cnt));
+        if (!e) { free(b); continue; }
+        g_eq = e;
+        for (uint32_t i = 0; i < cnt; i++) {
+            const uint8_t* r = b + 0x10 + 32 * i;
+            uint32_t row = ((le32(r + 8) >> 12) & 0xFFF) - base, at = t + 32 * row;
+            if (at + 32 > sz) continue;
+            Equip* q = &g_eq[g_neq++];
+            q->key = le16(r + 0x14); q->slot = (int8_t)c; q->jobs = le16(b + at);
+            for (int k = 0; k < EQ_N; k++) q->st[k] = (int16_t)sbits(b + at, OFF[k], WID[k]);
+        }
+        free(b);
+    }
+}
+int romdata_equip(uint16_t key, int* slot, int16_t st[EQ_N], uint16_t* jobs) {
+    if (g_neq < 0) load_equip();
+    for (int i = 0; key && i < g_neq; i++) if (g_eq[i].key == key) {
+        if (slot) *slot = g_eq[i].slot;
+        if (st) memcpy(st, g_eq[i].st, sizeof g_eq[i].st);
+        if (jobs) *jobs = g_eq[i].jobs;
+        return 1;
+    }
+    return 0;
 }
 
 /* The bag (Items: the bag): its items' keys, u16 each in the order its list
@@ -2481,3 +2565,34 @@ uint8_t* romdata_gpc_file(const uint8_t* d, uint32_t n, const char* name, uint32
 int romdata_rec_next(const uint8_t* b, uint32_t end, uint32_t* p, Rec* r) { return rec_next(b, end, p, r); }
 void romdata_clean_name(const char* s, char* out, size_t cap) { clean_name(s, out, cap); }
 const char* romdata_item_name(uint16_t key) { load_names(g_fw_language); return item_name(key); }
+/* a name folded for matching: lower case, accents off (\xC3\x89pée = épée = epee), no spaces,
+ * apostrophes, dots or dashes (written one way or another); its last letter before a dot: an
+ * abbreviation ("Épée en acier in." for a long name) */
+static int ik_fold(const char* s, char* out, int max, int* abbrev) {
+    int n = 0; if (abbrev) *abbrev = 0;
+    static const char lat[] = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";   /* (U+00E0..U+00FF; the capitals U+00C0..U+00DF the same) */
+    for (const uint8_t* p = (const uint8_t*)s; *p && n < max - 1; p++) {
+        if (p[0] == 0xE2 && p[1] == 0x80 && (p[2] == 0x99 || p[2] == 0x98)) { p += 2; continue; }   /* (a typographic apostrophe) */
+        if (*p == '.') { if (abbrev && !p[1]) *abbrev = 1; continue; }
+        if (*p == ' ' || *p == '\'' || *p == '-') continue;
+        if (p[0] == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) { int c = (p[1] & 0x1F); out[n++] = lat[c]; p++; continue; }
+        if (p[0] == 0xC5 && (p[1] == 0x92 || p[1] == 0x93)) { out[n++] = 'o'; if (n < max - 1) out[n++] = 'e'; p++; continue; }   /* (œ) */
+        out[n++] = (char)(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
+    }
+    out[n] = 0;
+    return n;
+}
+uint16_t romdata_item_key(const char* name) {                   /* an item by its name, as the game shows it (case, accents and spaces aside): 0 none */
+    if (!name || !name[0]) return 0;
+    load_names(g_fw_language);
+    char want[96], got[96]; int ab = 0;
+    int n = ik_fold(name, want, sizeof want, &ab);
+    if (!n) return 0;
+    uint16_t pre = 0; int npre = 0;
+    for (int i = 0; i < g_nnames; i++) {
+        ik_fold(g_names[i].name, got, sizeof got, NULL);
+        if (!strcmp(want, got)) return g_names[i].key;
+        if (ab && n >= 4 && !strncmp(want, got, (size_t)n)) { pre = g_names[i].key; npre++; }   /* (an abbreviation: the one name it starts) */
+    }
+    return npre == 1 ? pre : 0;
+}
