@@ -2353,6 +2353,12 @@ static void bag_pieces(GlPresent* v) {
 
 static void xmenu_pieces(GlPresent* v);
 static void skill_pieces(GlPresent* v, int ww, int wh);
+/* a shop's table (maquette-marchand-v3), in the place of the game's panel of
+ * who can equip the chosen item: each of the party, every stat the item (or
+ * what they wear in its place) changes, before -> after (shop_table()) */
+typedef struct { int n, nc, col[4], can[4], known[4][4], cur[4][4], dlt[4][4]; char name[4][40]; } ShopTab;
+static ShopTab g_stab; static int g_stab_ok, g_shop_held[2];   /* (the game's "held" panel: its left and right x; 0: not found) */
+static void shop_pieces(GlPresent* v, int ww, int wh, float x0, float k, float y0, float y1);
 extern int g_comp_has3d;
 static int xm_field(void) { return in_adventure(); }   /* (not on the title: its own menus, its own picture) */
 /* Attributes, modern (as the menus' windows): on one dark window, the
@@ -3564,13 +3570,18 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
              * over the field, which stays whole */
             small[0] = small[1] = small[2] = small[3] = 0;
             float L = (float)g_shop_cut, L2 = (float)g_shop_cut2, dh = SHOP_TH + 2 * SHOP_PAD, gap = SHOP_GAP;   /* (the description's window from the start: its text once the card shows) */
-            float k = 192.0f / (192.0f - (L2 - L) + dh + 2 * gap), x = (v->cw - 256 * k) / 2;   /* (the rows between the list and the panels left out) */
+            int tab = g_stab_ok && g_shop_held[1] && v->npiece + 64 <= GL_MAX_PIECES;   /* (our table: under it, our keys' bar) */
+            float kb = tab ? 20 : 0;
+            float k = 192.0f / (192.0f - (L2 - L) + dh + 2 * gap + kb), x = (v->cw - 256 * k) / 2;   /* (the rows between the list and the panels left out) */
             float* q = v->piece[v->npiece++];
             q[4] = 3; q[5] = 0; q[6] = 0; q[7] = 256; q[8] = L;
             q[0] = x; q[1] = 0; q[2] = 256 * k; q[3] = L * k;
-            q = v->piece[v->npiece++];
-            q[4] = 3; q[5] = 0; q[6] = L2; q[7] = 256; q[8] = 192 - L2;
-            q[0] = x; q[1] = 192 - (192 - L2) * k; q[2] = 256 * k; q[3] = (192 - L2) * k;
+            if (tab) shop_pieces(v, ww, wh, x, k, 192 - (192 - L2 + kb) * k, 192 - kb * k);
+            else {
+                q = v->piece[v->npiece++];
+                q[4] = 3; q[5] = 0; q[6] = L2; q[7] = 256; q[8] = 192 - L2;
+                q[0] = x; q[1] = 192 - (192 - L2) * k; q[2] = 256 * k; q[3] = (192 - L2) * k;
+            }
             {   /* the window: its panel, its line as thin as the list's (one of the list's pixels), no dark edge round it */
                 float wx = x + 8 * k, wy = (L + gap) * k, ww = 240 * k, wh = dh * k, t = fmaxf(k, 0.75f);
                 q = v->piece[v->npiece++]; q[9] = 16; q[0] = wx; q[1] = wy; q[2] = ww; q[3] = wh;
@@ -5632,6 +5643,63 @@ static void pop_update(int a_on_top) {
  * become the items' icons, and the screen is laid out as one column
  * (canvas_layout_for()); the row under the list: the first one below
  * y 100 with nothing of the 2D across it (the page number is just above). */
+static void shop_table(void) {
+    g_stab_ok = 0;
+    uint16_t key = mapmarks_shop_key(), jobs = 0; int slot = -1; int16_t nw[EQ_N];
+    if (!key || !romdata_equip(key, &slot, nw, &jobs) || slot < 0 || slot > 7) return;
+    /* who can equip it: the item's card on the top screen (its jobs' signs), else the ROM's jobs (not a weapon's, a shield's: all) */
+    uint8_t keep[12], sl[12]; int keep_item = g_card_item, card = 0;
+    memcpy(keep, g_eq_slot, 12);
+    if (card_page(g_engine_out[1]) && !g_card_item) { card_slots(g_engine_out[1]); for (int i = 0; i < 12; i++) card += g_eq_slot[i] != 0; }
+    memcpy(sl, g_eq_slot, 12); memcpy(g_eq_slot, keep, 12); g_card_item = keep_item;
+    /* the party, in the game's order (skill_page()'s) */
+    uint32_t rec[4], ord[4]; int nrec = 0, used[4] = { 0 }, no = 0;
+    for (int i = 0; i < 4; i++) {
+        uint32_t r = 0x0F3888 + 0x964 * (uint32_t)i, vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+        if (g_main_ram[r] >= 0x20 && vc < 13) rec[nrec++] = r;
+    }
+    for (int s8 = 0; s8 < 4; s8++) {
+        const char* n8 = (const char*)&g_main_ram[0x0FB258 + 0x34 * s8];
+        if (!n8[0]) continue;
+        for (int i = 0; i < nrec; i++) if (!used[i] && !strncmp(n8, (const char*)&g_main_ram[rec[i]], 12)) { used[i] = 1; ord[no++] = rec[i]; break; }
+    }
+    for (int i = nrec - 1; i >= 0; i--) if (!used[i]) ord[no++] = rec[i];
+    if (!no) return;
+    /* the columns: the item's stats, then those of what the party wears in its place (the main one first: a weapon's attack, else defence) */
+    static const int ORDER[EQ_N] = { EQ_ATK, EQ_DEF, EQ_MIGHT, EQ_MEND, EQ_AGI, EQ_DEX, EQ_HP, EQ_MP, EQ_BLOCK };
+    int16_t old[4][EQ_N]; memset(old, 0, sizeof old);
+    for (int m = 0; m < no; m++) {
+        uint16_t ok; memcpy(&ok, &g_main_ram[(ord[m] + 0x2E0 + 0x2C * (uint32_t)slot) & (MAIN_RAM_SIZE - 1)], 2);
+        if (ok && ok != 0xFFFF) romdata_equip(ok, NULL, old[m], NULL);
+    }
+    ShopTab t; memset(&t, 0, sizeof t);
+    int main_st = slot == 0 ? EQ_ATK : EQ_DEF;
+    t.col[t.nc++] = main_st;
+    for (int pass = 0; pass < 2; pass++)
+        for (int j = 0; j < EQ_N && t.nc < 4; j++) {
+            int st = ORDER[j], any = 0;
+            if (st == main_st) continue;
+            if (pass == 0) any = nw[st] != 0;
+            else for (int m = 0; m < no; m++) any |= old[m][st] != 0;
+            for (int c = 0; c < t.nc; c++) if (t.col[c] == st) any = 0;
+            if (any) t.col[t.nc++] = st;
+        }
+    for (int m = 0; m < no; m++) {
+        uint32_t r = ord[m], vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+        char raw[24]; memcpy(raw, &g_main_ram[r], 16); raw[16] = 0;
+        romdata_clean_name(raw, t.name[m], sizeof t.name[m]);
+        if (card && vc >= 1 && vc <= 12) t.can[m] = sl[vc - 1] == 2;
+        else if (slot != 0 && slot != 2 && (jobs & 0xFFF) && vc >= 1 && vc <= 12) t.can[m] = (jobs >> (vc - 1)) & 1;
+        else t.can[m] = 1;
+        for (int c = 0; c < t.nc; c++) {
+            int st = t.col[c], off = st == EQ_ATK ? 0x34 : st == EQ_DEF ? 0x36 : st == EQ_AGI ? 0x38 : st == EQ_HP ? 0x30 : st == EQ_MP ? 0x32 : 0;
+            t.dlt[m][c] = nw[st] - old[m][st];
+            if (off) { uint16_t v16; memcpy(&v16, &g_main_ram[(r + (uint32_t)off) & (MAIN_RAM_SIZE - 1)], 2); t.cur[m][c] = v16; t.known[m][c] = v16 < 2000; }
+        }
+    }
+    t.n = no;
+    g_stab = t; g_stab_ok = 1;
+}
 static void shop_update(int a_on_top) {
     int side = 0, ok = top_page_wide() && g_gl && !a_on_top && g_comp_has3d && gl_wide_shown(&side) == 1;   /* (not waiting for the item's card: the list shows first) */
     const uint8_t* rgba; int changed;
@@ -5658,6 +5726,16 @@ static void shop_update(int a_on_top) {
      * edges: a pixel of them where the field or a window's grey edge is above
      * and under it becomes that */
     uint32_t* px = g_engine_out[0];
+    g_shop_held[0] = g_shop_held[1] = 0;
+    if (g_shop && g_shop_cut2 > g_shop_cut) {                     /* the panels' top line: the widest gap in it, the "held" panel after it */
+        int y = g_shop_cut2, best = 0, at = 0, run = 0, last = 0;
+        for (int x = 8; x < 250; x++) {
+            int line = (g_comp_info[(y * 256 + x) * 4] & 3) == 0;
+            if (line) { if (run > best && last) { best = run; at = x; } run = 0; last = x; } else run++;
+        }
+        if (best >= 2 && at > 120 && last > at + 30) { g_shop_held[0] = at; g_shop_held[1] = last + 1; }
+    }
+    if (g_shop) shop_table(); else g_stab_ok = 0;
     for (int y = g_shop_cut2 + 1; g_shop && y < 191; y++)
         for (int x = 0; x < 256; x++) {
             int i = y * 256 + x, u = i - 256, d = i + 256, mu = g_comp_info[u * 4] & 3;
@@ -6368,6 +6446,81 @@ static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, flo
         if (px >= 0) modern_window(v, q[0], q[1], q[2], q[3]);
     }
     return shown ? wu * U / C : 0;
+}
+/* a shop's table (maquette-marchand-v3), where the game's panel of who can
+ * equip the item was (y0..y1 on the canvas; the list's column at x0, its
+ * scale k): one window, who at the left, a column for each stat the item
+ * changes (before -> after, the after green if more, red if less; the change
+ * alone where the stat's total isn't known), "can't equip" across a row; the
+ * game's "held" panel beside it; our keys' bar under them */
+static void shop_pieces(GlPresent* v, int ww, int wh, float x0, float k, float y0, float y1) {
+    const ShopTab* t = &g_stab;
+    const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2, f = k / C;
+#define MX(c) (((c) - mid) / C + 966)
+#define MY(c) (((c) - oy) / C)
+    const uint32_t WHITE = 0xF2F2F2, GREY = 0x9EA2AA, LABEL = 0xB4B8BF, GREEN = 0x78E878, RED = 0xFF6868, SEP = 0xA0A0A0;
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    static const char* const HEAD[EQ_N][5] = {
+        { "Attack", "Attaque", "Angriff", "Attacco", "Ataque" },
+        { "Defence", "D\xC3\xA9" "fense", "Abwehr", "Difesa", "Defensa" },
+        { "Deftness", "Dext\xC3\xA9rit\xC3\xA9", "Geschick", "Destrezza", "Destreza" },
+        { "Agility", "Agilit\xC3\xA9", "Tempo", "Agilit\xC3\xA0", "Agilidad" },
+        { "Magic might", "Puiss. mag.", "Magiekraft", "Forza mag.", "Poder m\xC3\xA1g." },
+        { "Magic mend", "Soin mag.", "Heilkraft", "Cura mag.", "Curaci\xC3\xB3n" },
+        { "Max HP", "PV max", "Max. LP", "PV max", "PV m\xC3\xA1x." },
+        { "Max MP", "PM max", "Max. MP", "PM max", "PM m\xC3\xA1x." },
+        { "Block", "Parade", "Parade", "Parata", "Bloqueo" } };
+    static const char* const CANT[5] = { "Can't equip it", "Ne peut pas l'\xC3\xA9quiper", "Nicht ausr\xC3\xBCstbar", "Non equipaggiabile", "No puede equiparlo" };
+    static const char* const BUY[5] = { "Buy", "Acheter", "Kaufen", "Compra", "Comprar" };
+    static const char* const BACK[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
+    static const char* const PICK[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
+    float hw = (float)(g_shop_held[1] - g_shop_held[0] + 2), NW = 56, CW = t->nc <= 2 ? 64 : 56, TW = NW + t->nc * CW, tot = TW + 3 + hw;
+    if (tot < 240) { NW += 240 - tot; TW += 240 - tot; tot = 240; }
+    float X = x0 + (128 - tot / 2) * k, H = (y1 - y0) / k, HH = 15, RR = (H - HH - 2) / 4;
+    /* the game's "held" panel, beside ours */
+    float* q = v->piece[v->npiece++];
+    q[4] = 3; q[5] = (float)g_shop_held[0] - 1; q[6] = (float)g_shop_cut2; q[7] = hw; q[8] = 192.0f - (float)g_shop_cut2;
+    q[0] = X + (TW + 3) * k; q[1] = y0; q[2] = hw * k; q[3] = y1 - y0;
+    modern_window(v, X, y0, TW * k, y1 - y0);
+    text_page_font("Nunito.ttf", 1); PG_K = 1.0f; g_pg_yk = 0.57f;
+#define DX(u) MX(X + (u) * k)
+#define DY(u) MY(y0 + (u) * k)
+    for (int c = 0; c < t->nc; c++) {                              /* the headers, a line under them, light lines between the columns */
+        float m = NW + CW * (c + 0.5f);
+        pg_text(DX(m), DY(HH / 2 + 0.5f), 9.5f * f, LABEL, 1, HEAD[t->col[c]][lg]);
+        if (c) pg_box(DX(NW + CW * c), DY(3), 1.2f * f / 5, (HH - 3) * f, SEP, 0.35f);
+    }
+    pg_box(DX(4), DY(HH), (TW - 8) * f, fmaxf(1.0f, 0.75f / C), 0x8A8F98, 1);
+    for (int i = 0; i < t->n && i < 4; i++) {
+        float cy = HH + 1 + RR * (i + 0.5f);
+        pg_text(DX(6), DY(cy), 10.5f * f, WHITE, 0, t->name[i]);
+        if (!t->can[i]) { pg_text(DX(NW + (TW - NW) / 2), DY(cy), 9 * f, GREY, 1, CANT[lg]); continue; }
+        for (int c = 0; c < t->nc; c++) {
+            float m = NW + CW * (c + 0.5f);
+            int d = t->dlt[i][c];
+            uint32_t col = d > 0 ? GREEN : d < 0 ? RED : WHITE;
+            char a[16], b[16];
+            if (c) pg_box(DX(NW + CW * c), DY(cy - RR / 2 + 2), 1.2f * f / 5, (RR - 4) * f, SEP, 0.35f);
+            if (t->known[i][c]) {
+                snprintf(a, sizeof a, "%d", t->cur[i][c]); snprintf(b, sizeof b, "%d", t->cur[i][c] + d);
+                pg_text(DX(m - 4), DY(cy), 10 * f, WHITE, 2, a);
+                pg_tri(DX(m - 2.2f), DY(cy), 5.5f * f, 1, WHITE);
+                pg_text(DX(m + 4), DY(cy), 10 * f, col, 0, b);
+            } else {
+                if (d) snprintf(a, sizeof a, "%+d", d); else snprintf(a, sizeof a, "0");
+                pg_text(DX(m), DY(cy), 10 * f, d ? col : GREY, 1, a);
+            }
+        }
+    }
+    {   /* our keys' bar, under them */
+        PgKey kk[3] = { { { CA_A, -1 }, BUY[lg] }, { { CA_B, -1 }, BACK[lg] }, { { CA_UP, CA_DOWN }, PICK[lg] } };
+        pg_keybar(v, C, mid, oy, DX(0), MY(y1 + 3 * k), kk, 3, 26);
+    }
+    pg_show(v, ww, wh, C, mid, oy);
+#undef DX
+#undef DY
+#undef MX
+#undef MY
 }
 /* a sign drawn beside the game's letters (a job's, a weapon's: not a letter):
  * the box of the bright pixels, outside the letters' boxes, in [x0, x1) x [y0, y1); 0 none */
