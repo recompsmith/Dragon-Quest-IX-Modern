@@ -7587,7 +7587,7 @@ static void voc_confirm(GlPresent* v, int ww, int wh, int eb) {
             int n = 0; while (d[n] && d[n] == e2[n]) n++;
             if (n > best) { best = n; ch = i; }
         }
-        if (best < 16) ch = -1;
+        if (best < 32) ch = -1;
         if (ch < 0 && g_voc_sel >= 0 && g_voc_sel < g_voc_n && !g_voc[g_voc_sel].desc[0]) ch = g_voc_sel;   /* (its description never seen: the one last shown) */
     }
     const char* title = ch >= 0 && ch < g_voc_n ? g_voc[ch].name : "";
