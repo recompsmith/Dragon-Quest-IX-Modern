@@ -175,6 +175,7 @@ static int g_cc_step, g_cc_topeng, g_cc_fade, g_cc_fade_kb;      /* the creation
 static void cc_take_back(const uint32_t* tp);
 static int g_cc_n, g_cc_box[2][4];                               /* widescreen, the character's creation: its windows on the touch screen (creation_update): x, y, w, h */
 static int g_cc_at[2][2];                                         /* ...where each goes in the pop-up (DS pixels; as on the touch screen, but for Patty's last question) */
+static int g_cc_msg, g_cc_held;                                   /* ...the game's message over the keyboard (the name refused: g_cc_box[0] its text box); the last pop-ups kept a few frames (creation_update) */
 static int g_name_typing = 1;                                     /* Modern > Type the name with the keyboard (on by default since settings_version 5) (the character's creation: name_typing_step()) */
 static uint32_t g_type_q[64]; static int g_type_n;                /* ...the letters typed, not yet pressed on the game's keyboard ('\b' erase, '\n' OK) */
 static int g_tap_x, g_tap_y, g_tap_frames, g_tap_wait, g_tap_tries;   /* ...the game's key being pressed, for how long; then the frames to wait */
@@ -3117,6 +3118,25 @@ static int cc_extent(int screen_top, int x0, int y0, int x1, int y1, int* ex0, i
     *ex0 = a; *ex1 = b + 1;
     return 1;
 }
+/* ...all the letters' box (a message's lines: its last full stop too), the same way (HD letters: 13 rows) */
+static int cc_ink(int screen_top, int x0, int y0, int x1, int y1, int* e) {
+    int eng = screen_top ? g_cc_topeng : !g_cc_topeng, a = 256, b = -1, t = 192, u = -1;
+    const uint32_t* px = g_engine_out[eng];
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        uint32_t c = px[y * 256 + x];
+        if (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) > 450) { if (x < a) a = x; if (x > b) b = x; if (y < t) t = y; u = y; }
+    }
+    const HdGlyph* gl = NULL; int ng = g_hdtext_on ? hdtext_glyphs(eng, &gl) : 0;
+    for (int i = 0; i < ng; i++) if (gl[i].y >= y0 - 2 && gl[i].y < y1 && gl[i].x >= x0 && gl[i].x < x1) {
+        if (gl[i].x < a) a = gl[i].x;
+        if (gl[i].x + gl[i].w + 2 > b) b = gl[i].x + gl[i].w + 2;
+        if (gl[i].y < t) t = gl[i].y;
+        if (gl[i].y + 13 > u) u = gl[i].y + 13;
+    }
+    if (b < a || u < t) return 0;
+    e[0] = a < x0 ? x0 : a; e[1] = b + 1 > x1 ? x1 : b + 1; e[2] = t < y0 ? y0 : t; e[3] = u + 1 > y1 ? y1 : u + 1;
+    return 1;
+}
 enum { CC_ROW0 = 46, CC_RH = 16 };                                /* the character screen's list: its rows */
 /* ...its columns: where each step's name starts (after its number), the colons' column, what was chosen
  * after it. They move with the language (Italian's longer names: further left, the colons further
@@ -3202,7 +3222,20 @@ static void creation_pieces(GlPresent* v, int ww, int wh) {
         int a, b, ry_ds = CC_ROW0 + (step - 1) * CC_RH;
         if (cc_extent(1, g_cc_lab_x, ry_ds, g_cc_lab_x1, ry_ds + 14, &a, &b)) bestiary_piece(v, 0, (float)a - 1, (float)ry_ds, (float)(b - a) + 2, 14, 3, l.px, l.head_y - 4 * C - 14 * 1.05f, 1.05f);
     }
-    if (g_cc_n && step == 9) {                                    /* the last question: its words big across the right, Yes / No under them */
+    if (g_cc_msg) {                                               /* the game's message (the name refused): its words in our window, in the panel under the step's name */
+        const int* b = g_cc_box[0]; int ex[4] = { b[0] + 4, b[0] + b[2] - 4, b[1] + 4, b[1] + 18 };
+        cc_ink(0, b[0], b[1], b[0] + b[2], b[1] + b[3], ex);
+        int a = ex[0] - 2, e = ex[1] + 2, t = ex[2] - 2, u = ex[3] + 2;                          /* (a letter's shadow, an HD letter a little bigger than its box) */
+        if (a < b[0]) a = b[0];
+        if (e > b[0] + b[2]) e = b[0] + b[2];
+        if (t < b[1]) t = b[1];
+        if (u > b[1] + b[3]) u = b[1] + b[3];
+        float pad = 14 * C, x0 = l.px - 24 * C, w = v->cw - 24 * C - x0;   /* (a little wider than the panel, not over the character) */
+        float k = fminf(0.85f, (w - 2 * pad) / (float)(e - a));
+        float wh = (float)(u - t) * k + 2 * pad, y0 = l.head_y + 24 * C;
+        modern_window(v, x0, y0, w, wh);
+        bestiary_piece(v, 1, (float)a, (float)t, (float)(e - a), (float)(u - t), 3, x0 + (w - (float)(e - a) * k) / 2, y0 + pad, k);
+    } else if (g_cc_n && step == 9) {                                    /* the last question: its words big across the right, Yes / No under them */
         const int* yn = g_cc_box[0], *tb = g_cc_box[1];
         float x0 = l.cx + 95 * C, w = v->cw - 32 * C - x0, kt = fminf(0.75f, w / (float)tb[2]), ky = 0.85f;
         float* q = v->piece[v->npiece++];
@@ -3247,8 +3280,8 @@ static void creation_pieces(GlPresent* v, int ww, int wh) {
             }
         }
     }
-    /* the keys, the game's words for them: L R Pivot under the character, A and B at the bottom right */
-    {   const float kh = 24 * C, kw = 0.62f, by = v->ch - 18 * C - kh;
+    /* the keys, the game's words for them: L R Pivot under the character, A and B at the bottom right (not under the game's message: its words there) */
+    if (!g_cc_msg) {   const float kh = 24 * C, kw = 0.62f, by = v->ch - 18 * C - kh;
         int a, b;
         float x = v->cw - 30 * C;
         if (cc_extent(0, 209, 166, 246, 181, &a, &b)) {           /* B: back */
@@ -5277,9 +5310,10 @@ static int card_page(const uint32_t* px) {
  * in them (g_cc_box: the choices or the name's keyboard, and the
  * name above it), popped up over the big screen (canvas_layout_for()). None
  * once the name is done (OK) or outside the creation. */
-static void creation_update(int a_on_top) {
+static int g_cc_title_ok;                                         /* (creation_detect: the character screen's title window seen this frame) */
+static void creation_detect(int a_on_top) {
     static uint64_t asked; static uint32_t lit; uint32_t now = 0;  /* (the last question seen: its frame, how bright the backdrop was) */
-    g_cc_n = 0; g_cc_step = 0; g_cc_fade = 0; g_cc_fade_kb = 0;
+    g_cc_n = 0; g_cc_step = 0; g_cc_fade = 0; g_cc_fade_kb = 0; g_cc_msg = 0; g_cc_title_ok = 0;
     int side = 0;
     if (!g_gl || !(WIDE_GL && g_wide && !g_side_by_side && !(g_two && !g_single)) || !g_minimap || g_small_blank) return;
     if (gl_wide_shown(&side) != 0) return;
@@ -5301,6 +5335,7 @@ static void creation_update(int a_on_top) {
         }
 #undef TP_SUM
         g_cc_topeng = a_on_top ? 0 : 1;
+        g_cc_title_ok = 1;
         cc_take_back(tp);
     }
     int lp = CC_SUM(6, 100);                                      /* the parchment: about 520 when bright (260 greyed under Patty's last question) */
@@ -5331,6 +5366,24 @@ static void creation_update(int a_on_top) {
         if (!(r * 100 > b * 140 && CC_SUM(probe[i][0], probe[i][1]) * 100 > lp * 70)) parchment = 0;   /* (warm, as bright as the rim) */
     }
     if (!parchment) {
+        /* The game's message over the keyboard (the name refused: "Sorry, but that name
+         * isn't allowed."): its text box along the bottom of the touch screen, dark from
+         * side to side, the parchment still bright at the right (not Patty's last
+         * question, its Yes / No there): our page stays, the message in our window */
+        uint32_t c = px[100 * 256 + 249];
+        int r = (c >> 16) & 255, b = c & 255, dark = 0, y0 = 186;
+        for (int x = 8; x < 248; x++) dark += CC_SUM(x, 186) < dark_below;
+        while (y0 > 40 && CC_SUM(8, y0 - 1) < dark_below && CC_SUM(247, y0 - 1) < dark_below) y0--;   /* (up its inside's margins to its top edge) */
+        if (r * 100 > b * 140 && CC_SUM(249, 100) * 100 > lp * 70 && dark >= 230 && y0 < 150 && y0 > 40) {
+            int y1 = 186;
+            while (y1 < 191 && CC_SUM(8, y1 + 1) < dark_below) y1++;
+            int tb[4] = { 7, y0, 242, y1 + 1 - y0 };
+            memcpy(g_cc_box[0], tb, sizeof tb);
+            g_cc_at[0][0] = tb[0]; g_cc_at[0][1] = tb[1];
+            g_cc_n = 1; g_cc_msg = 1;
+            if (!g_cc_step) g_cc_step = 8;
+            return;
+        }
         /* Patty's last question ("Add this character...?"): the game's text box
          * along the bottom and Yes / No at the right over the keyboard, greyed: those
          * two pop up alone (on No the keyboard comes back, and with it its pop-up) */
@@ -5400,6 +5453,26 @@ static void creation_update(int a_on_top) {
 #undef CC_WIN
 #undef CC_SUM
 }
+/* creation_detect(), and while the creation is on screen (its title window there, no
+ * fade) a frame or a few where its windows aren't found (a message opening or closing
+ * over them): the last ones kept, never a frame of the DS screens between two of ours */
+static void creation_update(int a_on_top) {
+    static int n, step, msg, box[2][4], at[2][2]; static uint64_t seen;
+    creation_detect(a_on_top);
+    g_cc_held = 0;
+    if (g_cc_fade || !g_cc_title_ok) { seen = 0; return; }
+    if (g_cc_n && g_cc_step) {
+        n = g_cc_n; step = g_cc_step; msg = g_cc_msg; memcpy(box, g_cc_box, sizeof box); memcpy(at, g_cc_at, sizeof at);
+        seen = g_frame;
+        return;
+    }
+    uint16_t ma, mb; memcpy(&ma, &g_io[0x6C], 2); memcpy(&mb, &g_io[0x106C], 2);
+    int fading = ((ma >> 14) && (ma & 31)) || ((mb >> 14) && (mb & 31));
+    if (seen && g_frame - seen <= 20 && !fading) {
+        g_cc_n = n; g_cc_step = step; g_cc_msg = msg; memcpy(g_cc_box, box, sizeof box); memcpy(g_cc_at, at, sizeof at);
+        g_cc_held = 1;
+    }
+}
 
 /* Modern > Type the name with the keyboard: while the name's keyboard pops
  * up (creation_update: the name, then the keyboard), each letter typed on
@@ -5408,7 +5481,7 @@ static void creation_update(int a_on_top) {
  * in touch screen pixels: the letters (a..z, or A..Z after Shift (one letter)
  * or Caps (until pressed again)), the accents (A with an accent) and the signs
  * (@). Which one shows is read from the picture before each press. */
-static int name_typing_active(void) { return g_name_typing && g_cc_n == 2 && g_cc_box[1][3] > 80; }
+static int name_typing_active(void) { return g_name_typing && g_cc_n == 2 && g_cc_box[1][3] > 80 && !g_cc_msg && !g_cc_held; }
 typedef struct { int page, upper, x, y; } TypeKey;               /* page 0 the letters, 1 the accents, 2 the signs; upper: 1 needs A..Z, 0 a..z, -1 either */
 static int type_key_for(uint32_t c, TypeKey* k) {
     static const uint32_t row0[] = { '1','2','3','4','5','6','7','8','9','0','-','=' };
