@@ -9136,13 +9136,15 @@ static void lobby_window(void) {
     }
 }
 
+static void pad_device_event(const SDL_Event* e);
 static void lobby_hook(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
         if (e.type == SDL_EVENT_QUIT) exit(0);
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+        if (e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) { pad_device_event(&e); continue; }   /* (a controller plugged in or out while waiting: kept track of, not lost for the game) */
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !key_from_pad(e.key.timestamp)) {   /* (not Steam's Escape for B: "Stop and play alone?") */
             SDL_Scancode k = e.key.scancode;
             SessionInfo si; session_info(&si);
             if (k == SDL_SCANCODE_ESCAPE) { if (si.state == 5) restart_with(NULL); else if (ask_yes("Cancel", "Stop and play alone? The game restarts.", "Stop")) restart_with(NULL); }
@@ -9984,17 +9986,21 @@ static void handle_events(void) {
             }
             if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED && g_opt.actual) { update_actual(); if (!g_fullscreen) layout_window(); }
             break;
-        case SDL_EVENT_GAMEPAD_ADDED:
-            if (!g_pad) { g_pad = SDL_OpenGamepad(e.gdevice.which); controls_pad_detect(g_pad); }
-            g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);                                   /* (its buttons as they are now, not pressed, for 20 frames (a driver's first report can come late): a shortcut given to one held or resting pressed (a trigger)
-                                                                  * at plugging in, Modern / Classic say, no longer fires by itself) */
-            break;
-        case SDL_EVENT_GAMEPAD_REMOVED:
-            if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = NULL;
-                if (!g_pad) g_pad = first_gamepad();   /* another one still plugged in */
-                controls_pad_detect(g_pad); g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);
-            }
-            break;
+        case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED: pad_device_event(&e); break;
+        }
+    }
+}
+
+/* a controller plugged in or out (handle_events(), and the session's lobby: lobby_hook()) */
+static void pad_device_event(const SDL_Event* e) {
+    if (e->type == SDL_EVENT_GAMEPAD_ADDED) {
+        if (!g_pad) { g_pad = SDL_OpenGamepad(e->gdevice.which); controls_pad_detect(g_pad); }
+        g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);   /* (its buttons as they are now, not pressed, for 20 frames; a shortcut only once seen let go: one held or resting pressed (a trigger) at plugging in, Modern / Classic say, fires nothing) */
+    } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        if (g_pad && SDL_GetGamepadID(g_pad) == e->gdevice.which) {
+            SDL_CloseGamepad(g_pad); g_pad = NULL;
+            g_pad = first_gamepad();                                 /* another one still plugged in */
+            controls_pad_detect(g_pad); g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);
         }
     }
 }
@@ -10010,6 +10016,9 @@ void frontend_frame(void) {
     { extern double g_t2d_ms; static double last; pr->d2 = (float)(g_t2d_ms - last); last = g_t2d_ms; }
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
+    if (g_pad && !SDL_GamepadConnected(g_pad)) {                  /* (gone without our hearing of it (an event lost): another one, if any) */
+        SDL_CloseGamepad(g_pad); g_pad = first_gamepad(); controls_pad_detect(g_pad); g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);
+    }
     if (g_win) {
         const bool* ks = SDL_GetKeyboardState(NULL);
         if (name_typing_active()) {                           /* typing the name: the keys that type aren't the game's buttons */
@@ -10056,6 +10065,12 @@ void frontend_frame(void) {
             static int select_for;
             int sel = g_pad && controls_pad_held(CA_SELECT, g_pad) && !controls_pad_held(CA_START, g_pad) &&
                       !controls_pad_held(CA_L, g_pad) && !controls_pad_held(CA_R, g_pad) && !session_requested();
+            /* the game gets SELECT when it's let go, if held under a second (a sort in the bag, its other uses):
+             * not while it's held (the bag was sorted before the menu came up) */
+            static int select_out;
+            if (sel) g_fe_keys &= (uint16_t)~(1u << g_ctl[CA_SELECT].ds_bit);
+            else if (select_for > 0 && select_for < 60) select_out = 4;
+            if (select_out > 0) { select_out--; g_fe_keys |= (uint16_t)(1u << g_ctl[CA_SELECT].ds_bit); }
             if (!sel) select_for = 0;
             else if (++select_for == 60) game_menu_toggle();
             capture_poll();                                       /* Game > Controls asked for a new key */
