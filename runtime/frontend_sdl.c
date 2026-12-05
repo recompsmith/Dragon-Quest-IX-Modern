@@ -847,6 +847,8 @@ static void bestiary_key(GlPresent* v, int id, int action, float x, float y, flo
 
 extern uint32_t g_engine_out[2][256 * 192];
 static void list_keys(uint16_t* keys, int* touch, int* tx, int* ty);
+static int voc_keys(uint16_t* keys);
+static int voc_mouse(int mx, int my, int press);
 static int g_skill;
 /* the skill points' page (skill_page): the party (in the order the game
  * shows them), who is shown, the points added, the row; and keys pressed for
@@ -1261,6 +1263,7 @@ static void list_keys(uint16_t* keys, int* touch, int* tx, int* ty) {
             *keys &= (uint16_t)~((1 << 8) | (1 << 9) | (1 << 10));
         } else skw = *keys;
     }
+    if (voc_keys(keys)) { *touch = 0; return; }                    /* (changing vocation: our list's Up, Down, the mouse; voc_keys()) */
     if (g_gl && multiuse_keys(keys, in_adventure() && !party_in_battle() && !g_hud_n)) { *touch = 0; return; }   /* (Use several at once: its windows take the keys, or it presses them; not in battles, wide HUD or not; only with OpenGL, which alone draws its window) */
     uint16_t now = *keys, pressed = now & ~was;
     was = now;
@@ -7204,10 +7207,12 @@ static int caract_page(GlPresent* v, int ww, int wh) {
  * name, its description, its stats. The words are the game's (hdtext_text: any
  * language), the stats' names ours if the game's are not letters it writes. */
 #define VOC_MAX 12
-static struct { char name[48]; int lv, id; } g_voc[VOC_MAX];
+static struct { char name[48]; int lv, id; char desc[64]; } g_voc[VOC_MAX];   /* (desc: its description's start, seen with it shown: the job chosen known by it, voc_confirm()) */
 static int g_voc_n;
 static uint64_t g_voc_at;                                         /* (the last frame the page was drawn) */
 static int g_voc_sel = -1;                                        /* (the job shown, in g_voc) */
+static float g_voc_geo[5];                                        /* (the page's C, mid, oy; the canvas' width, height: voc_mouse()) */
+static int g_voc_click = -1;                                      /* (a job clicked on, voc_mouse(): voc_keys() goes to it) */
 static int voc_rgb_near(uint32_t c, int r, int g, int b, int d) {
     return abs((int)((c >> 16) & 255) - r) <= d && abs((int)((c >> 8) & 255) - g) <= d && abs((int)(c & 255) - b) <= d;
 }
@@ -7415,7 +7420,7 @@ static void voc_card(GlPresent* v, float C, float mid, float oy, int eb, const c
 static int voc_page(GlPresent* v, int ww, int wh, int e) {
     const int eb = e, ea = !e;                                    /* (the parchment's engine; the list's) */
     static int sel_kept = -1;
-    if (g_frame - g_voc_at > 60) g_voc_n = 0, sel_kept = -1;      /* (a new visit: the list gathered afresh) */
+    if (g_frame - g_voc_at > 60) g_voc_n = 0, sel_kept = -1, memset(g_voc, 0, sizeof g_voc);   /* (a new visit: the list gathered afresh) */
     int sel; voc_read(ea, &sel);
     if (sel >= 0) sel_kept = sel; else sel = sel_kept;
     g_voc_sel = sel;
@@ -7425,6 +7430,11 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
     hdtext_text(eb, 12, 17, 244, 31, title, sizeof title, NULL, NULL, NULL, 0); voc_trim(title);
     hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
     if (sel >= 0 && sel < g_voc_n) snprintf(title, sizeof title, "%s", g_voc[sel].name);   /* (its name on the parchment: the game's pixels, not letters to read; the list's) */
+    {   static char prev[64]; static int same; char d[64];        /* (the description the same two frames on with this job shown: its) */
+        snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
+        same = d[0] && !strcmp(d, prev) ? same + 1 : 0; snprintf(prev, sizeof prev, "%s", d);
+        if (same >= 2 && sel >= 0 && sel < g_voc_n) snprintf(g_voc[sel].desc, sizeof g_voc[sel].desc, "%s", d);
+    }
     int job = sel >= 0 && sel < g_voc_n ? g_voc[sel].id : voc_job(title);
     char who[48] = ""; int cur = -1, curlv = 0;
     voc_who(who, sizeof who, &cur, &curlv);
@@ -7438,6 +7448,7 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
 #define SY(m) (oy + (m) * C)
     const uint32_t WHITE = 0xF2F2F2, GOLD = 0xF2C335, BADGE = 0xE6C25A, LINE = 0x8A8F98;
     int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    g_voc_geo[0] = C; g_voc_geo[1] = mid; g_voc_geo[2] = oy; g_voc_geo[3] = v->cw; g_voc_geo[4] = v->ch;
     modern_window(v, SX(80), SY(76), 660 * C, 948 * C);
     modern_window(v, SX(780), SY(76), 1072 * C, 948 * C);
     {   static const char* const AB[5] = { "Alltrades Abbey", "Abbaye des Vocations", "Abtei der Berufungen", "Abbazia Mutationis", "Abad\xC3\xAD" "a de Alltrades" };
@@ -7479,18 +7490,68 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
 #undef SY
     return 1;
 }
+/* Our list is one column, the game's two (its Down: the job two on). Up and Down
+ * go to the job before or after: the game's Left / Right in a row, Down / Up to
+ * the next row (then Left / Right), pressed for it a step at a time as its hand
+ * moves (g_voc_sel); held, on and on. Left / Right: none (one column). A job
+ * clicked: gone to the same way; clicked again, chosen (A). */
+static int voc_keys(uint16_t* keys) {
+    enum { K_A = 1, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, DIRS = K_RIGHT | K_LEFT | K_UP | K_DOWN };
+    static uint16_t was, key; static int target = -1, step, rep, steps, a_for;
+    uint16_t now = *keys, pr = now & ~was; was = now;
+    if (g_frame - g_voc_at > 2 || g_voc_sel < 0 || !g_voc_n) { target = -1; step = 0; a_for = 0; g_voc_click = -1; return 0; }
+    const int sel = g_voc_sel;
+    int dir = 0;
+    if (pr & K_DOWN) dir = 1; else if (pr & K_UP) dir = -1;
+    if (pr & (K_DOWN | K_UP)) rep = 0;
+    else if (now & (K_DOWN | K_UP)) { if (++rep >= 20 && rep % 7 == 0) dir = now & K_DOWN ? 1 : -1; }
+    else rep = 0;
+    if (dir) { int t = (target >= 0 ? target : sel) + dir; if (t >= 0 && t < g_voc_n) { target = t; steps = 0; } }
+    if (g_voc_click >= 0) {
+        if (g_voc_click == sel && target < 0 && !step) a_for = 4;
+        else if (g_voc_click < g_voc_n) { target = g_voc_click; steps = 0; }
+        g_voc_click = -1;
+    }
+    *keys &= (uint16_t)~DIRS;                                     /* (the directions: ours) */
+    if (a_for) { a_for--; *keys |= K_A; return 1; }
+    if (target == sel && !step) target = -1;
+    if (step) { step--; if (step >= 5) *keys |= key; return 1; }
+    if (target >= 0) {
+        if (++steps > 40) { target = -1; return 1; }              /* (the hand not going there: given up) */
+        int r = sel / 2, rt = target / 2;
+        key = r == rt ? (target > sel ? K_RIGHT : K_LEFT) : rt > r ? K_DOWN : K_UP;
+        step = 9; *keys |= key;                                   /* (pressed 4 frames, let go 5: the hand moved, read again) */
+    }
+    return 1;
+}
+/* the mouse on our page: a job's row clicked (voc_keys() goes to it); any click on the page kept from the game (1) */
+static int voc_mouse(int mx, int my, int press) {
+    if (g_frame - g_voc_at > 2 || !g_voc_n || !g_win || SDL_GetMouseFocus() != g_win) return 0;
+    if (!press) return 1;
+    int ww, wh; SDL_GetWindowSize(g_win, &ww, &wh);
+    const float C = g_voc_geo[0], mid = g_voc_geo[1], oy = g_voc_geo[2], cw = g_voc_geo[3], ch = g_voc_geo[4];
+    if (C <= 0 || cw <= 0 || ch <= 0 || ww <= 0 || wh <= 0) return 1;
+    float sc = fminf((float)ww / cw, (float)wh / ch), cx = ((float)mx - (ww - cw * sc) / 2) / sc, cy = ((float)my - (wh - ch * sc) / 2) / sc;
+    float x = (cx - mid) / C + 966, y = (cy - oy) / C;           /* (in the page's units: its rows at 176 + 70 i, 64 high, 92..728) */
+    if (x >= 92 && x <= 728 && y >= 176) { int i = (int)((y - 176) / 70); if (i < g_voc_n && y - 176 - 70 * i <= 66) g_voc_click = i; }
+    return 1;
+}
 /* A job chosen: the abbot asks if it is the one (his words in the field's usual window), the parchment
  * still up without the list. Its card alone at the top, compact, over the field as it is (the
  * parchment not cut by pop_update()). The engine + 1 of the parchment; 0: not this. */
 static int voc_card_screen(void) {
-    if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs) || !g_voc_n || g_frame - g_voc_at > 1800) return 0;
+    if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs) || !g_voc_n) return 0;   /* (as long as the abbot asks: no time limit) */
     for (int e = 0; e < 2; e++) if (voc_parchment(e) && !voc_list(!e)) return e + 1;
     return 0;
 }
 static void voc_confirm(GlPresent* v, int ww, int wh, int eb) {
     char desc[600]; hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
-    const char* title = g_voc_sel >= 0 && g_voc_sel < g_voc_n ? g_voc[g_voc_sel].name : "";
-    int job = g_voc_sel >= 0 && g_voc_sel < g_voc_n ? g_voc[g_voc_sel].id : -1;
+    int ch = g_voc_sel;                                           /* the job chosen: the one whose description this is (else the one last shown) */
+    {   char d[64]; snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
+        for (int i = 0; i < g_voc_n && d[0]; i++) if (g_voc[i].desc[0] && !strcmp(g_voc[i].desc, d)) { ch = i; break; }
+    }
+    const char* title = ch >= 0 && ch < g_voc_n ? g_voc[ch].name : "";
+    int job = ch >= 0 && ch < g_voc_n ? g_voc[ch].id : -1;
     char who[48]; int cur = -1, curlv = 0; voc_who(who, sizeof who, &cur, &curlv);
     text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;
     const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
@@ -9965,6 +10026,9 @@ void frontend_frame(void) {
             if (held && !mu_was && SDL_GetMouseFocus() == g_win)
                 multiuse_mouse(((float)mx + 0.5f) * (float)dw / (float)(ww > 0 ? ww : 1), ((float)my + 0.5f) * (float)dh / (float)(wh > 0 ? wh : 1));
             mu_was = held; mu_up = 1; held = 0;
+        }
+        {   static int vw;                                    /* changing vocation, our page: a click on a job (voc_mouse()), none to the game */
+            int h = held; if (voc_mouse(mx, my, held && !vw)) held = 0; vw = h;
         }
         g_fe_touch = held && !gamemenu_is_open() && !journal_open() && to_touch_in(SDL_GetMouseFocus(), mx, my, &tx, &ty, dragging);
         dragging = g_fe_touch;
