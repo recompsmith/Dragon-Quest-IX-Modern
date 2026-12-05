@@ -5713,13 +5713,19 @@ static void shop_table(void) {
         uint32_t r = ord[m], vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
         char raw[24]; memcpy(raw, &g_main_ram[r], 16); raw[16] = 0;
         romdata_clean_name(raw, t.name[m], sizeof t.name[m]);
-        if (card && vc >= 1 && vc <= 12) t.can[m] = sl[vc - 1] == 2;
+        if (card && vc >= 1 && vc <= 12 && sl[vc - 1]) t.can[m] = sl[vc - 1] == 2;   /* (its sign on the card: lit or not; not read: below) */
         else if (slot != 0 && slot != 2 && (jobs & 0xFFF) && vc >= 1 && vc <= 12) t.can[m] = (jobs >> (vc - 1)) & 1;
+        else if (slot == 0 || slot == 2) { if (!card) return; t.can[m] = 1; }   /* (a weapon, a shield: who can, the card's signs alone say; until it's up, no table) */
         else t.can[m] = 1;
         for (int c = 0; c < t.nc; c++) {
             int st = t.col[c], off = st == EQ_ATK ? 0x34 : st == EQ_DEF ? 0x36 : st == EQ_AGI ? 0x38 : st == EQ_HP ? 0x30 : st == EQ_MP ? 0x32 : 0;
             t.dlt[m][c] = nw[st] - old[m][st];
             if (off) { uint16_t v16; memcpy(&v16, &g_main_ram[(r + (uint32_t)off) & (MAIN_RAM_SIZE - 1)], 2); t.cur[m][c] = v16; t.known[m][c] = v16 < 2000; }
+            else if (st == EQ_DEX || st == EQ_MIGHT || st == EQ_MEND) {
+                /* the Stats page's figures, 3 to a word, 10 bits each: r-0x38 deftness | charm | mending, r-0x34 might | max HP | max MP */
+                uint32_t w; memcpy(&w, &g_main_ram[(r - (st == EQ_MIGHT ? 0x34u : 0x38u)) & (MAIN_RAM_SIZE - 1)], 4);
+                t.cur[m][c] = (int)((st == EQ_MEND ? w >> 20 : w) & 0x3FF); t.known[m][c] = 1;
+            }
         }
     }
     t.n = no;
@@ -6477,7 +6483,7 @@ static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, flo
  * equip the item was (y0..y1 on the canvas; the list's column at x0, its
  * scale k): one window, who at the left, a column for each stat the item
  * changes (before -> after, the after green if more, red if less; the change
- * alone where the stat's total isn't known), "can't equip" across a row; the
+ * alone for a shield's block, its total not kept), "can't equip" across a row; the
  * game's "held" panel beside it; our keys' bar under them */
 static void shop_pieces(GlPresent* v, int ww, int wh, float x0, float k, float y0, float y1) {
     const ShopTab* t = &g_stab;
