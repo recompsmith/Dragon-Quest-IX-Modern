@@ -2095,15 +2095,16 @@ static void equip_pieces(GlPresent* v, int ww, int wh) {
             else if (!k[2].key[0]) snprintf(k[2].key, sizeof k[2].key, "B");
             k[0].what = nx[lg]; k[1].what = pv[lg]; k[2].what = ex[lg];
             float s = fminf(g_lay_s > 0 ? g_lay_s : 5.625f, 11.25f);   /* (the window's pixels per canvas unit, as the backdrop's) */
-            int pw, ph, ch; static float wu, hu; static int shown;
+            int pw, ph, ch; static float wu, hu; static int shown; static float f = 1;
+            if (ww > 1 && wh > 1) f = fminf(fmaxf(900.0f / (float)wh, 1.0f), 1.4f);   /* (a small screen (a Steam Deck's 800 lines): the bar larger, up to 1.4 times, readable) */
             if (ww > 1 && wh > 1) {                               /* (a layout for the mouse alone (1 x 1): the picture kept, its place as before) */
-                const uint8_t* pic = keybar_picture(k, 3, C * s, &pw, &ph, &wu, &hu, &ch);
+                const uint8_t* pic = keybar_picture(k, 3, C * s * f, &pw, &ph, &wu, &hu, &ch);
                 if (pic && (ch || !g_keybar_up)) gl_set_layer(GL_LAYER_KEYBAR, pic, pw, ph);
                 shown = pic != NULL;
                 if (pic) g_keybar_up = 1;
             }
             if (shown && g_keybar_up) {
-                float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = MX(26); q[1] = MY(1040) - hu * C; q[2] = wu * C; q[3] = hu * C;
+                float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = MX(26); q[1] = MY(1040) - hu * C * f; q[2] = wu * C * f; q[3] = hu * C * f;
             }
         }
     }
