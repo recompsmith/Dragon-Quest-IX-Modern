@@ -9431,6 +9431,14 @@ void frontend_frame(void) {
             if (!wide_now()) g_peek = 0;
             { static int tp = -1; if (tp < 0) tp = getenv("DQIX_TEST_PEEK") != NULL; if (tp && wide_now()) g_peek = 1; }   /* tests */
             if (!g_vpad && getenv("DQIX_TEST_VPAD_AT")) vpad_attach();   /* (tests: plugged in late) */
+            {   static int te = -1; if (te < 0) te = getenv("DQIX_TEST_EQUIP") != NULL;   /* tests: DQIX_TEST_EQUIP="key,key...": their stats (romdata_equip) */
+                if (te && g_frame == 600) { te = 0;
+                    for (const char* c = getenv("DQIX_TEST_EQUIP"); c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : NULL) {
+                        int sl = -1; int16_t st[EQ_N] = { 0 }; uint16_t jb = 0; unsigned k = (unsigned)atoi(c);
+                        int ok = romdata_equip((uint16_t)k, &sl, st, &jb);
+                        fprintf(stderr, "equip %u: %d slot %d jobs %04x atk %d def %d dex %d agi %d might %d mend %d hp %d mp %d block %d\n", k, ok, sl, jb,
+                                st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7], st[8]);
+                    } } }
             if (g_vpad && g_pad) vpad_frame(g_frame, SDL_GetGamepadJoystick(g_pad));   /* (tests: read next frame) */
             /* reset: Start + Select + L + R held for a second on the controller (wherever they are mapped) */
             static int held_for;
