@@ -7207,7 +7207,8 @@ static int caract_page(GlPresent* v, int ww, int wh) {
  * name, its description, its stats. The words are the game's (hdtext_text: any
  * language), the stats' names ours if the game's are not letters it writes. */
 #define VOC_MAX 12
-static struct { char name[48]; int lv, id; char desc[64]; } g_voc[VOC_MAX];   /* (desc: its description's start, seen with it shown: the job chosen known by it, voc_confirm()) */
+static struct { char name[48]; int lv, id; char desc[600]; int st[9]; } g_voc[VOC_MAX];   /* (desc, st: its description, its stats, seen with it shown: drawn while the hand goes to it; the job chosen known by it, voc_confirm()) */
+static int g_voc_goto = -1;                                       /* (the job voc_keys() is taking the game's hand to; -1: none) */
 static int g_voc_n;
 static uint64_t g_voc_at;                                         /* (the last frame the page was drawn) */
 static int g_voc_sel = -1;                                        /* (the job shown, in g_voc) */
@@ -7358,7 +7359,7 @@ static int voc_signs_layer(int rows_px) {
 }
 /* the job's card: its coat of arms, its name, its level (now its own: a badge), its description; not compact: its stats.
  * At the page's right; or alone, moved (dx, dy), over the abbot's question once it is chosen */
-static void voc_card(GlPresent* v, float C, float mid, float oy, int eb, const char* title, char* desc, int job, int cur, int lg, float dx, float dy, int compact) {
+static void voc_card(GlPresent* v, float C, float mid, float oy, int eb, const char* title, char* desc, int job, int cur, int lg, float dx, float dy, int compact, int* stv, int cached) {
 #define SX(m) (mid + ((m) - 966) * C)
 #define SY(m) (oy + (m) * C)
     const uint32_t WHITE = 0xF2F2F2, LABEL = 0xB4B8BF, BADGE = 0xE6C25A, LINE = 0x8A8F98;
@@ -7403,9 +7404,13 @@ static void voc_card(GlPresent* v, float C, float mid, float oy, int eb, const c
             { "Forza", "Agilit\xC3\xA0", "Resistenza", "Destrezza", "Charme", "Cura magica", "Forza magica", "PV max.", "PM max." },
             { "Fuerza", "Agilidad", "Aguante", "Destreza", "Encanto", "Magia curativa", "Magia ofensiva", "PV m\xC3\xA1x.", "PM m\xC3\xA1x." } };
         for (int c = 0; c < 2; c++) for (int r = 0; r < 5 - c; r++) {
-            int cy = 121 + 13 * r; char t[160], a[112], b[112];
-            hdtext_text(eb, c ? 128 : 8, cy - 6, c ? 250 : 127, cy + 7, t, sizeof t, NULL, NULL, NULL, 0);
-            int n = pg_last_int(t, a, sizeof a); voc_trim(a);
+            int cy = 121 + 13 * r, n; char t[160], a[112], b[112];
+            if (stv && cached) { n = stv[c * 5 + r]; a[0] = 0; }   /* (the job's stats as last seen: the game's hand on its way to it) */
+            else {
+                hdtext_text(eb, c ? 128 : 8, cy - 6, c ? 250 : 127, cy + 7, t, sizeof t, NULL, NULL, NULL, 0);
+                n = pg_last_int(t, a, sizeof a); voc_trim(a);
+                if (stv) stv[c * 5 + r] = n;
+            }
             if (n < 0) continue;
             snprintf(b, sizeof b, "%d", n);
             const char* lab = a[0] && !(a[0] >= '0' && a[0] <= '9') ? a : ST[lg][c * 5 + r];
@@ -7430,10 +7435,22 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
     hdtext_text(eb, 12, 17, 244, 31, title, sizeof title, NULL, NULL, NULL, 0); voc_trim(title);
     hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
     if (sel >= 0 && sel < g_voc_n) snprintf(title, sizeof title, "%s", g_voc[sel].name);   /* (its name on the parchment: the game's pixels, not letters to read; the list's) */
-    {   static char prev[64]; static int same; char d[64];        /* (the description the same two frames on with this job shown: its) */
+    int stable = 0, cached = 0, stv[9];
+    for (int i = 0; i < 9; i++) stv[i] = -1;
+    {   static char prev[600]; static int same; char d[600];      /* (the description the same two frames on with this job shown: its) */
         snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
         same = d[0] && !strcmp(d, prev) ? same + 1 : 0; snprintf(prev, sizeof prev, "%s", d);
-        if (same >= 2 && sel >= 0 && sel < g_voc_n) snprintf(g_voc[sel].desc, sizeof g_voc[sel].desc, "%s", d);
+        if (same >= 2 && sel >= 0 && sel < g_voc_n && g_voc_goto < 0) { snprintf(g_voc[sel].desc, sizeof g_voc[sel].desc, "%s", d); stable = 1; }
+    }
+    /* the game's hand on its way to a job (voc_keys(): through the one beside it): that job shown already, as last
+     * seen; never seen yet: the page as it last was (st_*), nothing of the one passed through */
+    static int st_shown = -1, st_stv[9], st_ok; static char st_title[112], st_desc[600];
+    {   int go = g_voc_goto;
+        if (go >= 0 && go < g_voc_n && go != sel) {
+            if (g_voc[go].desc[0]) { sel = go; snprintf(title, sizeof title, "%s", g_voc[go].name); snprintf(desc, sizeof desc, "%s", g_voc[go].desc); memcpy(stv, g_voc[go].st, sizeof stv); cached = 1; }
+            else if (st_ok) { sel = st_shown; snprintf(title, sizeof title, "%s", st_title); snprintf(desc, sizeof desc, "%s", st_desc); memcpy(stv, st_stv, sizeof stv); cached = 1; }
+        }
+        if (!cached) { st_shown = sel; snprintf(st_title, sizeof st_title, "%s", title); snprintf(st_desc, sizeof st_desc, "%s", desc); }
     }
     int job = sel >= 0 && sel < g_voc_n ? g_voc[sel].id : voc_job(title);
     char who[48] = ""; int cur = -1, curlv = 0;
@@ -7478,7 +7495,8 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
         }
         if (voc_signs_layer(VOC_IC * 70 / 48)) { float* q = v->layer[GL_LAYER_VOCS]; q[0] = SX(152); q[1] = SY(y0 + RH / 2 - 35); q[2] = 48 * C; q[3] = 70 * C * g_voc_n; }
     }
-    voc_card(v, C, mid, oy, eb, title, desc, job, cur, lg, 0, 0, 0);
+    voc_card(v, C, mid, oy, eb, title, desc, job, cur, lg, 0, 0, 0, stv, cached);
+    if (!cached) { memcpy(st_stv, stv, sizeof stv); st_ok = 1; if (stable && sel >= 0 && sel < g_voc_n) memcpy(g_voc[sel].st, stv, sizeof stv); }
     {   static const char* const ok[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
         static const char* const bk[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
         static const char* const br[5] = { "Browse", "Parcourir", "Bl\xC3\xA4ttern", "Scorri", "Recorrer" };
@@ -7497,9 +7515,9 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
  * clicked: gone to the same way; clicked again, chosen (A). */
 static int voc_keys(uint16_t* keys) {
     enum { K_A = 1, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, DIRS = K_RIGHT | K_LEFT | K_UP | K_DOWN };
-    static uint16_t was, key; static int target = -1, step, rep, steps, a_for;
+    static uint16_t was, key; static int target = -1, step, rep, steps, a_for, a_then;
     uint16_t now = *keys, pr = now & ~was; was = now;
-    if (g_frame - g_voc_at > 2 || g_voc_sel < 0 || !g_voc_n) { target = -1; step = 0; a_for = 0; g_voc_click = -1; return 0; }
+    if (g_frame - g_voc_at > 2 || g_voc_sel < 0 || !g_voc_n) { target = -1; step = 0; a_for = a_then = 0; g_voc_click = -1; g_voc_goto = -1; return 0; }
     const int sel = g_voc_sel;
     int dir = 0;
     if (pr & K_DOWN) dir = 1; else if (pr & K_UP) dir = -1;
@@ -7513,11 +7531,16 @@ static int voc_keys(uint16_t* keys) {
         g_voc_click = -1;
     }
     *keys &= (uint16_t)~DIRS;                                     /* (the directions: ours) */
-    if (a_for) { a_for--; *keys |= K_A; return 1; }
-    if (target == sel && !step) target = -1;
+    if (target >= 0 || step) {                                    /* (A while the hand is on its way: held back, pressed once it is there) */
+        if (pr & K_A) a_then = 1;
+        *keys &= (uint16_t)~K_A;
+    }
+    if (a_for) { a_for--; *keys |= K_A; g_voc_goto = -1; return 1; }
+    if (target == sel && !step) { target = -1; if (a_then) { a_then = 0; a_for = 4; } }
+    g_voc_goto = target;
     if (step) { step--; if (step >= 5) *keys |= key; return 1; }
     if (target >= 0) {
-        if (++steps > 40) { target = -1; return 1; }              /* (the hand not going there: given up) */
+        if (++steps > 40) { target = -1; a_then = 0; g_voc_goto = -1; return 1; }   /* (the hand not going there: given up) */
         int r = sel / 2, rt = target / 2;
         key = r == rt ? (target > sel ? K_RIGHT : K_LEFT) : rt > r ? K_DOWN : K_UP;
         step = 9; *keys |= key;                                   /* (pressed 4 frames, let go 5: the hand moved, read again) */
@@ -7547,7 +7570,7 @@ static int voc_card_screen(void) {
 static void voc_confirm(GlPresent* v, int ww, int wh, int eb) {
     char desc[600]; hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
     int ch = g_voc_sel;                                           /* the job chosen: the one whose description this is (else the one last shown) */
-    {   char d[64]; snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
+    {   char d[600]; snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
         for (int i = 0; i < g_voc_n && d[0]; i++) if (g_voc[i].desc[0] && !strcmp(g_voc[i].desc, d)) { ch = i; break; }
     }
     const char* title = ch >= 0 && ch < g_voc_n ? g_voc[ch].name : "";
@@ -7557,7 +7580,7 @@ static void voc_confirm(GlPresent* v, int ww, int wh, int eb) {
     const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
     int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
     modern_window(v, mid + (380 - 966) * C, oy + 40 * C, 1072 * C, 520 * C);   /* (left of the game's Yes/No) */
-    voc_card(v, C, mid, oy, eb, title, desc, job, cur, lg, -400, -36, 1);
+    voc_card(v, C, mid, oy, eb, title, desc, job, cur, lg, -400, -36, 1, NULL, 0);
     pg_show(v, ww, wh, C, mid, oy);
 }
 /* Battle records' first page (Sandy's), as its mockup (Résultats v3 B, 966 x
