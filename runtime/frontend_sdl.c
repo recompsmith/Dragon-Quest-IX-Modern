@@ -7439,8 +7439,13 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
     for (int i = 0; i < 9; i++) stv[i] = -1;
     {   static char prev[600]; static int same; char d[600];      /* (the description the same two frames on with this job shown: its) */
         snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
+        static int psel = -2, ssame;                              /* (and the hand on it 10 frames: the parchment redrawn after the hand moved, not the last job's) */
         same = d[0] && !strcmp(d, prev) ? same + 1 : 0; snprintf(prev, sizeof prev, "%s", d);
-        if (same >= 2 && sel >= 0 && sel < g_voc_n && g_voc_goto < 0) { snprintf(g_voc[sel].desc, sizeof g_voc[sel].desc, "%s", d); stable = 1; }
+        ssame = sel == psel ? ssame + 1 : 0; psel = sel;
+        if (same >= 2 && ssame >= 10 && sel >= 0 && sel < g_voc_n && g_voc_goto < 0) {
+            for (int i = 0; i < g_voc_n; i++) if (i != sel && !strcmp(g_voc[i].desc, d)) g_voc[i].desc[0] = 0;   /* (one description, one job) */
+            snprintf(g_voc[sel].desc, sizeof g_voc[sel].desc, "%s", d); stable = 1;
+        }
     }
     /* the game's hand on its way to a job (voc_keys(): through the one beside it): that job shown already, as last
      * seen; never seen yet: the page as it last was (st_*), nothing of the one passed through */
@@ -7567,11 +7572,23 @@ static int voc_card_screen(void) {
     for (int e = 0; e < 2; e++) if (voc_parchment(e) && !voc_list(!e)) return e + 1;
     return 0;
 }
+static void voc_letters(const char* s, char* o, size_t cap) {   /* (a text's letters alone, lower case: compared whatever its spaces, its line breaks) */
+    size_t n = 0;
+    for (; *s && n + 1 < cap; s++) { unsigned char c = (unsigned char)*s; if (c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')) o[n++] = (char)c; else if (c >= 'A' && c <= 'Z') o[n++] = (char)(c + 32); }
+    o[n] = 0;
+}
 static void voc_confirm(GlPresent* v, int ww, int wh, int eb) {
     char desc[600]; hdtext_text(eb, 12, 33, 244, 97, desc, sizeof desc, NULL, NULL, NULL, 0);
-    int ch = g_voc_sel;                                           /* the job chosen: the one whose description this is (else the one last shown) */
-    {   char d[600]; snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
-        for (int i = 0; i < g_voc_n && d[0]; i++) if (g_voc[i].desc[0] && !strcmp(g_voc[i].desc, d)) { ch = i; break; }
+    int ch = -1;                                                  /* the job chosen: the one whose description this is (its letters alone compared: the game's line breaks, spaces aside) */
+    {   char d[600], e2[600]; voc_letters(desc, d, sizeof d); int best = 0;
+        for (int i = 0; i < g_voc_n; i++) {
+            if (!g_voc[i].desc[0]) continue;
+            voc_letters(g_voc[i].desc, e2, sizeof e2);
+            int n = 0; while (d[n] && d[n] == e2[n]) n++;
+            if (n > best) { best = n; ch = i; }
+        }
+        if (best < 16) ch = -1;
+        if (ch < 0 && g_voc_sel >= 0 && g_voc_sel < g_voc_n && !g_voc[g_voc_sel].desc[0]) ch = g_voc_sel;   /* (its description never seen: the one last shown) */
     }
     const char* title = ch >= 0 && ch < g_voc_n ? g_voc[ch].name : "";
     int job = ch >= 0 && ch < g_voc_n ? g_voc[ch].id : -1;
