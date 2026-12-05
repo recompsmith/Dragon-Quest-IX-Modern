@@ -5673,8 +5673,9 @@ static void shop_table(void) {
         if (ok && ok != 0xFFFF) romdata_equip(ok, NULL, old[m], NULL);
     }
     ShopTab t; memset(&t, 0, sizeof t);
-    int main_st = slot == 0 ? EQ_ATK : EQ_DEF;
-    t.col[t.nc++] = main_st;
+    int main_st = slot == 0 ? EQ_ATK : EQ_DEF, has_main = nw[main_st] != 0;   /* (the main one only if the item or what they wear has it: gloves of deftness alone, none) */
+    for (int m = 0; m < no; m++) has_main |= old[m][main_st] != 0;
+    if (has_main) t.col[t.nc++] = main_st;
     for (int pass = 0; pass < 2; pass++)
         for (int j = 0; j < EQ_N && t.nc < 4; j++) {
             int st = ORDER[j], any = 0;
@@ -5684,6 +5685,7 @@ static void shop_table(void) {
             for (int c = 0; c < t.nc; c++) if (t.col[c] == st) any = 0;
             if (any) t.col[t.nc++] = st;
         }
+    if (!t.nc) t.col[t.nc++] = main_st;                            /* (nothing at all: its main stat, unchanged) */
     for (int m = 0; m < no; m++) {
         uint32_t r = ord[m], vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
         char raw[24]; memcpy(raw, &g_main_ram[r], 16); raw[16] = 0;
