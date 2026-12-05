@@ -62,6 +62,10 @@ Claude.
 - **In-game options menu** (Esc, SELECT held a second, or the PS / Xbox / Home
   button), works with a controller, game paused; its last line quits (chosen twice).
 - **PC-style start**: the logos are skipped.
+- **Modern menu pages** (v4.9): the shop compares every stat the chosen item
+  changes for each member (before / after); changing vocation at the Abbey,
+  skill points, attributes, battle records and the story so far are drawn in
+  the modern style, with your keys and the mouse.
 - **Launcher**: news, updates, the HD pack, options and keys in one window;
   PLAY starts the game once everything is ready. On Windows the game and the
   launcher start again after an update (SDL3.dll beside the game; the
@@ -280,6 +284,11 @@ avec l'aide de Claude.
 - **Menu d'options dans le jeu** (Échap, SELECT maintenu une seconde, ou bouton
   PS / Xbox / Home), jouable à la manette, jeu en pause ; sa dernière ligne quitte le jeu (choisie deux fois).
 - **Démarrage façon PC** : les logos sont passés.
+- **Pages de menu modernes** (v4.9) : la boutique compare toutes les
+  caractéristiques que l'objet choisi modifie pour chaque membre (avant /
+  après) ; le changement de vocation à l'Abbaye, les points de compétence, les
+  caractéristiques, les résultats des combats et l'histoire jusqu'ici sont
+  dessinés au style moderne, avec vos touches et la souris.
 - **Lanceur** : actualités, mises à jour, pack HD, options et touches dans une
   seule fenêtre ; JOUER lance le jeu quand tout est prêt. Sous Windows, le jeu
   et le lanceur redémarrent après une mise à jour (SDL3.dll à côté du jeu ; le
