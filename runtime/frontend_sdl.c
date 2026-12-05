@@ -7222,12 +7222,21 @@ static int voc_parchment(int e) {                                 /* its header'
     for (int i = 0; i < 4; i++) { uint32_t c = p[(i & 1 ? 166 : 118) * 256 + (i & 2 ? 240 : 12)]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; ok += r > 100 && r < 150 && g > 60 && g < 100 && b < 60; }   /* (its margins, between the rows) */
     return ok >= 3;
 }
-static int voc_list(int e) {                                      /* the black window, its grey edge, the line under its title */
-    const uint32_t* p = g_engine_out[e]; int ok = 0;
-    ok += voc_rgb_near(p[64 * 256 + 128], 130, 130, 130, 12) && voc_rgb_near(p[64 * 256 + 60], 130, 130, 130, 12);
-    ok += voc_rgb_near(p[100 * 256 + 17], 130, 130, 130, 12) && voc_rgb_near(p[100 * 256 + 238], 130, 130, 130, 12);
-    ok += voc_rgb_near(p[142 * 256 + 128], 130, 130, 130, 12);
-    return ok == 3;
+static int g_vl_t, g_vl_rows;                                     /* (the list's line under its title; its rows shown) */
+static int voc_list(int e) {                                      /* the black window: its grey edges, the line under its title (its height: as many jobs as the player has, 3 rows or 6) */
+    const uint32_t* p = g_engine_out[e];
+#define VOC_GREY(x, y) voc_rgb_near(p[(y) * 256 + (x)], 130, 130, 130, 12)
+    int y0 = -1, yt = -1, yb = -1;
+    for (int y = 4; y < 120 && y0 < 0; y++) if (VOC_GREY(128, y) && VOC_GREY(60, y)) y0 = y;
+    if (y0 < 0 || !VOC_GREY(128, y0 + 15) || !VOC_GREY(60, y0 + 15)) return 0;
+    yt = y0 + 15;
+    for (int y = yt + 26; y < 192 && yb < 0; y++) if (VOC_GREY(128, y) && VOC_GREY(60, y)) yb = y;
+    if (yb < 0) return 0;
+    int ym = (yt + yb) / 2;
+    if (!VOC_GREY(17, ym) || !VOC_GREY(238, ym) || !VOC_GREY(17, yt + 2) || !VOC_GREY(238, yt + 2)) return 0;
+#undef VOC_GREY
+    g_vl_t = yt; g_vl_rows = (yb - yt + 10) / 25; if (g_vl_rows > 6) g_vl_rows = 6;
+    return 1;
 }
 static int voc_screen(void) {                                     /* the parchment's engine + 1 (0: not this page) */
     if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs)) return 0;
@@ -7241,8 +7250,8 @@ static int voc_job(const char* s) {
     static const char* const P[13][9] = { { 0 },
         { "Warr", "Guerr", "Krieg", 0 }, { "Pri", "Pr\xC3\xAA", "Sacerd", 0 }, { "Mag", 0 },
         { "Martial", "Artiste", "Kampf", "Lottat", "Luchad", 0 }, { "Thie", "Vole", "Dieb", "Ladr", 0 },
-        { "Minst", "M\xC3\xA9nes", "Troub", "Saltim", "Gaukl", "Clown", "Jugl", 0 }, { "Gladia", 0 }, { "Armament", "Waffen", 0 },
-        { "Palad", 0 }, { "Sage", "Weise", "Saggi", "Sabi", 0 }, { "Lumin", "Superstar", "Star", "Celeb", "Divo", 0 },
+        { "Minst", "M\xC3\xA9nes", "Troub", "Saltim", "Gaukl", "Clown", "Jugl", 0 }, { "Gladia", 0 }, { "Armament", "Armagic", "Waffen", 0 },
+        { "Palad", 0 }, { "Sage", "Weise", "Saggi", "Sabi", 0 }, { "Lumin", "Sommit", "Superstar", "Star", "Celeb", "Divo", 0 },
         { "Ranger", "R\xC3\xB4" "deur", "Waldl", "Explor", "Cacciat", 0 } };
     for (int j = 1; j <= 12; j++) for (int k = 0; P[j][k]; k++) if (!strncmp(s, P[j][k], strlen(P[j][k]))) return j;
     return -1;
@@ -7254,9 +7263,11 @@ static void voc_trim(char* s) {
 }
 /* the list as the game shows it now (row by row), merged into the whole one gathered */
 static int voc_read(int ea, int* sel) {
-    char nm[6][48]; int lv[6], n = 0, hx = -1, hy = -1;
-    for (int r = 0; r < 3; r++) for (int c = 0; c < 2; c++) {
-        char t[160]; hdtext_text(ea, 18 + 110 * c, 66 + 25 * r, 127 + 110 * c, 91 + 25 * r, t, sizeof t, NULL, NULL, NULL, 0);
+    char nm[12][48]; int lv[12], n = 0, hx = -1, hy = -1;
+    if (!voc_list(ea)) return 0;
+    const int y0 = g_vl_t + 2, rows = g_vl_rows;
+    for (int r = 0; r < rows; r++) for (int c = 0; c < 2; c++) {
+        char t[160]; hdtext_text(ea, 18 + 110 * c, y0 + 25 * r, 127 + 110 * c, (y0 + 25 * r + 25 < 192 ? y0 + 25 * r + 25 : 192), t, sizeof t, NULL, NULL, NULL, 0);
         int l = pg_last_int(t, NULL, 0);
         voc_trim(t);
         if (!t[0] || l < 1 || l > 99) continue;
@@ -7264,13 +7275,13 @@ static int voc_read(int ea, int* sel) {
         n++;
     }
     {   const uint32_t* p = g_engine_out[ea]; int sx = 0, sy = 0, k = 0;   /* the hand: its gold */
-        for (int y = 66; y < 141; y++) for (int x = 6; x < 150; x++) { uint32_t c = p[y * 256 + x]; if (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 130 && (c & 255) < 100) { sx += x; sy += y; k++; } }
+        for (int y = y0; y < (y0 + 25 * rows < 192 ? y0 + 25 * rows : 192); y++) for (int x = 6; x < 150; x++) { uint32_t c = p[y * 256 + x]; if (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 130 && (c & 255) < 100) { sx += x; sy += y; k++; } }
         if (k >= 4) { hx = sx / k; hy = sy / k; }
     }
     *sel = -1;
     if (!n) return 0;
     int at = 0, vis = -1;
-    if (hx >= 0) { int r = (hy - 66) / 25, c = hx > 70; vis = r * 2 + c; }
+    if (hx >= 0) { int r = (hy - y0) / 25, c = hx > 70; vis = r * 2 + c; }
     /* merge: where the shown ones start in the gathered list */
     int o = -1;
     for (int i = 0; i < g_voc_n && o < 0; i++) if (!strcmp(g_voc[i].name, nm[0])) o = i;
@@ -7382,7 +7393,7 @@ static void voc_card(GlPresent* v, float C, float mid, float oy, int eb, const c
         pg_box(828, 700, 976, 1.5f, LINE, 1);
         static const char* const ST[5][9] = {
             { "Strength", "Agility", "Resilience", "Deftness", "Charm", "Magical mending", "Magical might", "Max. HP", "Max. MP" },
-            { "Force", "Agilit\xC3\xA9", "R\xC3\xA9sistance", "Dext\xC3\xA9rit\xC3\xA9", "Charme", "Soins magiques", "Puissance magique", "PV max.", "PM max." },
+            { "Force", "Agilit\xC3\xA9", "Vitalit\xC3\xA9", "Adresse", "Charme", "Soins magiques", "Puissance magique", "PV max.", "PM max." },
             { "St\xC3\xA4rke", "Agilit\xC3\xA4t", "Widerstand", "Geschick", "Charme", "Heilmagie", "Angriffsmagie", "Max. LP", "Max. MP" },
             { "Forza", "Agilit\xC3\xA0", "Resistenza", "Destrezza", "Charme", "Cura magica", "Forza magica", "PV max.", "PM max." },
             { "Fuerza", "Agilidad", "Aguante", "Destreza", "Encanto", "Magia curativa", "Magia ofensiva", "PV m\xC3\xA1x.", "PM m\xC3\xA1x." } };
