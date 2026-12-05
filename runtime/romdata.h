@@ -22,3 +22,10 @@ void romdata_clean_name(const char* s, char* out, size_t cap);
 
 /* An item's name (data/prm/itemname.gp2) in the game's language, as UTF-8, or NULL. */
 const char* romdata_item_name(uint16_t key);
+/* An item by its name, as the game shows it (case and spaces aside), in the game's language: 0 none. */
+uint16_t romdata_item_key(const char* name);
+/* an equipment's stats (attack, defence, deftness, agility, magical might, magical mending,
+ * max HP, max MP, block in tenths of a %), its slot (0 weapon, 1 body, 2 shield, 3 head,
+ * 4 arms, 5 legs, 6 feet, 7 accessory) and who can wear it (bit vocation - 1): 0 not one */
+enum { EQ_ATK, EQ_DEF, EQ_DEX, EQ_AGI, EQ_MIGHT, EQ_MEND, EQ_HP, EQ_MP, EQ_BLOCK, EQ_N };
+int romdata_equip(uint16_t key, int* slot, int16_t st[EQ_N], uint16_t* jobs);

@@ -72,6 +72,35 @@ void text_set_font(const char* ttf, int game_letters) {
 unsigned text_font_gen(void) { return g_gen; }
 
 int text_ready(void) { return load(); }
+/* a page's own font (its mockup's): swapped in for the page's words, then back */
+static stbtt_fontinfo g_pf, s_f; static unsigned char* g_pd; static int g_pst, g_ppix, s_state, s_pixel, g_swapped; static char g_pw[128];
+void text_page_font(const char* ttf, int game_letters) {
+    if (strcmp(ttf ? ttf : "", g_pw)) { snprintf(g_pw, sizeof g_pw, "%s", ttf ? ttf : ""); g_pst = 0; }
+    g_ppix = game_letters;
+}
+int text_page(int on) {
+    if (on && !g_swapped) {
+        if (!g_pst) {
+            char path[300]; g_pst = -1;
+            for (int i = 0; i < 2 && g_pst < 0; i++) {
+                snprintf(path, sizeof path, i ? "%s" : "fonts/%s", g_pw);
+                FILE* f = g_pw[0] ? fopen(path, "rb") : NULL;
+                if (!f) continue;
+                fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+                unsigned char* d = sz > 0 ? malloc((size_t)sz) : NULL;
+                if (d && fread(d, 1, (size_t)sz, f) == (size_t)sz && stbtt_InitFont(&g_pf, d, stbtt_GetFontOffsetForIndex(d, 0))) { free(g_pd); g_pd = d; g_pst = 1; }
+                else free(d);
+                fclose(f);
+            }
+        }
+        if (g_pst < 0) return 0;
+        load();
+        s_f = g_font; s_state = g_state; s_pixel = g_pixel;
+        g_font = g_pf; g_state = 1; g_pixel = g_ppix; g_swapped = 1;
+    } else if (!on && g_swapped) { g_font = s_f; g_state = s_state; g_pixel = s_pixel; g_swapped = 0; }
+    return 1;
+}
+
 
 static int utf8_next(const char** s) {
     const unsigned char* p = (const unsigned char*)*s;

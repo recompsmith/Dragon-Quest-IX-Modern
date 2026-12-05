@@ -571,6 +571,7 @@ static const char* FS_COPY =
     "    float a = smoothstep(0.40, 0.44, L) * smoothstep(0.58, 0.54, L) * smoothstep(0.12, 0.06, sat) * c.a; t += a; m = max(m, a); }\n"
     "  return max(t / 9.0, m * 0.75); }\n"
     "void main() {\n"
+    "  if (u_mode == 53) { float d = length(v_uv * 2.0 - 1.0), a = 0.6 * pow(max(1.0 - d, 0.0), 0.9); o_color = vec4(vec3(0.96, 0.63, 0.78) * a, a); return; }\n"   /* (a soft pink glow, round in its rect: behind Sandy on her page) */
     "  if (u_mode == 2 || u_mode == 7) {\n"
     "    vec2 p = v_uv * u_px; float d = min(min(p.x, p.y), min(u_px.x - p.x, u_px.y - p.y)) / u_line;\n"
     "    o_color = d < 0.6 ? vec4(vec3(0.08), 0.8) : d < 1.6 ? vec4(vec3(0.5), 1.0) : u_mode == 7 ? vec4(vec3(0.094), 1.0) : vec4(0.0, 0.0, 0.0, 0.55); return;\n"
@@ -611,6 +612,10 @@ static const char* FS_COPY =
     "    float a = (1.0 - bg) * c.a; o_color = vec4(r * a, a); return; }\n"
     "  if (u_mode == 32) { vec3 r = c.rgb / max(c.a, 0.001); float sat = max(r.r, max(r.g, r.b)) - min(r.r, min(r.g, r.b));\n"   /* (a list on its dark panel: the letters and the grey icons, not the panel (0.19) nor its blue frame) */
     "    float a = smoothstep(0.30, 0.42, L) * smoothstep(0.30, 0.15, sat) * c.a; o_color = vec4(r * a, a); return; }\n"
+    "  if (u_mode == 54) { vec3 r = c.rgb / max(c.a, 0.001); float a = smoothstep(0.36, 0.46, max(r.r, max(r.g, r.b))) * c.a; o_color = vec4(r * a, a); return; }\n"   /* (a weapon's sign among words: not its grey box either (81/255), as the lance's and the staff's) */
+    "  if (u_mode == 49) { vec3 r = c.rgb / max(c.a, 0.001); float a = smoothstep(0.24, 0.34, max(r.r, max(r.g, r.b))) * c.a; o_color = vec4(r * a, a); return; }\n"   /* (a sign beside the letters (a job's, a weapon's), its own colours: not the dark panel under it) */
+    "  if (u_mode == 48) { vec3 r = c.rgb / max(c.a, 0.001); float mx = max(r.r, max(r.g, r.b)), sat = (mx - min(r.r, min(r.g, r.b))) / max(mx, 0.02), lg = dot(r, vec3(0.299, 0.587, 0.114));\n"   /* (as 30, and the greyed letters (121, 121, 121, smoothed) too: a job not played's stats; not the grey lines (130)) */
+    "    float g = smoothstep(0.30, 0.40, lg) * (1.0 - smoothstep(0.485, 0.50, lg)) * smoothstep(0.12, 0.05, sat) * c.a, t = letters(5), a = max(t, g); vec3 col = mix(vec3(0.70), vec3(0.93), t / max(a, 0.001)); o_color = vec4(col * a, a); return; }\n"
     "  if (u_mode == 30) { float t = letters(5), y = yellows(), rd = reds(), a = max(max(t, y), rd);\n"   /* (the windows round a menu: letters light or greyed (0.73), not the grey lines (0.51, 0.64)) */
     "    vec3 col = mix(mix(vec3(0.93), vec3(0.98, 0.78, 0.16), y / max(a, 0.001)), vec3(0.95, 0.26, 0.22), rd / max(a, 0.001)); o_color = vec4(col * a, a); return; }\n"
     "  if (u_mode == 29) { float t = letters(4), y = yellows(), rd = reds(), a = max(max(t, y), rd);\n"   /* (as 3, for a window going grey: its letters (0.64, 0.73) in white, not its grey lines (0.51); letters(4): above 0.57) */
@@ -618,7 +623,9 @@ static const char* FS_COPY =
     "  if (u_mode == 28) { vec3 r = c.rgb / max(c.a, 0.001); float mx = max(r.r, max(r.g, r.b)), sat = (mx - min(r.r, min(r.g, r.b))) / max(mx, 0.02);\n"   /* (stats' letters: light ones light, coloured ones (a value going down: red; up) their own colour; the dark panel not) */
     "    float k = smoothstep(0.4, 0.6, sat) * smoothstep(0.5, 0.7, mx), a = max(smoothstep(0.38, 0.55, L) * (1.0 - k), k) * c.a; vec3 col = mix(vec3(0.93), r * (1.0 / max(mx, 0.01)) * 0.98, k); o_color = vec4(col * a, a); return; }\n"
     "  if (u_mode == 27) { vec3 r = c.rgb / max(c.a, 0.001);\n"   /* (the menus' hand alone, its own colours: its warm pixels (golds, browns, its pale yellow); not the window's black, its grey line, the white letters) */
-    "    float a = smoothstep(0.08, 0.13, r.r - r.b) * step(r.b, r.g + 0.02) * step(r.g, r.r + 0.02) * smoothstep(0.1, 0.16, r.r) * c.a; o_color = vec4(r * a, a); return; }\n"
+    "    float mx = max(r.r, max(r.g, r.b)), sat = (mx - min(r.r, min(r.g, r.b))) / max(mx, 0.001);\n"
+    "    float hand = max(smoothstep(0.36, 0.44, sat), step(0.9, r.r) * step(0.85, r.g) * step(r.b, 0.75));\n"   /* (its golds and browns are strong colours, its shine a pale yellow: not a beige or pink behind it (the title's), nor a greyish one) */
+    "    float a = smoothstep(0.08, 0.13, r.r - r.b) * step(r.b, r.g + 0.02) * step(r.g, r.r + 0.02) * smoothstep(0.1, 0.16, r.r) * hand * c.a; o_color = vec4(r * a, a); return; }\n"
     "  if (u_mode == 21) { o_color = vec4(0.98, 0.78, 0.16, 1.0) * 0.16; return; }\n"   /* (a chosen line lit, gold, faint) */
     "  if (u_mode == 22) { o_color = vec4(0.0); return; }\n"   /* (nothing: a touchable place only) */
     "  if (u_mode == 20) { vec3 r = c.rgb / max(c.a, 0.001);\n"   /* (signs on a book's brown panel (73, 56, 24 to 93, 73, 44): the panel see-through) */
@@ -633,6 +640,11 @@ static const char* FS_COPY =
     "    float red = smoothstep(0.23, 0.25, r.r) * smoothstep(0.56, 0.54, r.r) * smoothstep(0.06, 0.08, r.g) * smoothstep(0.22, 0.2, r.g) * smoothstep(0.03, 0.01, r.b);\n"   /* (the dark reds over the tabs) */
     "    vec4 o = vec4(r, 1.0); o = mix(o, vec4(0.0), max(max(tan, under), max(cream, red * float(u_mode == 19)))); o = mix(o, vec4(0.0), cell); o = mix(o, vec4(0.0), edge);\n"   /* (its cream edge left out: the window's own line round it) */
     "    o_color = vec4(o.rgb * o.a, o.a) * c.a; return; }\n"
+    "  if (u_mode == 51) { o_color = vec4(0.0); return; }\n"   /* (nothing: a place to click, the game's touch screen under it (frontend_sdl.c to_touch_in)) */
+    "  if (u_mode == 52) { o_color = vec4(texture(u_src, v_uv).rgb, 1.0); return; }\n"   /* (the field as last seen, as it is: a page's backdrop) */
+    "  if (u_mode == 50) { vec3 b = vec3(0.0); float lod = log2(float(textureSize(u_src, 0).y) / 192.0) + 2.5;\n"   /* (the field as last seen, blurred and darker: a page's backdrop, as its mockup) */
+    "    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) b += textureLod(u_src, v_uv + vec2(i, j) * vec2(u_ds.x, 1.0 / 192.0) * 3.0, lod).rgb;\n"
+    "    o_color = vec4(b / 25.0 * 0.58, 1.0); return; }\n"
     "  if (u_mode == 37) { vec3 b = vec3(0.0); float lod = log2(float(textureSize(u_src, 0).y) / 384.0) + 3.0;\n"   /* (blurred and darkened: the sides round the title's movie, as draw_movie_sides()) */
     "    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) b += textureLod(u_src, v_uv + vec2(i, j) * u_ds * 8.0, lod).rgb;\n"
     "    o_color = vec4(b / 25.0 * 0.45, 1.0); return; }\n"
@@ -941,6 +953,7 @@ typedef struct {
     int valid;
 } Fb3D;
 static Fb3D g_fb[2];
+static GLuint snap_tex, snap_fbo; static int snap_w, snap_h, snap_ok;   /* the field as last seen (snap_field) */
 static GLuint odepth_fbo, odepth_tex, ocolor_tex;              /* the depth and colour of the solid polygons alone (thin dark lines: none in flames and glows) */
 static int g_fb_latest = -1, g_fb_shown = -1;                  /* rendered last / visible this frame */
 static int g_fb_w, g_fb_h;                                     /* one DS screen at scale */
@@ -1267,7 +1280,10 @@ static GLuint pack_texture(uint64_t key) {
  * palettes of one picture; one whose colours come out the same twice (black
  * eyes, black lines) takes a base of its size whose texels of one colour are
  * of one colour in it too. */
-#define RECOLOR_DIR PACK_DIR "/recolor"
+/* textures/recolor/ (made on the PC), else the HD pack's (textures/hd-pack/recolor/: the
+ * pack installs its zips' textures/ there) */
+static const char* g_recolor_dir = PACK_DIR "/recolor";
+#define RECOLOR_DIR g_recolor_dir
 #define RECOLOR_LIVE 48                                        /* made ones kept in the GPU */
 typedef struct { uint64_t shape; int w, h, tried, ncol; uint8_t *lo, *hd, *idx; } RecolorBase;
 static RecolorBase* g_rcb; static int g_rcb_n = -1;            /* -1: textures/recolor not read yet */
@@ -1303,18 +1319,22 @@ static void recolor_add(const char* name) {                   /* <16 hex digits>
 
 static void recolor_scan(void) {
     g_rcb_n = 0;
+    for (int pass = 0; pass < 2 && !g_rcb_n; pass++) {
+    g_recolor_dir = pass ? PACK_DIR "/hd-pack/recolor" : PACK_DIR "/recolor";
 #ifdef _WIN32
-    struct _finddata_t fd; intptr_t h = _findfirst(RECOLOR_DIR "/*-lo.png", &fd);
-    if (h == -1) return;
+    char pat[96]; snprintf(pat, sizeof pat, "%s/*-lo.png", RECOLOR_DIR);
+    struct _finddata_t fd; intptr_t h = _findfirst(pat, &fd);
+    if (h == -1) continue;
     do recolor_add(fd.name); while (_findnext(h, &fd) == 0);
     _findclose(h);
 #else
     DIR* d = opendir(RECOLOR_DIR);
-    if (!d) return;
+    if (!d) continue;
     struct dirent* e;
     while ((e = readdir(d))) recolor_add(e->d_name);
     closedir(d);
 #endif
+    }
     if (g_rcb_n) fprintf(stderr, "HD textures: %d pictures in other colours in %s/\n", g_rcb_n, RECOLOR_DIR);
 }
 
@@ -1327,8 +1347,8 @@ static void recolor_unload(void) {
 static void recolor_load(RecolorBase* b) {
     b->tried = 1;
     char p[160]; int lw, lh, hw, hh, ch;
-    snprintf(p, sizeof p, RECOLOR_DIR "/%016llx-lo.png", (unsigned long long)b->shape); b->lo = stbi_load(p, &lw, &lh, &ch, 4);
-    snprintf(p, sizeof p, RECOLOR_DIR "/%016llx-hd.png", (unsigned long long)b->shape); b->hd = stbi_load(p, &hw, &hh, &ch, 4);
+    snprintf(p, sizeof p, "%s/%016llx-lo.png", RECOLOR_DIR, (unsigned long long)b->shape); b->lo = stbi_load(p, &lw, &lh, &ch, 4);
+    snprintf(p, sizeof p, "%s/%016llx-hd.png", RECOLOR_DIR, (unsigned long long)b->shape); b->hd = stbi_load(p, &hw, &hh, &ch, 4);
     if (!b->lo || !b->hd || hw != 4 * lw || hh != 4 * lh || lw * lh > 256 * 256) {
         stbi_image_free(b->lo); stbi_image_free(b->hd); b->lo = b->hd = NULL;
         fprintf(stderr, "HD textures: can't use %s\n", p);
@@ -2319,6 +2339,11 @@ static void draw_text(int eng, int top, float W, float wside) {
         float u0 = (float)((sl % per_row) * SLOT_W + 4) / ATLAS, v0 = (float)((sl / per_row) * SLOT_H + 4) / ATLAS;
         float u1 = u0 + (float)(g->w * HDT_R) / ATLAS, v1 = v0 + (float)(12 * HDT_R) / ATLAS;
         float x0 = (float)g->x + dx[i], y0 = (float)g->y, x1 = x0 + (float)g->w, y1 = y0 + 12.0f;
+        if (!g->whole_box && (g->vy0 > g->y || g->vy1 < g->y + 11)) {   /* (a window over part of its box: only the rows seen, not into another letter's box under that window) */
+            float ta = (float)(g->vy0 - g->y) / 12.0f, tb = (float)(g->vy1 + 1 - g->y) / 12.0f;
+            if (ta < 0) ta = 0; if (tb > 1) tb = 1;
+            float vv = v1 - v0; y0 = (float)g->y + 12.0f * ta; y1 = (float)g->y + 12.0f * tb; v1 = v0 + vv * tb; v0 = v0 + vv * ta;
+        }
         float r = (float)((g->color >> 16) & 255) / 255.0f, gr = (float)((g->color >> 8) & 255) / 255.0f, b = (float)(g->color & 255) / 255.0f;
         const float q[6][4] = { { x0, y0, u0, v0 }, { x1, y0, u1, v0 }, { x1, y1, u1, v1 }, { x0, y0, u0, v0 }, { x1, y1, u1, v1 }, { x0, y1, u0, v1 } };
         for (int k = 0; k < 6; k++) {
@@ -2628,10 +2653,12 @@ static void draw_pieces(const GlPresent* v, GLuint src, int from, int to) {
     for (int i = from; i < to && i < v->npiece && i < GL_MAX_PIECES; i++) {
         const float* q = v->piece[i];
         if (q[2] <= 0 || q[3] <= 0) continue;
-        int alone3d = q[4] > 3.5f;                                /* 4: the 3D alone (the monster list's monster, without its box) */
-        if (alone3d && !(g_fb_shown >= 0 && g_fb[g_fb_shown].valid)) continue;
-        p_glBindTexture(GL_TEXTURE_2D, alone3d ? g_fb[g_fb_shown].post : q[4] > 1.5f && texs[1] ? texs[1] : src);   /* 2, 3: the 3D screen's 2D alone */
-        if (alone3d) { p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); }
+        int snap = q[4] > 4.5f, alone3d = q[4] > 3.5f;            /* 4: the 3D alone (the monster list's monster, without its box); 5: the field as last seen */
+        if (snap && !snap_ok) continue;
+        if (alone3d && !snap && !(g_fb_shown >= 0 && g_fb[g_fb_shown].valid)) continue;
+        p_glBindTexture(GL_TEXTURE_2D, snap ? snap_tex : alone3d ? g_fb[g_fb_shown].post : q[4] > 1.5f && texs[1] ? texs[1] : src);   /* 2, 3: the 3D screen's 2D alone */
+        if (snap) { p_glGenerateMipmap(GL_TEXTURE_2D); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); }
+        else if (alone3d) { p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); }
         /* canvas (DS pixels, y down) -> window pixels -> NDC (y up); the rect's origin is its bottom left */
         float x0 = v->ox + q[0] * v->sc, y1 = v->oy + (q[1] + q[3]) * v->sc;
         p_glUniform4f(loc_rect, x0 / (float)v->win_w * 2 - 1, 1 - y1 / (float)v->win_h * 2,
@@ -2642,7 +2669,7 @@ static void draw_pieces(const GlPresent* v, GLuint src, int from, int to) {
         else p_glUniform4f(loc_uv, ((float)g_wside + q[5]) / W, vtop - (q[6] + q[8]) / 384.0f, q[7] / W, q[8] / 384.0f);
         int mode = (int)(q[9] + 0.5f);
         p_glUniform1i(loc_mode, mode);
-        if (mode == 2 || mode == 7 || mode == 23) {
+        if (mode == 2 || mode == 7 || mode == 23 || mode == 53) {
             p_glUniform4f(loc_uv, 0, 0, 1, 1);
             p_glUniform2f(p_glGetUniformLocation(prog_copy, "u_px"), q[2] * v->sc, q[3] * v->sc);
         }
@@ -2783,6 +2810,24 @@ static void draw_round(const GlPresent* v) {
 
 /* Draw the screens (and the console, if chosen) into the window. Call once
  * per emulated frame: the motion blur advances with every call. */
+/* the field as last seen (its 3D), kept for the pages that hide it (a piece
+ * of screen 5: Attributes' backdrop, blurred, darker) */
+static void snap_field(void) {
+    if (g_fb_shown < 0 || !g_fb[g_fb_shown].valid || g_fb3_w <= 0 || g_fb_h <= 0) return;
+    if (!snap_tex || snap_w != g_fb3_w || snap_h != g_fb_h) {
+        if (snap_tex) { p_glDeleteTextures(1, &snap_tex); p_glDeleteFramebuffers(1, &snap_fbo); }
+        snap_w = g_fb3_w; snap_h = g_fb_h;
+        snap_tex = new_tex(GL_RGBA8, snap_w, snap_h, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+        p_glGenFramebuffers(1, &snap_fbo);
+        p_glBindFramebuffer(GL_FRAMEBUFFER, snap_fbo);
+        p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, snap_tex, 0);
+    }
+    p_glBindFramebuffer(GL_READ_FRAMEBUFFER, g_fb[g_fb_shown].post_fbo);
+    p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap_fbo);
+    p_glBlitFramebuffer(0, 0, snap_w, snap_h, 0, 0, snap_w, snap_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    snap_ok = 1;
+}
 void gl_present(const GlPresent* v) {
     if (v->held && !held_tex) {                                   /* nothing kept yet: black */
         p_glBindFramebuffer(GL_FRAMEBUFFER, 0); p_glViewport(0, 0, v->win_w, v->win_h);
@@ -2790,6 +2835,7 @@ void gl_present(const GlPresent* v) {
         return;
     }
     int ghost = v->lcd && v->ghost;
+    if (v->snap_field && !v->held && !v->again) snap_field();
     GLuint src = v->held ? held_tex : final_tex;
     if (v->held) ghost = 0;
     else if (ghost && v->again && ghost_cur >= 0) src = ghost_tex[ghost_cur];   /* a second window: this frame's blur as it is */
