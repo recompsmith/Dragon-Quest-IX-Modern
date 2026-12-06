@@ -5828,7 +5828,8 @@ static void bag_update(int a_on_top) {
         for (int y = BAG_LY; y < BAG_LY + 8 * BAG_DY; y++)
             for (int x = 230; x < BAG_X1 - 2; x++) { uint32_t c = px[y * 256 + x]; nums += (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 200 && (c & 255) > 200) || (hm && hm[y * 256 + x]); }
         int who = g_xm_row >= 0 && g_xm_row < 4 ? g_xm_row : g_main_ram[CA_WHO & (MAIN_RAM_SIZE - 1)];   /* (a character's things: the one chosen in "who?" (its line), theirs, not the leader's always) */
-        n = mapmarks_bag_list(nums < 8, who, keys, &sel);
+        int hero = g_xm_row >= 0 && g_xm_row <= 4 ? g_xm_row < 4 : nums < 8;   /* (the line chosen in "who?": a character's things, or the bag (its 5th); else the numbers at the right: the bag's (the HD text's letters of a long name can reach there)) */
+        n = mapmarks_bag_list(hero, who, keys, &sel);
     }
     if (getenv("DQIX_XMDBG") && ok && (n <= 0 || gl != 0x828282)) fprintf(stderr, "bag f%llu list %d grey %06x (kept %d)\n", (unsigned long long)g_frame, n, gl, keep);
     g_bag_hold = 0;
