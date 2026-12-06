@@ -262,6 +262,12 @@ static void build(int all, const char* const* shell_names, int n_shells) {
     sep(bsp);
     item(bsp, MI_BSPEED_TURN, L"Only while the &turn plays out (commands at the usual pace)");
     item(bsp, MI_BVICTORY, L"&Victory messages go by themselves (not after a level up)");
+    Menu tsp = sub(modern, L"&Text speed");
+    item(tsp, MI_TSPEED0, L"&Normal (as on a DS)");
+    item(tsp, MI_TSPEED0 + 1, L"&Fast");
+    item(tsp, MI_TSPEED0 + 2, L"&Instant");
+    sep(tsp);
+    item(tsp, MI_TSPEED_HOLDB, L"Hold &B: the whole text at once");
     item(modern, MI_AUTOSAVE, L"Sa&ve by itself every 10 minutes (on the field, as at a church)");
     sep(modern);
     Menu farm = sub(modern, L"Farm &gold by itself");
