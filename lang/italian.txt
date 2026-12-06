@@ -396,6 +396,21 @@ it = Salta i loghi e il &filmato iniziale
 en = &Battle speed
 it = Velocità delle &battaglie
 
+en = &Text speed
+it = Velocità del &testo
+
+en = &Normal (as on a DS)
+it = &Normale (come su DS)
+
+en = &Fast
+it = &Veloce
+
+en = &Instant
+it = &Istantanea
+
+en = Hold &B: the whole text at once
+it = Tieni premuto &B: tutto il testo subito
+
 en = &Normal
 it = &Normale
 
