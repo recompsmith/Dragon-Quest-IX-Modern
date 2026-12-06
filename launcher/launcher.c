@@ -81,31 +81,46 @@ static void settings_read(void) {
 static char g_save_l1[160], g_save_l2[200];
 static int g_save_good;                  /* the last import's lines: 1 green, 0 red */
 static Uint64 g_save_at, g_drag_at;      /* when they were written; the last time a file was dragged over us */
-static int save_slot_now(void) {
-    char* t; char v[16]; int slot = 1;
-    ini_load("settings.ini", &t);
-    if (ini_get(t, "save_slot", v, sizeof v)) slot = atoi(v);
-    free(t);
-    return slot >= 1 && slot <= 3 ? slot : 1;
+/* the three adventures (read again every second): a save there, its date; the one a save goes into */
+static int g_slot_full[4], g_target, g_target_chosen;
+static char g_slot_when[4][12];
+static Uint64 g_slots_at;
+static void slots_read(int now) {
+    if (!now && g_slots_at && SDL_GetTicks() - g_slots_at < 1000) return;
+    g_slots_at = SDL_GetTicks();
+    for (int i = 1; i <= 3; i++) g_slot_full[i] = save_slot_state(i, g_slot_when[i], sizeof g_slot_when[i]);
+    if (!g_target_chosen) {                    /* by itself: the first empty adventure; none: the player clicks one */
+        g_target = 0;
+        for (int i = 1; i <= 3 && !g_target; i++) if (!g_slot_full[i]) g_target = i;
+    }
 }
 static void save_say(int good, const char* l1, const char* l2) {
     snprintf(g_save_l1, sizeof g_save_l1, "%s", l1); snprintf(g_save_l2, sizeof g_save_l2, "%s", l2);
     g_save_good = good; g_save_at = SDL_GetTicks();
 }
+static int settings_set(const char* key, const char* value);
 static void save_dropped(const char* path) {
     SDL_LockMutex(g_m.lock); int busy = g_m.busy; SDL_UnlockMutex(g_m.lock);
     if (busy) { save_say(0, tr("save_busy"), tr("save_busy2")); return; }
     if (game_running()) { save_say(0, tr("save_running"), tr("save_running2")); return; }
-    int slot = save_slot_now();
-    char l1[160];
+    slots_read(1);
+    int slot = g_target;
+    if (!slot) { save_say(0, tr("save_choose"), tr("save_choose2")); return; }
+    int had = g_slot_full[slot];
+    char l1[160], v[8];
     switch (save_import(path, slot)) {
-    case SI_OK: snprintf(l1, sizeof l1, tr("save_ok"), slot); save_say(1, l1, tr("save_ok2")); break;
+    case SI_OK:
+        snprintf(v, sizeof v, "%d", slot);
+        settings_set("save_slot", v);                           /* the game loads it on its title screen */
+        snprintf(l1, sizeof l1, tr("save_ok"), slot); save_say(1, l1, tr(had ? "save_ok2" : "save_ok3")); break;
     case SI_SAME: snprintf(l1, sizeof l1, tr("save_same"), slot); save_say(1, l1, tr("save_same2")); break;
     case SI_BAD: save_say(0, tr("save_bad"), tr("save_kept")); break;
     case SI_READ: save_say(0, tr("save_read"), tr("save_kept")); break;
     case SI_BACKUP: save_say(0, tr("save_backup"), tr("save_kept")); break;
     default: save_say(0, tr("save_write"), tr("save_write2")); break;
     }
+    g_target_chosen = 0;                                        /* (the next one: again the first empty) */
+    slots_read(1);
 }
 /* 0 if settings.ini couldn't be written: the caller puts the old choice back, the screen says why */
 static int settings_set(const char* key, const char* value) {
@@ -162,7 +177,7 @@ static void set_language(int l) {
 /* ---- hit areas, made again every frame */
 enum { A_NONE, A_LANG, A_LANG1, A_LANG5 = A_LANG1 + 4, A_DISCORD, A_GITHUB, A_FOLDER, A_NEWS_ALL, A_VERIFY, A_OPTIONS,
        A_PLAY, A_RETRY, A_CLASSIC, A_MODERN, A_FULLSCREEN, A_VOLUME, A_KEYS_PAD, A_KEYS_KB, A_RESET, A_CLOSE_OPT, A_CHOOSE_ROM, A_SIZE,
-       A_KEYS_BACK, A_KEYS_DEFAULTS, A_SAVE, A_KEYCELL = 1000 /* + action * 3 + slot */ };
+       A_KEYS_BACK, A_KEYS_DEFAULTS, A_SAVE, A_SLOT1, A_SLOT3 = A_SLOT1 + 2, A_KEYCELL = 1000 /* + action * 3 + slot */ };
 typedef struct { float x, y, w, h; int id; } Hit;
 static Hit g_hits[64]; static int g_nhits;
 static int g_mx = -1, g_my = -1;
@@ -247,20 +262,22 @@ static void draw_save(void) {
     float x = 22, y = 352, w = 418, h = 124;
     frame(x, y, w, h);
     text(FONT_TITLE, 15, x + 18, y + 12, GOLD, tr("save_title"), 0, 0);
-    {   /* which adventure the game will load, and when it was saved */
-        int slot = save_slot_now();
-        char path[64], info[120], when[40] = "";
-        if (slot == 1) snprintf(path, sizeof path, "dqix.sav"); else snprintf(path, sizeof path, "saves/slot%d.sav", slot);
-        SDL_PathInfo pi;
-        if (SDL_GetPathInfo(path, &pi) && pi.size > 0) {
-            time_t t = (time_t)(pi.modify_time / 1000000000);
-            struct tm* tm = localtime(&t);
-            if (tm) strftime(when, sizeof when, "%d/%m/%Y %H:%M", tm);
-            snprintf(info, sizeof info, tr("save_info"), slot, when);
-        } else snprintf(info, sizeof info, tr("save_info_none"), slot);
-        text(FONT_BOLD, 12, x + w - 18, y + 15, MUTE, info, w - 150, 2);
+    slots_read(0);
+    {   /* the three adventures: the one the save goes into, gold */
+        float cw = 84, cx = x + w - 16 - 3 * cw - 2 * 6;
+        text(FONT_BOLD, 12, cx - 8, y + 15, MUTE, tr("save_into"), 0, 2);
+        for (int i = 1; i <= 3; i++, cx += cw + 6) {
+            char l[40];
+            snprintf(l, sizeof l, "%d \xC2\xB7 %s", i, g_slot_full[i] ? g_slot_when[i] : tr("save_empty"));
+            int sel = g_target == i, hv = hover(cx, y + 9, cw, 26);
+            Col bg = sel ? col(0x3A3112, 255) : hv ? col(0x1A2B5E, 255) : col(0x0B1430, 200);
+            rrect(cx, y + 9, cw, 26, 7, bg, bg);
+            rborder(cx, y + 9, cw, 26, 7, sel ? 1.5f : 1, sel ? GOLD : hv ? col(0xE8C46A, 160) : col(0x3A4F86, 255));
+            text(FONT_BOLD, 12, cx + cw / 2, y + 14, sel ? GOLD : g_slot_full[i] ? INK : MUTE, l, cw - 8, 1);
+            hit(cx, y + 9, cw, 26, A_SLOT1 + i - 1);
+        }
     }
-    float zx = x + 14, zy = y + 42, zw = w - 28, zh = h - 56;
+    float zx = x + 14, zy = y + 44, zw = w - 28, zh = h - 58;
     Uint64 now = SDL_GetTicks();
     int dragging = g_drag_at && now - g_drag_at < 300, hv = hover(zx, zy, zw, zh);
     int said = g_save_at && now - g_save_at < 8000 && !dragging;
@@ -590,6 +607,7 @@ static void action(int a) {
     case A_NEWS_ALL: open_url(REPO_URL "/releases"); break;
     case A_FOLDER: open_here(""); break;
     case A_OPTIONS: g_options = !g_options; g_keys = 0; break;
+    case A_SLOT1: case A_SLOT1 + 1: case A_SLOT3: g_target = a - A_SLOT1 + 1; g_target_chosen = 1; break;
     case A_SAVE: { char path[1024]; if (pick_save(path, sizeof path) > 0) save_dropped(path); break; }
     case A_CLOSE_OPT: g_options = 0; break;
     case A_KEYS_BACK: g_keys = 0; break;
@@ -671,6 +689,7 @@ static void demo(const char* d) {
         const char* sv = getenv("DQIX_LAUNCHER_SAVE");
         char l1[160];
         if (sv && !strcmp(sv, "drag")) g_drag_at = SDL_GetTicks();
+        else if (sv && !strcmp(sv, "full")) save_say(0, tr("save_choose"), tr("save_choose2"));
         else if (sv && !strcmp(sv, "ok")) { snprintf(l1, sizeof l1, tr("save_ok"), 1); save_say(1, l1, tr("save_ok2")); }
         else if (sv && !strcmp(sv, "bad")) save_say(0, tr("save_bad"), tr("save_kept"));
     }

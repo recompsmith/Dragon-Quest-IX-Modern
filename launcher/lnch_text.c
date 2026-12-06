@@ -7,7 +7,7 @@
 
 static const char* const T[][6] = {
     {"save_title", "SAVE", "SAUVEGARDE", "SPIELSTAND", "SALVATAGGIO", "PARTIDA"},
-    {"save_drop", "Drop your save here", "Déposez votre sauvegarde ici", "Spielstand hier ablegen", "Trascina qui il salvataggio", "Suelta tu partida aquí"},
+    {"save_drop", "Drop a save here", "Déposez une sauvegarde ici", "Spielstand hier ablegen", "Trascina qui un salvataggio", "Suelta una partida aquí"},
     {"save_hint", "or click to choose it (.sav, .dsv) · the old one is kept", "ou cliquez pour la choisir (.sav, .dsv) · l'ancienne est gardée", "oder klicken, um ihn zu wählen (.sav, .dsv) · der alte bleibt erhalten", "o clicca per sceglierlo (.sav, .dsv) · il vecchio viene conservato", "o haz clic para elegirla (.sav, .dsv) · la anterior se conserva"},
     {"save_release", "Let go to import it", "Relâchez pour l'importer", "Loslassen zum Übernehmen", "Rilascia per importarlo", "Suelta para importarla"},
     {"save_info", "Adventure %d · %s", "Aventure %d · %s", "Abenteuer %d · %s", "Avventura %d · %s", "Aventura %d · %s"},
@@ -27,6 +27,11 @@ static const char* const T[][6] = {
     {"save_running2", "Close it first: it would write its own save back", "Fermez-le d'abord : il réécrirait sa propre sauvegarde", "Schließe es zuerst: es würde seinen eigenen Spielstand zurückschreiben", "Chiudilo prima: riscriverebbe il proprio salvataggio", "Ciérralo primero: volvería a escribir su propia partida"},
     {"save_busy", "Installing", "Installation en cours", "Installation läuft", "Installazione in corso", "Instalación en curso"},
     {"save_busy2", "Drop the save again once it is done", "Déposez la sauvegarde une fois qu'elle est finie", "Lege den Spielstand ab, wenn sie fertig ist", "Trascina il salvataggio quando è finita", "Suelta la partida cuando termine"},
+    {"save_empty", "empty", "vide", "leer", "vuota", "vacía"},
+    {"save_choose", "Choose an adventure first", "Choisissez d'abord une aventure", "Wähle zuerst ein Abenteuer", "Scegli prima un'avventura", "Elige primero una aventura"},
+    {"save_choose2", "None is empty: click the one to replace above", "Aucune n'est vide : cliquez au-dessus celle à remplacer", "Keines ist leer: klicke oben auf das zu ersetzende", "Nessuna è vuota: clicca sopra quella da sostituire", "Ninguna está vacía: haz clic arriba en la que reemplazar"},
+    {"save_ok3", "It loads on the title screen", "Elle se charge à l'écran titre", "Er wird im Titelbild geladen", "Si carica nella schermata del titolo", "Se carga en la pantalla de título"},
+    {"save_into", "into:", "vers :", "nach:", "in:", "en:"},
     {"news", "NEWS", "NOUVEAUTÉS", "NEUIGKEITEN", "NOVITÀ", "NOVEDADES"},
     {"nav_all", "see all ›", "tout voir ›", "alle ansehen ›", "vedi tutto ›", "ver todo ›"},
     {"verify", "VERIFY", "VÉRIFIER", "PRÜFEN", "VERIFICA", "VERIFICAR"},
