@@ -251,6 +251,7 @@ static int g_xm_hold;                                             /* ...kept bet
 static int g_xm_msg[4];                                           /* ...a message under it: its words' box, x, y, w, h (w 0: none) */
 static int g_xm_msg_top;                                          /* ...its window's top line (the kept window's lines and band stop above it) */
 static int g_xm_word[4][4], g_xm_nword;                           /* ...the path: the menus' names before, and its own */
+static int g_xm_row = -1;                                         /* ...its chosen line (0: the first under its name), the last menu seen: whose things the bag's list then shows */
 static int g_xm_free, g_xm_nf, g_xm_fwin[8][5], g_xm_fsep[8][3];  /* windows round it (a spell's cost, its help...): all where the game has them (x0 y0 x1 y1 greyed; its lines inside) */
 static float g_xm_rect[4];                                        /* ...where it was put this frame (canvas), w 0: not drawn */
 static int xm_asked(void) {                                      /* a list over the 3D's dialogue window: someone's (Patty's), not the X menu */
@@ -5826,7 +5827,8 @@ static void bag_update(int a_on_top) {
         const uint8_t* hm = g_hdtext_on ? g_hdtext_mask[0] : NULL;  /* (the HD text on: its letters not in the screen's picture, in its mask) */
         for (int y = BAG_LY; y < BAG_LY + 8 * BAG_DY; y++)
             for (int x = 230; x < BAG_X1 - 2; x++) { uint32_t c = px[y * 256 + x]; nums += (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 200 && (c & 255) > 200) || (hm && hm[y * 256 + x]); }
-        n = mapmarks_bag_list(nums < 8, g_main_ram[CA_WHO & (MAIN_RAM_SIZE - 1)], keys, &sel);   /* (a character's things: theirs, not the leader's always) */
+        int who = g_xm_row >= 0 && g_xm_row < 4 ? g_xm_row : g_main_ram[CA_WHO & (MAIN_RAM_SIZE - 1)];   /* (a character's things: the one chosen in "who?" (its line), theirs, not the leader's always) */
+        n = mapmarks_bag_list(nums < 8, who, keys, &sel);
     }
     if (getenv("DQIX_XMDBG") && ok && (n <= 0 || gl != 0x828282)) fprintf(stderr, "bag f%llu list %d grey %06x (kept %d)\n", (unsigned long long)g_frame, n, gl, keep);
     g_bag_hold = 0;
@@ -6085,6 +6087,7 @@ static int xmenu_detect(int a_on_top) {
         for (int i = 0; i < g_bag_path_n && g_xm_nword < 4; i++) memcpy(g_xm_word[g_xm_nword++], g_bag_path[i], sizeof g_bag_path[i]);
     } else if (sep && g_xm_nword < 4) { bag_word(px, X0 + 2, top + 1, X1 - 1, sep, g_xm_word[g_xm_nword]); if (g_xm_word[g_xm_nword][2]) g_xm_nword++; }
     #undef GREY
+    g_xm_row = sep && g_xm_band[2] > g_xm_band[0] && g_xm_band[1] > sep ? (g_xm_band[1] - sep - 4 + 7) / 14 : -1;   /* (its lines 14 apart, the first 4 under its name's line) */
     if (dbg && (dbg > 1 || g_frame % 30 == 0)) fprintf(stderr, "xm f%llu ok win %d %d %d %d sep %d words %d band %d %d %d %d hand %d-%d %d-%d\n", (unsigned long long)g_frame, X0, top, X1, bot, sep, g_xm_nword, g_xm_band[0], g_xm_band[1], g_xm_band[2], g_xm_band[3], hx0, hx1, hy0, hy1);
     if (dbg > 2) for (int i = 0; i < g_xm_nf; i++) fprintf(stderr, "xm f%llu free %d: %d %d %d %d grey %d\n", (unsigned long long)g_frame, i, g_xm_fwin[i][0], g_xm_fwin[i][1], g_xm_fwin[i][2], g_xm_fwin[i][3], g_xm_fwin[i][4]);
     return 1;
