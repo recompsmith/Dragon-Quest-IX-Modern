@@ -282,7 +282,7 @@ MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS="$SDL_CFLAGS $SDL_LIBS -lwinhttp -lco
 esac
 # shellcheck disable=SC2086
 # the game's compiler (on the Steam Deck: Zig from linux_tools.py, no gcc there)
-if ${CC:-gcc} -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $LFLAGS -lm; then
+if ${CC:-gcc} -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c runtime/savefile.c $LFLAGS -lm; then
     if ! cmp -s build/pc/$LX game/$LX; then
         # copied whole first, then two renames (the old one to .old); a failure
         # here (an old .old still locked) never stops the game's build
