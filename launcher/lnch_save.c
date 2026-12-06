@@ -124,6 +124,22 @@ SaveImport save_import(const char* src, int slot) {
     return w == 0 ? SI_OK : SI_WRITE;
 }
 
+/* an adventure's save (1 dqix.sav, 2-3 saves/slot<N>.sav): 1 a save is there (when: its date,
+ * "dd/mm"), 0 empty (no file, or none the game would load: a new slot's file is not one) */
+int save_slot_state(int slot, char* when, size_t n) {
+    char path[64];
+    if (when && n) when[0] = 0;
+    if (save_slot_path(path, sizeof path, "dqix.sav", slot) != 0) return 0;
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    uint8_t* d = malloc(SAVE_SIZE);
+    int ok = d && fread(d, 1, SAVE_SIZE, f) == SAVE_SIZE && save_bytes_ok(d, SAVE_SIZE);
+    free(d); fclose(f);
+    struct stat st;
+    if (ok && when && n && stat(path, &st) == 0) { struct tm* tm = localtime(&st.st_mtime); if (tm) strftime(when, n, "%d/%m", tm); }
+    return ok;
+}
+
 /* ---- is this folder's game running? (dqix.exe here; another install's doesn't count) */
 #ifdef _WIN32
 int game_running(void) {

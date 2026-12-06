@@ -491,6 +491,17 @@ static void save_import_other_slot(void) {
     CHECK(read_bytes("dqix.sav", got, sizeof got) == 0x10000 && !memcmp(got, sa, sizeof sa));
     CHECK(backups() == 0);                                      /* nothing was there before */
     CHECK(!game_running());                                     /* no dqix here */
+    char when[12];
+    CHECK(save_slot_state(1, when, sizeof when) == 1 && strlen(when) == 5);   /* "dd/mm" */
+    CHECK(save_slot_state(2, when, sizeof when) == 1);
+    CHECK(save_slot_state(3, when, sizeof when) == 0 && !when[0]);           /* no file: empty */
+    memset(sb, 0xFF, sizeof sb); memcpy(sb, "DRAGON QUEST IX", 15);
+    write_bytes("saves/slot3.sav", sb, sizeof sb);
+    CHECK(save_slot_state(3, when, sizeof when) == 0);          /* a file the game made but no save in it: empty */
+    unsigned char* big = calloc(1, 0x80000); make_save(big, 5);  /* a 512 KB file (an emulator's, zeros after the chip) */
+    write_bytes("end.sav", big, 0x80000); free(big);
+    CHECK(save_import("end.sav", 3) == SI_OK && save_slot_state(3, when, sizeof when) == 1);
+    CHECK(read_bytes("saves/slot3.sav", got, sizeof got) == 0x10000);          /* the chip alone: 64 KB */
 }
 
 int main(int argc, char** argv) {
