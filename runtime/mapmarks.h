@@ -38,7 +38,7 @@ uint16_t mapmarks_shop_key(void);                                /* the shop's c
 int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba, int* changed);
 /* The bag's list's lines on show (hero: the leader's things instead): their
  * items' keys; *sel the chosen line (-1: unknown). 0: not found. */
-int mapmarks_bag_list(int hero, uint16_t keys[8], int* sel);
+int mapmarks_bag_list(int hero, int who, uint16_t keys[8], int* sel);   /* who: the character the game names (0 the first), for a character's things */
 /* The bag's list (bag_pieces()): the n lines' items' icons (keys; 0xFFFF
  * none) at x, from y0, dy apart, size s; the chosen one's big at (bx, by),
  * size bs (0: none); its path (as mapmarks_menu()); in the overlay's 256 x
