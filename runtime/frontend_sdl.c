@@ -5826,7 +5826,7 @@ static void bag_update(int a_on_top) {
         const uint8_t* hm = g_hdtext_on ? g_hdtext_mask[0] : NULL;  /* (the HD text on: its letters not in the screen's picture, in its mask) */
         for (int y = BAG_LY; y < BAG_LY + 8 * BAG_DY; y++)
             for (int x = 230; x < BAG_X1 - 2; x++) { uint32_t c = px[y * 256 + x]; nums += (((c >> 16) & 255) > 200 && ((c >> 8) & 255) > 200 && (c & 255) > 200) || (hm && hm[y * 256 + x]); }
-        n = mapmarks_bag_list(nums < 8, keys, &sel);
+        n = mapmarks_bag_list(nums < 8, g_main_ram[CA_WHO & (MAIN_RAM_SIZE - 1)], keys, &sel);   /* (a character's things: theirs, not the leader's always) */
     }
     if (getenv("DQIX_XMDBG") && ok && (n <= 0 || gl != 0x828282)) fprintf(stderr, "bag f%llu list %d grey %06x (kept %d)\n", (unsigned long long)g_frame, n, gl, keep);
     g_bag_hold = 0;
