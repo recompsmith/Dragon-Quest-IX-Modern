@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "lnch.h"
 
 static int fails, runs;
@@ -419,6 +420,79 @@ static void text_unknown_key_returns_key(void) {
     CHECK(!strcmp(tr("play"), "PLAY"));
 }
 
+
+/* ---- a save dropped on the window (lnch_save.c) */
+static unsigned crc32_t(const unsigned char* p, size_t n) {
+    unsigned c = 0xFFFFFFFFu;
+    while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1))); }
+    return ~c;
+}
+static void put32(unsigned char* p, unsigned v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+/* a 64 KB chip whose first slot is a save as the game writes it (its name, three CRC-32s), filled with seed */
+static void make_save(unsigned char* b, int seed) {
+    for (int i = 0; i < 0x10000; i++) b[i] = (unsigned char)(i * 7 + seed);
+    memcpy(b, "DRAGON QUEST IX", 15);
+    put32(b + 16, crc32_t(b + 20, 16)); put32(b + 36, crc32_t(b + 40, 92)); put32(b + 132, crc32_t(b + 136, 28644 - 136));
+}
+static void write_bytes(const char* path, const void* d, size_t n) { FILE* f = fopen(path, "wb"); if (f) { fwrite(d, 1, n, f); fclose(f); } }
+static long read_bytes(const char* path, unsigned char* d, size_t n) { FILE* f = fopen(path, "rb"); if (!f) return -1; long k = (long)fread(d, 1, n, f); fclose(f); return k; }
+static int backups(void) {   /* the .sav files in save-backups, in the current folder */
+    int k = 0; char path[64];
+    FILE* p = popen("ls save-backups 2>/dev/null | grep -c '\\.sav$'", "r");
+    if (p) { if (fgets(path, sizeof path, p)) k = atoi(path); pclose(p); }
+    return k;
+}
+static unsigned char sa[0x10000], sb[0x10000], got[0x20000];
+
+static void save_check_accepts_game_saves_only(void) {
+    make_save(sa, 1);
+    CHECK(save_bytes_ok(sa, 0x10000));
+    CHECK(!save_bytes_ok(sa, 0x8000));                          /* too short */
+    sa[200] ^= 1; CHECK(!save_bytes_ok(sa, 0x10000)); sa[200] ^= 1;   /* a CRC wrong */
+    sa[0] = 'X'; CHECK(!save_bytes_ok(sa, 0x10000));            /* not its name */
+    make_save(sa, 1);
+    unsigned char* big = calloc(1, 0x10000 + 122);              /* a DeSmuME .dsv: the chip, then its footer */
+    memcpy(big, sa, 0x10000); CHECK(save_bytes_ok(big, 0x10000 + 122)); free(big);
+}
+static void save_import_replaces_and_keeps_old(void) {
+    char dir[600]; snprintf(dir, sizeof dir, "%s/import1", g_tmp);
+    char cmd[700]; snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir); CHECK(system(cmd) == 0);
+    CHECK(chdir(dir) == 0);
+    make_save(sa, 1); make_save(sb, 2);
+    write_bytes("dqix.sav", sa, sizeof sa);
+    write_bytes("new.dsv", sb, sizeof sb);
+    CHECK(save_import("new.dsv", 1) == SI_OK);
+    CHECK(read_bytes("dqix.sav", got, sizeof got) == 0x10000 && !memcmp(got, sb, sizeof sb));
+    CHECK(backups() == 1);                                      /* the old one, kept */
+    CHECK(save_import("new.dsv", 1) == SI_SAME);                /* again: nothing to do, no second copy */
+    CHECK(backups() == 1);
+}
+static void save_import_refuses_without_change(void) {
+    char dir[600]; snprintf(dir, sizeof dir, "%s/import2", g_tmp);
+    char cmd[700]; snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir); CHECK(system(cmd) == 0);
+    CHECK(chdir(dir) == 0);
+    make_save(sa, 1);
+    write_bytes("dqix.sav", sa, sizeof sa);
+    memset(sb, 0, sizeof sb); write_bytes("photo.jpg", sb, sizeof sb);
+    CHECK(save_import("photo.jpg", 1) == SI_BAD);
+    CHECK(save_import("missing.sav", 1) == SI_READ);
+    CHECK(read_bytes("dqix.sav", got, sizeof got) == 0x10000 && !memcmp(got, sa, sizeof sa));
+    CHECK(backups() == 0);
+}
+static void save_import_other_slot(void) {
+    char dir[600]; snprintf(dir, sizeof dir, "%s/import3", g_tmp);
+    char cmd[700]; snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir); CHECK(system(cmd) == 0);
+    CHECK(chdir(dir) == 0);
+    make_save(sa, 1); make_save(sb, 3);
+    write_bytes("dqix.sav", sa, sizeof sa);
+    write_bytes("in.sav", sb, sizeof sb);
+    CHECK(save_import("in.sav", 2) == SI_OK);                   /* slot 2: saves/slot2.sav, made; dqix.sav untouched */
+    CHECK(read_bytes("saves/slot2.sav", got, sizeof got) == 0x10000 && !memcmp(got, sb, sizeof sb));
+    CHECK(read_bytes("dqix.sav", got, sizeof got) == 0x10000 && !memcmp(got, sa, sizeof sa));
+    CHECK(backups() == 0);                                      /* nothing was there before */
+    CHECK(!game_running());                                     /* no dqix here */
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { printf("usage: t_launcher <temp folder>\n"); return 2; }
     g_tmp = argv[1];
@@ -432,6 +506,7 @@ int main(int argc, char** argv) {
     RUN(progress_build_line); RUN(progress_build_failed_line); RUN(pack_status_download);
     RUN(pack_status_failed_reason); RUN(pack_status_garbage_is_zero); RUN(proc_runs_echo);
     RUN(text_every_key_every_language); RUN(text_unknown_key_returns_key); RUN(text_build_steps_translated); RUN(text_only_drawable_characters);
+    RUN(save_check_accepts_game_saves_only); RUN(save_import_replaces_and_keeps_old); RUN(save_import_refuses_without_change); RUN(save_import_other_slot);
     printf("%d/%d passed\n", runs - fails, runs);
     return fails ? 1 : 0;
 }

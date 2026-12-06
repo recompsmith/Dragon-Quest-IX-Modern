@@ -65,7 +65,7 @@ jobs:
           S=sdl/SDL3-3.4.20/x86_64-w64-mingw32
           mkdir -p stage/win/DQIX-PC
           x86_64-w64-mingw32-gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -I "$S/include" \
-              -o "stage/win/DQIX-PC/DQIX Launcher.exe" launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c \
+              -o "stage/win/DQIX-PC/DQIX Launcher.exe" launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c runtime/savefile.c \
               -L "$S/lib" -lSDL3 -lwinhttp -lcomdlg32 -mwindows -lm -static-libgcc
           cp "$S/bin/SDL3.dll" stage/win/DQIX-PC/      # its SDL3.dll goes into the zip as is
       - name: Linux launcher
@@ -73,7 +73,7 @@ jobs:
           export PKG_CONFIG_PATH="$PWD/sdl/linux/lib/pkgconfig"
           mkdir -p stage/linux/DQIX-PC
           gcc -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime $(pkg-config --cflags sdl3) \
-              -o stage/linux/DQIX-PC/dqix-launcher launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $(pkg-config --static --libs sdl3) -lm
+              -o stage/linux/DQIX-PC/dqix-launcher launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c runtime/savefile.c $(pkg-config --static --libs sdl3) -lm
           chmod +x stage/linux/DQIX-PC/dqix-launcher
           ! ldd stage/linux/DQIX-PC/dqix-launcher | grep -i sdl     # SDL built in
       - name: Attach it to the release

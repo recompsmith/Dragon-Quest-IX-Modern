@@ -22,7 +22,7 @@ trap 'rm -rf -- "$T"' EXIT INT TERM
 export WINEDEBUG=-all
 unset TMPDIR   # Wine 9.0 aborts at start (free(): invalid pointer) with it set in the cloud container
 $GCC -std=c99 -O1 -I "$ROOT/launcher" -I "$ROOT/runtime" -I "$SDL/include" \
-    -o "$T/dqix-launcher.exe" "$ROOT"/launcher/*.c "$ROOT/runtime/update.c" "$ROOT/runtime/controls.c" "$ROOT/runtime/uitext.c" -L "$SDL/lib" -lSDL3 -lwinhttp -lcomdlg32 -lm
+    -o "$T/dqix-launcher.exe" "$ROOT"/launcher/*.c "$ROOT/runtime/update.c" "$ROOT/runtime/controls.c" "$ROOT/runtime/uitext.c" "$ROOT/runtime/savefile.c" -L "$SDL/lib" -lSDL3 -lwinhttp -lcomdlg32 -lm
 printf 'int main(void){return 0;}\n' > "$T/okgame.c"
 $GCC -o "$T/okgame.exe" "$T/okgame.c"
 fails=0

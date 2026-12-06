@@ -6,6 +6,22 @@
 #include "lnch.h"
 
 static const char* const T[][6] = {
+    {"save_ok", "Save imported into Adventure %d (the old one is in save-backups): it loads on the title screen.", "Sauvegarde importée dans l'Aventure %d (l'ancienne est dans save-backups) : elle se charge à l'écran titre.",
+     "Spielstand in Abenteuer %d übernommen (der alte liegt in save-backups): er wird im Titelbild geladen.", "Salvataggio importato nell'Avventura %d (il vecchio è in save-backups): si carica nella schermata del titolo.", "Partida importada en la Aventura %d (la anterior está en save-backups): se carga en la pantalla de título."},
+    {"save_same", "This save is already the one of Adventure %d.", "Cette sauvegarde est déjà celle de l'Aventure %d.",
+     "Dieser Spielstand ist bereits der von Abenteuer %d.", "Questo salvataggio è già quello dell'Avventura %d.", "Esta partida ya es la de la Aventura %d."},
+    {"save_bad", "This file is not a Dragon Quest IX save: nothing was changed.", "Ce fichier n'est pas une sauvegarde de Dragon Quest IX : rien n'a été changé.",
+     "Diese Datei ist kein Spielstand von Dragon Quest IX: nichts wurde geändert.", "Questo file non è un salvataggio di Dragon Quest IX: non è stato cambiato nulla.", "Este archivo no es una partida de Dragon Quest IX: no se ha cambiado nada."},
+    {"save_read", "The dropped file couldn't be read: nothing was changed.", "Le fichier déposé n'a pas pu être lu : rien n'a été changé.",
+     "Die abgelegte Datei konnte nicht gelesen werden: nichts wurde geändert.", "Il file trascinato non è leggibile: non è stato cambiato nulla.", "No se ha podido leer el archivo: no se ha cambiado nada."},
+    {"save_backup", "The current save couldn't be copied to save-backups: nothing was changed.", "La sauvegarde actuelle n'a pas pu être copiée dans save-backups : rien n'a été changé.",
+     "Der aktuelle Spielstand konnte nicht nach save-backups kopiert werden: nichts wurde geändert.", "Il salvataggio attuale non è stato copiato in save-backups: non è stato cambiato nulla.", "No se ha podido copiar la partida actual a save-backups: no se ha cambiado nada."},
+    {"save_write", "The save couldn't be written: the old one is still in place.", "La sauvegarde n'a pas pu être écrite : l'ancienne est toujours en place.",
+     "Der Spielstand konnte nicht geschrieben werden: der alte ist noch da.", "Il salvataggio non è stato scritto: il vecchio è ancora al suo posto.", "No se ha podido escribir la partida: la anterior sigue en su sitio."},
+    {"save_running", "Close the game first: its save can't be replaced while it runs.", "Ferme d'abord le jeu : sa sauvegarde ne peut pas être remplacée pendant qu'il tourne.",
+     "Schließe zuerst das Spiel: sein Spielstand kann nicht ersetzt werden, während es läuft.", "Chiudi prima il gioco: il salvataggio non può essere sostituito mentre è in esecuzione.", "Cierra primero el juego: su partida no se puede reemplazar mientras está abierto."},
+    {"save_busy", "Wait for the installation to finish, then drop the save again.", "Attends la fin de l'installation, puis dépose à nouveau la sauvegarde.",
+     "Warte, bis die Installation fertig ist, und lege den Spielstand dann erneut ab.", "Attendi la fine dell'installazione, poi trascina di nuovo il salvataggio.", "Espera a que termine la instalación y vuelve a soltar la partida."},
     {"news", "NEWS", "NOUVEAUTÉS", "NEUIGKEITEN", "NOVITÀ", "NOVEDADES"},
     {"nav_all", "see all ›", "tout voir ›", "alle ansehen ›", "vedi tutto ›", "ver todo ›"},
     {"verify", "VERIFY", "VÉRIFIER", "PRÜFEN", "VERIFICA", "VERIFICAR"},

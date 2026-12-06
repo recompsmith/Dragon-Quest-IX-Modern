@@ -73,6 +73,25 @@ static void settings_read(void) {
     if (g_volume < 0 || g_volume > 100) g_volume = 100;
     free(t);
 }
+/* a save dropped on the window: in place of the slot the game will load, the old one kept (lnch_save.c) */
+static void save_dropped(const char* path) {
+    SDL_LockMutex(g_m.lock); int busy = g_m.busy; SDL_UnlockMutex(g_m.lock);
+    if (busy) { say_failed(tr("save_busy")); return; }
+    if (game_running()) { say_failed(tr("save_running")); return; }
+    char* t; char v[16]; int slot = 1;
+    ini_load("settings.ini", &t);
+    if (ini_get(t, "save_slot", v, sizeof v)) slot = atoi(v);
+    free(t);
+    if (slot < 1 || slot > 3) slot = 1;
+    SaveImport r = save_import(path, slot);
+    char m[200];
+    if (r == SI_OK) snprintf(m, sizeof m, tr("save_ok"), slot);
+    else if (r == SI_SAME) snprintf(m, sizeof m, tr("save_same"), slot);
+    else { say_failed(tr(r == SI_BAD ? "save_bad" : r == SI_READ ? "save_read" : r == SI_BACKUP ? "save_backup" : "save_write")); return; }
+    SDL_LockMutex(g_m.lock);
+    snprintf(g_m.in.text, sizeof g_m.in.text, "%s", m); g_m.in.frac = 1; g_m.in.state = 1;
+    SDL_UnlockMutex(g_m.lock);
+}
 /* 0 if settings.ini couldn't be written: the caller puts the old choice back, the screen says why */
 static int settings_set(const char* key, const char* value) {
     if (settings_update("settings.ini", key, value)) return 1;
@@ -804,6 +823,7 @@ int main(int argc, char** argv) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) run = 0;
+            else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !d) save_dropped(e.drop.data);   /* a save to import */
             else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) ui_forget_fonts();
             else if (e.type == SDL_EVENT_MOUSE_MOTION) { g_mx = e.motion.x; g_my = e.motion.y; if (g_drag_volume) volume_from_mouse(g_mx); }
             else if (e.type == SDL_EVENT_MOUSE_WHEEL && g_options && g_keys) keys_scroll(-e.wheel.integer_y * 2);
