@@ -7179,7 +7179,7 @@ static int caract_page(GlPresent* v, int ww, int wh) {
         if (!two) { hdtext_text(eb, 2, 17, 254, 162, col[0], sizeof col[0], NULL, lic[0], &nli[0], 16); }
         pg_box(1146, 304, 700, 1.5f, LINE, 1);
         for (int c = 0; c < (two ? 2 : 1); c++) {
-            const float x0 = c ? 1520 : 1146, cw = two ? 326 : 700;
+            const float x0 = c ? 1546 : 1146, cw = two ? 300 : 700;    /* (two columns: a gutter between, a level never against the next name) */
             char* line = col[c]; int r = 0, used = 0;
             while (line && *line && r < 13) {
                 char* nl = strchr(line, '\n'); if (nl) *nl = 0;
