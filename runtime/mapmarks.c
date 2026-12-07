@@ -1926,8 +1926,46 @@ static int field_bg_pos(uint32_t top, float scale, float hx, float hz, float* x,
 /* In the Starflight Express or the ship: where it is in the map's
  * background, and where it faces (as mapmarks_round_pos()). -1 not in a
  * vehicle (on foot: the hero's place), 0 in one but its place not known.
- * (To be filled in: the vehicle's record or its mark on the map.) */
-static int vehicle_pos(float* x, float* y, float* dir) { (void)x; (void)y; (void)dir; return -1; }
+ *
+ * The Starflight Express in the air (the place SKY_MAP, maplist9's 10100)
+ * and the ship (SEA_MAP, 10000): the top screen is the whole world's map (BG0, 256x256, not
+ * scrolled) with the game's mark of the hero (HERO_TILE) on it. Field
+ * character 0 follows the train: one world unit is one pixel of that map,
+ * the world's middle at (128, 96); the world wraps (the train flies off the
+ * north edge and comes back from the south): 224 units north-south, 256
+ * east-west. The mark stops at the map's edges (y 1, 183): the offset is
+ * learnt from the mark inside them only, once a flight, and checked; until
+ * then (taking off: the field's map still shown, character 0 moved to 0,0
+ * for a few frames) not sure. Its heading: from its moves (it always flies
+ * forward; field character 0 has none). The ship the same, on the sea's
+ * world map (the same picture). */
+#define SEA_MAP 10000
+#define SKY_MAP 10100
+static int vehicle_pos(float* x, float* y, float* dir) {
+    static int learnt; static float off_x, off_y, last_x, last_z, head = -10;
+    uint32_t top = (IO16(0x304) & 0x8000) ? 0x0000 : 0x1000, a = rd32(FIELD_PTR);
+    static uint16_t was;
+    uint16_t mn = rd16(MAP_NUM);
+    if (mn != SKY_MAP && mn != SEA_MAP) { learnt = 0; head = -10; was = 0; return -1; }
+    if (mn != was) { learnt = 0; head = -10; was = mn; }       /* (a new trip) */
+    if (a < 0x02000000 || a >= 0x02400000) return 0;
+    float wx = (float)(int32_t)rd32(a + 0x44) / 4096.0f, wz = (float)(int32_t)rd32(a + 0x4C) / 4096.0f;
+    wx = fmodf(wx + 128 + 2560, 256) - 128; wz = fmodf(wz + 112 + 2240, 224) - 112;
+    int sx, sy;
+    if (IO16(top + 0x10) == 0 && IO16(top + 0x12) == 0 && hero_mark(top, &sx, &sy) && sx > 1 && sx < 247 && sy > 1 && sy < 183) {
+        float ox = sx + 4 - wx, oy = sy + 4 - wz;               /* (128, 96) give or take its pixel */
+        if (fabsf(ox - 128) < 4 && fabsf(oy - 96) < 4) {
+            if (!learnt || fabsf(ox - off_x) > 1.5f || fabsf(oy - off_y) > 1.5f) { off_x = ox; off_y = oy; }
+            learnt = 1;
+        } else learnt = 0;                                      /* (not the world's map, or not the train yet) */
+    }
+    if (!learnt) { last_x = wx; last_z = wz; return 0; }
+    float dx = wx - last_x, dz = wz - last_z;
+    if (dx * dx + dz * dz > 0.36f && dx * dx + dz * dz < 64) { head = atan2f(dx, -dz); last_x = wx; last_z = wz; }
+    else if (dx * dx + dz * dz >= 64) { last_x = wx; last_z = wz; }   /* (wrapped round the world) */
+    *x = wx + off_x; *y = wz + off_y; *dir = head;
+    return 1;
+}
 
 int mapmarks_round_src(int* eng, int* bg, int* plan, int* why) {
     uint32_t top = (IO16(0x304) & 0x8000) ? 0x0000 : 0x1000, bright = IO16(top + 0x6C);
