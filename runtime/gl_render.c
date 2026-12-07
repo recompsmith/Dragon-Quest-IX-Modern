@@ -2344,12 +2344,6 @@ static void draw_text(int eng, int top, float W, float wside) {
             if (ta < 0) ta = 0; if (tb > 1) tb = 1;
             float vv = v1 - v0; y0 = (float)g->y + 12.0f * ta; y1 = (float)g->y + 12.0f * tb; v1 = v0 + vv * tb; v0 = v0 + vv * ta;
         }
-        if (!g->whole_box && g->w >= 5 && g->vx1 - g->vx0 < 2) continue;   /* (a letter of another window seen as a sliver at a window's edge: under our window's frame, not shown) */
-        if (!g->whole_box && g->w > 0 && (g->vx0 > g->x || g->vx1 < g->x + g->w - 1)) {   /* (...and only the columns seen: a letter half under the next window ("À qui ?" over a bag's list) not drawn whole into it) */
-            float ta = (float)(g->vx0 - g->x) / (float)g->w, tb = (float)(g->vx1 + 1 - g->x) / (float)g->w;
-            if (ta < 0) ta = 0; if (tb > 1) tb = 1;
-            float uu = u1 - u0; x0 = (float)g->x + dx[i] + (float)g->w * ta; x1 = (float)g->x + dx[i] + (float)g->w * tb; u1 = u0 + uu * tb; u0 = u0 + uu * ta;
-        }
         float r = (float)((g->color >> 16) & 255) / 255.0f, gr = (float)((g->color >> 8) & 255) / 255.0f, b = (float)(g->color & 255) / 255.0f;
         const float q[6][4] = { { x0, y0, u0, v0 }, { x1, y0, u1, v0 }, { x1, y1, u1, v1 }, { x0, y0, u0, v0 }, { x1, y1, u1, v1 }, { x0, y1, u0, v1 } };
         for (int k = 0; k < 6; k++) {
