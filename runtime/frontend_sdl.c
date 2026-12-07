@@ -7681,7 +7681,7 @@ static int rs_said(char lines[4][200]) {
  * romdata_wardrobe_bit()). The game stays on its first menu (its keys ours, none
  * to it) until Back: B to it, our page kept until the records' hub is back. */
 #define REG_WARD_BITS 0x02108A5Eu                                 /* the Wardrobe's flags (its pieces found; bits 7 to 950) */
-enum { REG_NONE, REG_WARD = 2 };
+enum { RG_NONE, RG_WARD = 2 };
 enum { REG_COLS = 6, REG_ROWS = 8, REG_PAGE = REG_COLS * REG_ROWS, REG_MAXK = 300, REG_ICON = 72 };
 static struct {
     int kind, at0, exit, cat, sel, n;                             /* (kind: REG_*; at0 its first frame; exit: Back pressed, frames since; cat the kind of pieces; sel the chosen one) */
@@ -7710,7 +7710,7 @@ static void reg_count(void) {
 /* the page while the game shows the Wardrobe's first menu, opened from the records' hub
  * (its hand at Wardrobe); kept until the hub is back after Back. REG_* or 0 */
 static int reg_screen(void) {
-    if (g_winstyle != 2 || g_classic || !g_gl || !in_adventure()) { g_reg.kind = REG_NONE; return 0; }
+    if (g_winstyle != 2 || g_classic || !g_gl || !in_adventure()) { g_reg.kind = RG_NONE; return 0; }
     static uint64_t f; static int r;
     if (f == g_frame) return r;                                   /* (once a frame: asked from several places) */
     f = g_frame;
@@ -7722,12 +7722,12 @@ static int reg_screen(void) {
         if (dbg && (hub != lh || g_rs_sel != ls || g_bmode != lb || rr != lr)) { fprintf(stderr, "REG %llu hub %d sel %d bmode %d rec2d %d kind %d\n", (unsigned long long)g_frame, hub, g_rs_sel, g_bmode, rr, g_reg.kind); lh = hub; ls = g_rs_sel; lb = g_bmode; lr = rr; }
     }
     if (g_reg.kind) {
-        if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 120)) g_reg.kind = REG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
+        if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 120)) g_reg.kind = RG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
         return r = g_reg.kind;
     }
     if (!hub && g_rs_sel == 1 && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
         && (g_bmode == BM_MENU || g_bmode == BM_COLL || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
-        g_reg.kind = REG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
+        g_reg.kind = RG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
     }
     return r = g_reg.kind;
