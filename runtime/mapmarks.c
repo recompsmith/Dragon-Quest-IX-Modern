@@ -2595,7 +2595,7 @@ static void load_drops(void) {
     }
     free(b);
 }
-int romdata_item_droppers(uint16_t key, int* data, int max) {
+static int drop_list_droppers(uint16_t key, int* data, int max) {
     if (g_ndrop < 0) load_drops();
     int n = 0;
     for (int i = 0; i < g_ndrop && n < max; i++) if (g_drop[i].key == key) data[n++] = g_drop[i].data;
@@ -2620,6 +2620,22 @@ int romdata_monster_stats(int entry, int* exp, int* gold, uint16_t* common, uint
     if (exp) *exp = (int)le32(r + 8);
     if (gold) *gold = (int)le32(r + 12);
     return 1;
+}
+/* who drops an item (their numbers, each once): the monsters' own loot (mon_btldata: its
+ * common, its rare one), then the item's list of droppers (itemdrop2) */
+int romdata_item_droppers(uint16_t key, int* data, int max) {
+    int n = 0;
+    load_monsters();
+    for (int i = 0; i < g_nmon && n < max; i++) {
+        uint16_t c = 0, r = 0; int d = 0;
+        if (!romdata_monster_stats(i, NULL, NULL, &c, &r) || (c != key && r != key)) continue;
+        romdata_monster(i, NULL, &d, NULL, 0); if (d <= 0) continue;
+        int dup = 0; for (int j = 0; j < n; j++) dup |= data[j] == d;
+        if (!dup) data[n++] = d;
+    }
+    int more[64], m = drop_list_droppers(key, more, 64);
+    for (int i = 0; i < m && n < max; i++) { int dup = 0; for (int j = 0; j < n; j++) dup |= data[j] == more[i]; if (!dup && more[i] > 0) data[n++] = more[i]; }
+    return n;
 }
 /* The Alchimanach's recipes (data/bin/recipe.gp2, recipe_en.bin: script records from 0x10,
  * tag 0x67: its number, the result's key, then three ingredients' keys and how many) */
