@@ -38,3 +38,8 @@ int romdata_wardrobe_bit(uint16_t key);
 int romdata_item_desc(uint16_t key, char* out, size_t cap);
 /* An item's icon, size x size, straight RGBA (0 see-through): 0 none */
 int romdata_item_icon(uint16_t key, uint8_t* rgba, int size);
+/* The Item list (Records): a kind's items (0 heals, 1 others used, 2 alchemy's,
+ * 3 seeds, 4 others, 5 important) in the game's order: how many */
+int romdata_items(int kind, uint16_t* keys, int max);
+/* ...an item's bit in the list's flags (-1: none), its price (0 none) */
+int romdata_item_bit(uint16_t key, int* price);

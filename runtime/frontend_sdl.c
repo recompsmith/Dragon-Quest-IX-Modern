@@ -7681,8 +7681,15 @@ static int rs_said(char lines[4][200]) {
  * romdata_wardrobe_bit()). The game stays on its first menu (its keys ours, none
  * to it) until Back: B to it, our page kept until the records' hub is back. */
 #define REG_WARD_BITS 0x02108A5Eu                                 /* the Wardrobe's flags (its pieces found; bits 7 to 950) */
-enum { REG_NONE, REG_WARD = 2 };
-enum { REG_COLS = 6, REG_ROWS = 8, REG_PAGE = REG_COLS * REG_ROWS, REG_MAXK = 300, REG_ICON = 72 };
+#define REG_ITEM_BITS 0x02108AD4u                                 /* the Item list's (its items found; romdata_item_bit()) */
+#define REG_BAG_KEYS  0x020F5DE8u                                 /* the bag: its items' keys (u16, 0xFFFF the end), 0x98 of them, then how many of each (u8) */
+#define REG_MATE_KEYS 0x020F58CCu                                 /* a companion's things (8 keys; the first's here, the others' 0x964 lower each) */
+enum { REG_NONE, REG_WARD = 2, REG_ITEMS = 3 };
+enum { REG_MAXK = 300, REG_ICON = 72 };
+static int reg_cols(int kind) { return kind == REG_ITEMS ? 5 : 6; }
+static int reg_rows(int kind) { return kind == REG_ITEMS ? 6 : 8; }
+static float reg_cell(int kind) { return kind == REG_ITEMS ? 104 : 88; }
+static int reg_ncat(int kind) { return kind == REG_ITEMS ? 6 : 8; }
 static struct {
     int kind, at0, exit, cat, sel, n;                             /* (kind: REG_*; at0 its first frame; exit: Back pressed, frames since; cat the kind of pieces; sel the chosen one) */
     uint64_t at, hub_at;                                          /* (the last frame shown; the hub's last seen) */
@@ -7692,17 +7699,32 @@ static struct {
     int click_cat, click_sel;
 } g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, { 0 }, -1, -1 };
 static int reg_found(uint16_t key) {
-    int b = romdata_wardrobe_bit(key);
-    return b >= 0 && b < 1024 && (g_main_ram[(REG_WARD_BITS + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
+    int b = g_reg.kind == REG_ITEMS ? romdata_item_bit(key, NULL) : romdata_wardrobe_bit(key);
+    uint32_t at = g_reg.kind == REG_ITEMS ? REG_ITEM_BITS : REG_WARD_BITS;
+    return b >= 0 && b < 1024 && (g_main_ram[(at + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
 }
+static int reg_list(int cat, uint16_t* keys, int max) { return g_reg.kind == REG_ITEMS ? romdata_items(cat, keys, max) : romdata_wardrobe(cat, keys, max); }
 static void reg_load(int cat) {
-    g_reg.cat = cat; g_reg.n = romdata_wardrobe(cat, g_reg.keys, REG_MAXK);
+    g_reg.cat = cat; g_reg.n = reg_list(cat, g_reg.keys, REG_MAXK);
     if (g_reg.sel >= g_reg.n) g_reg.sel = g_reg.n ? g_reg.n - 1 : 0;
+}
+static int reg_have(uint16_t key, int per[5]) {                   /* how many: per[0] the bag's, per[1..4] each companion's (the menu's order); all */
+    int all = 0;
+    for (int i = 0; i < 5; i++) per[i] = 0;
+    for (int i = 0; i < 0x98; i++) {
+        uint16_t k; memcpy(&k, &g_main_ram[(REG_BAG_KEYS + 2 * i) & (MAIN_RAM_SIZE - 1)], 2);
+        if (k == 0xFFFF) break;
+        if (k == key) per[0] += g_main_ram[(REG_BAG_KEYS + 2 * 0x98 + i) & (MAIN_RAM_SIZE - 1)];
+    }
+    for (int m = 0; m < 4; m++)
+        for (int i = 0; i < 8; i++) { uint16_t k; memcpy(&k, &g_main_ram[(REG_MATE_KEYS - 0x964 * m + 2 * i) & (MAIN_RAM_SIZE - 1)], 2); per[1 + m] += k == key; }
+    for (int i = 0; i < 5; i++) all += per[i];
+    return all;
 }
 static void reg_count(void) {
     uint16_t k[REG_MAXK];
-    for (int c = 0; c < 8; c++) {
-        int n = romdata_wardrobe(c, k, REG_MAXK), f = 0;
+    for (int c = 0; c < reg_ncat(g_reg.kind); c++) {
+        int n = reg_list(c, k, REG_MAXK), f = 0;
         for (int i = 0; i < n; i++) f += reg_found(k[i]);
         g_reg.found[c] = f; g_reg.total[c] = n;
     }
@@ -7725,9 +7747,9 @@ static int reg_screen(void) {
         if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 120)) g_reg.kind = REG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
         return r = g_reg.kind;
     }
-    if (!hub && g_rs_sel == 1 && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
+    if (!hub && (g_rs_sel == 1 || g_rs_sel == 2) && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
         && (g_bmode == BM_MENU || g_bmode == BM_COLL || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
-        g_reg.kind = REG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
+        g_reg.kind = g_rs_sel == 2 ? REG_ITEMS : REG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
     }
     return r = g_reg.kind;
@@ -7748,14 +7770,15 @@ static int reg_keys(uint16_t* keys) {
     if (pr & dirs) { rep = 0; d = pr & dirs; }
     else if (now & dirs) { if (++rep >= 20 && rep % 5 == 0) d = now & dirs; }
     else rep = 0;
-    if (pr & (K_L | K_R)) { int c = (g_reg.cat + (pr & K_R ? 1 : 7)) % 8; g_reg.sel = 0; reg_load(c); }
+    const int NC = reg_ncat(g_reg.kind), COLS = reg_cols(g_reg.kind);
+    if (pr & (K_L | K_R)) { int c = (g_reg.cat + (pr & K_R ? 1 : NC - 1)) % NC; g_reg.sel = 0; reg_load(c); }
     if (g_reg.click_cat >= 0) { if (g_reg.click_cat != g_reg.cat) { g_reg.sel = 0; reg_load(g_reg.click_cat); } g_reg.click_cat = -1; }
     if (g_reg.click_sel >= 0) { if (g_reg.click_sel < g_reg.n) g_reg.sel = g_reg.click_sel; g_reg.click_sel = -1; }
     int s = g_reg.sel, n = g_reg.n;
     if (d & K_RIGHT) s = s + 1 < n ? s + 1 : s;
     if (d & K_LEFT) s = s > 0 ? s - 1 : s;
-    if (d & K_DOWN) s = s + REG_COLS < n ? s + REG_COLS : (s / REG_COLS < (n - 1) / REG_COLS ? n - 1 : s);
-    if (d & K_UP) s = s >= REG_COLS ? s - REG_COLS : s;
+    if (d & K_DOWN) s = s + COLS < n ? s + COLS : (s / COLS < (n - 1) / COLS ? n - 1 : s);
+    if (d & K_UP) s = s >= COLS ? s - COLS : s;
     g_reg.sel = s;
     return 1;
 }
@@ -7767,10 +7790,11 @@ static int reg_mouse(int mx, int my, int press) {
     if (C <= 0 || cw <= 0 || ch <= 0 || ww <= 0 || wh <= 0) return 1;
     float sc = fminf((float)ww / cw, (float)wh / ch), cx = ((float)mx - (ww - cw * sc) / 2) / sc, cy = ((float)my - (wh - ch * sc) / 2) / sc;
     float x = (cx - mid) / C + 966, y = (cy - oy) / C;
-    if (x >= 236 && x <= 552 && y >= 222 && y < 222 + 8 * 84) g_reg.click_cat = (int)((y - 222) / 84);   /* (a kind's row) */
-    const float gx0 = 604 + (556 - REG_COLS * 88) / 2.0f, gy0 = 196;
-    if (x >= gx0 && x < gx0 + REG_COLS * 88 && y >= gy0 && y < gy0 + REG_ROWS * 88) {
-        int i = (g_reg.sel / REG_PAGE) * REG_PAGE + (int)((y - gy0) / 88) * REG_COLS + (int)((x - gx0) / 88);
+    const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = K == REG_ITEMS ? 100 : 84;
+    if (x >= 236 && x <= 552 && y >= 222 && y < 222 + NC * RH) g_reg.click_cat = (int)((y - 222) / RH);   /* (a kind's row) */
+    const float gx0 = 604 + (556 - COLS * CELL) / 2.0f, gy0 = 196;
+    if (x >= gx0 && x < gx0 + COLS * CELL && y >= gy0 && y < gy0 + ROWS * CELL) {
+        int i = (g_reg.sel / (COLS * ROWS)) * (COLS * ROWS) + (int)((y - gy0) / CELL) * COLS + (int)((x - gx0) / CELL);
         g_reg.click_sel = i;
     }
     return 1;
@@ -7812,14 +7836,21 @@ static int reg_page(GlPresent* v, int ww, int wh) {
 #define SY(m) (oy + (m) * C)
     g_reg.geo[0] = C; g_reg.geo[1] = mid; g_reg.geo[2] = oy; g_reg.geo[3] = v->cw; g_reg.geo[4] = v->ch;
     const uint32_t WHITE = 0xF2F2F2, GOLD = 0xF2C335, LABEL = 0xB4B8BF, GREY = 0x7E828A, GREEN = 0x78E878, LINE = 0x8A8F98;
+    const int K = g_reg.kind, ITEMS = K == REG_ITEMS, NC = reg_ncat(K), COLS = reg_cols(K), ROWS = reg_rows(K), PAGE = COLS * ROWS;
+    const float CELL = reg_cell(K);
     int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
     static const char* const REC[5] = { "Records", "Registres", "Register", "Registri", "Registros" };
-    static const char* const WARD[5] = { "Wardrobe", "Armoire", "Kleiderschrank", "Guardaroba", "Armario" };
-    static const char* const KIND[8][5] = {
+    static const char* const TITLE[2][5] = { { "Wardrobe", "Armoire", "Kleiderschrank", "Guardaroba", "Armario" },
+                                             { "Item list", "Liste d'objets", "Gegenst\xC3\xA4nde", "Lista oggetti", "Lista de objetos" } };
+    static const char* const WKIND[8][5] = {
         { "Weapons", "Armes", "Waffen", "Armi", "Armas" }, { "Shields", "Boucliers", "Schilde", "Scudi", "Escudos" },
         { "Head", "T\xC3\xAAte", "Kopf", "Testa", "Cabeza" }, { "Torso", "Corps", "K\xC3\xB6rper", "Corpo", "Torso" },
         { "Arms", "Bras", "Arme", "Braccia", "Brazos" }, { "Legs", "Jambes", "Beine", "Gambe", "Piernas" },
         { "Feet", "Pieds", "F\xC3\xBC\xC3\x9F" "e", "Piedi", "Pies" }, { "Accessories", "Accessoires", "Accessoires", "Accessori", "Accesorios" } };
+    static const char* const IKIND[6][5] = {
+        { "Healing", "Soins", "Heilung", "Cure", "Curaci\xC3\xB3n" }, { "Battle & travel", "Combat", "Kampf & Reise", "Battaglia", "Combate" },
+        { "Alchemy", "Alchimie", "Alchemie", "Alchimia", "Alquimia" }, { "Seeds", "Graines", "Samen", "Semi", "Semillas" },
+        { "Others", "Divers", "Sonstiges", "Varie", "Otros" }, { "Important", "Importants", "Wichtiges", "Importanti", "Importantes" } };
     static const char* const HEAD[EQ_N][5] = {
         { "Attack", "Attaque", "Angriff", "Attacco", "Ataque" },
         { "Defence", "D\xC3\xA9" "fense", "Abwehr", "Difesa", "Defensa" },
@@ -7831,52 +7862,68 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         { "Max MP", "PM max", "Max. MP", "PM max", "PM m\xC3\xA1x." },
         { "Block", "Parade", "Parade", "Parata", "Bloqueo" } };
     static const char* const WHO[5] = { "Who can wear it", "Qui peut le porter", "Wer kann es tragen", "Chi pu\xC3\xB2 indossarlo", "Qui\xC3\xA9n puede llevarlo" };
+    static const char* const HAS[5] = { "Who has it", "Qui en a", "Wer hat es", "Chi ce l'ha", "Qui\xC3\xA9n lo tiene" };
+    static const char* const BAG[5] = { "Bag", "Sac", "Beutel", "Sacca", "Bolsa" };
+    static const char* const NOBODY[5] = { "Nobody now", "Personne pour l'instant", "Niemand im Moment", "Nessuno per ora", "Nadie por ahora" };
+    static const char* const PRICE[5] = { "Price", "Prix", "Preis", "Prezzo", "Precio" };
     static const char* const BON[5] = { "Bonuses", "Bonus", "Boni", "Bonus", "Bonificaciones" };
     static const char* const GOT[5] = { "found", "obtenu", "gefunden", "trovato", "obtenido" };
     static const char* const NOT[5] = { "Not found yet", "Pas encore obtenu", "Noch nicht gefunden", "Non ancora trovato", "A\xC3\xBAn no obtenido" };
     static const char* const NONE[5] = { "No bonus", "Aucun bonus", "Keine Boni", "Nessun bonus", "Sin bonificaciones" };
-    static const char* const YES[5] = { "Yes", "Oui", "Ja", "S\xC3\xAC", "S\xC3\xAD" };
-    static const char* const NO[5] = { "No", "Non", "Nein", "No", "No" };
+    #define KNAME(c) (ITEMS ? IKIND[c][lg] : WKIND[c][lg])
     /* the path */
     {   pg_text(80, 36, 26, 0x9DA1A8, 0, "Menu");
         float x = 80 + pg_width(26, "Menu") + 14; pg_tri(x, 36, 14, 1, 0x8A8E96);
         pg_text(x + 24, 36, 26, 0xC8CCD4, 0, REC[lg]); x += 24 + pg_width(26, REC[lg]) + 14; pg_tri(x, 36, 14, 1, 0x8A8E96);
-        pg_text(x + 24, 36, 26, 0xC8CCD4, 0, WARD[lg]);
+        pg_text(x + 24, 36, 26, 0xC8CCD4, 0, TITLE[ITEMS][lg]);
     }
     /* the kinds (left) */
-    int tf = 0, tt = 0; for (int c = 0; c < 8; c++) { tf += g_reg.found[c]; tt += g_reg.total[c]; }
+    int tf = 0, tt = 0; for (int c = 0; c < NC; c++) { tf += g_reg.found[c]; tt += g_reg.total[c]; }
     modern_window(v, SX(190), SY(76), 380 * C, 948 * C);
-    {   char b[40]; pg_text(216, 120, 36, WHITE, 0, WARD[lg]);
+    {   char b[40]; const float RH = ITEMS ? 100 : 84;
         snprintf(b, sizeof b, "%d %%", tt ? tf * 100 / tt : 0); pg_text(544, 122, 30, LABEL, 2, b);
+        float ts = 36; while (ts > 22 && pg_width(ts, TITLE[ITEMS][lg]) + pg_width(30, b) + 20 > 328) ts -= 2;
+        pg_text(216, 120, ts, WHITE, 0, TITLE[ITEMS][lg]);
         pg_box(200, 156, 360, 1.5f, LINE, 1);
         pg_box(216, 176, 328, 8, 0x464A50, 1); if (tt) pg_box(216, 176, 328.0f * tf / tt, 8, GOLD, 1);
-        for (int c = 0; c < 8; c++) {
-            float y = 222 + 84 * c; int on = c == g_reg.cat;
-            if (on) { pg_box(236, y + 4, 316, 76, 0x6B5212, 0.80f); pg_tri(208, y + 40, 22, 1, GOLD); }
+        for (int c = 0; c < NC; c++) {
+            float y = 222 + RH * c; int on = c == g_reg.cat;
+            if (on) { pg_box(236, y + 4, 316, RH - 8, 0x6B5212, 0.80f); pg_tri(208, y + RH / 2 - 2, 22, 1, GOLD); }
+            float tx = 252;
+            if (ITEMS) {                                          /* (each kind its first item's icon) */
+                uint16_t k1[2]; if (romdata_items(c, k1, 1) == 1) { const UiPic* ic = reg_icon(k1[0]); if (ic) pg_pic(ic, 248, y + 18, 48, 48); }
+                tx = 308;
+            }
             snprintf(b, sizeof b, "%d / %d", g_reg.found[c], g_reg.total[c]);
-            float fs = 32; while (fs > 22 && pg_width(fs, KIND[c][lg]) + pg_width(26, b) + 24 > 284) fs -= 2;   /* (a long name: smaller, clear of its count) */
-            pg_text(252, y + 30, fs, on ? GOLD : WHITE, 0, KIND[c][lg]);
-            pg_text(536, y + 30, 26, on ? GOLD : LABEL, 2, b);
-            pg_box(252, y + 58, 284, 5, 0x464A50, 1);
-            if (g_reg.total[c]) pg_box(252, y + 58, 284.0f * g_reg.found[c] / g_reg.total[c], 5, GOLD, 1);
+            float fs = 32; while (fs > 18 && pg_width(fs, KNAME(c)) + pg_width(26, b) + 24 > 536 - tx) fs -= 2;   /* (a long name: smaller, clear of its count) */
+            pg_text(tx, y + RH * 0.36f, fs, on ? GOLD : WHITE, 0, KNAME(c));
+            pg_text(536, y + RH * 0.36f, 26, on ? GOLD : LABEL, 2, b);
+            pg_box(tx, y + RH * 0.70f, 536 - tx, 5, 0x464A50, 1);
+            if (g_reg.total[c]) pg_box(tx, y + RH * 0.70f, (536 - tx) * g_reg.found[c] / g_reg.total[c], 5, GOLD, 1);
         }
     }
-    /* the kind's pieces (middle): 6 x 8 a page */
+    /* the kind's pieces (middle) */
     modern_window(v, SX(590), SY(76), 568 * C, 948 * C);
-    int page = g_reg.sel / REG_PAGE, pages = (g_reg.n + REG_PAGE - 1) / REG_PAGE;
+    int page = g_reg.sel / PAGE, pages = (g_reg.n + PAGE - 1) / PAGE;
     {   char b[40]; int f = 0; for (int i = 0; i < g_reg.n; i++) f += reg_found(g_reg.keys[i]);
-        pg_text(616, 120, 36, WHITE, 0, KIND[g_reg.cat][lg]);
+        pg_text(616, 120, 36, WHITE, 0, KNAME(g_reg.cat));
         snprintf(b, sizeof b, "%d / %d", f, g_reg.n); pg_text(1132, 122, 30, LABEL, 2, b);
         pg_box(600, 156, 548, 1.5f, LINE, 1);
-        const float gx0 = 604 + (556 - REG_COLS * 88) / 2.0f, gy0 = 196;
-        for (int j = 0; j < REG_PAGE; j++) {
-            int i = page * REG_PAGE + j; if (i >= g_reg.n) break;
-            float x = gx0 + 88 * (j % REG_COLS), y = gy0 + 88 * (j / REG_COLS); int on = i == g_reg.sel, got = reg_found(g_reg.keys[i]);
-            if (on) { pg_box(x + 3, y + 3, 82, 82, 0x6B5212, 0.85f); pg_box(x + 3, y + 3, 82, 3, 0xD6AA46, 1); pg_box(x + 3, y + 82, 82, 3, 0xD6AA46, 1); pg_box(x + 3, y + 3, 3, 82, 0xD6AA46, 1); pg_box(x + 82, y + 3, 3, 82, 0xD6AA46, 1); }
-            else pg_box(x + 5, y + 5, 78, 78, 0xFFFFFF, got ? 0.10f : 0.05f);
+        const float gx0 = 604 + (556 - COLS * CELL) / 2.0f, gy0 = 196, in = CELL - 6, pad = CELL * 0.16f;
+        for (int j = 0; j < PAGE; j++) {
+            int i = page * PAGE + j; if (i >= g_reg.n) break;
+            float x = gx0 + CELL * (j % COLS), y = gy0 + CELL * (j / COLS); int on = i == g_reg.sel, got = reg_found(g_reg.keys[i]);
+            if (on) { pg_box(x + 3, y + 3, in, in, 0x6B5212, 0.85f); pg_box(x + 3, y + 3, in, 3, 0xD6AA46, 1); pg_box(x + 3, y + in, in, 3, 0xD6AA46, 1); pg_box(x + 3, y + 3, 3, in, 0xD6AA46, 1); pg_box(x + in, y + 3, 3, in, 0xD6AA46, 1); }
+            else pg_box(x + 5, y + 5, CELL - 10, CELL - 10, 0xFFFFFF, got ? 0.10f : 0.05f);
             const UiPic* ic = got ? reg_icon(g_reg.keys[i]) : NULL;
-            if (ic) pg_pic(ic, x + 14, y + 14, 60, 60);
-            else pg_text(x + 44, y + 44, 30, on ? GOLD : 0x6E7278, 1, "?");
+            if (ic) pg_pic(ic, x + pad, y + pad, CELL - 2 * pad, CELL - 2 * pad);
+            else pg_text(x + CELL / 2, y + CELL / 2, 30, on ? GOLD : 0x6E7278, 1, "?");
+            if (ITEMS && got) {                                   /* (how many the party has: its corner) */
+                int per[5], h = reg_have(g_reg.keys[i], per); char nb[12]; snprintf(nb, sizeof nb, "%d", h);
+                float w = pg_width(20, nb) + 14;
+                pg_box(x + CELL - 8 - w, y + CELL - 34, w, 26, 0x141418, 0.85f);
+                pg_text(x + CELL - 8 - w / 2, y + CELL - 21, 20, h ? (on ? GOLD : WHITE) : GREY, 1, nb);
+            }
         }
         if (pages > 1) {
             snprintf(b, sizeof b, "%d / %d", page + 1, pages); pg_text(874, 990, 28, WHITE, 1, b);
@@ -7884,53 +7931,78 @@ static int reg_page(GlPresent* v, int ww, int wh) {
             if (page + 1 < pages) pg_tri(1106, 990, 18, 1, WHITE);
         }
     }
-    /* the piece chosen (right): its card, then its bonuses */
+    /* the piece chosen (right) */
     uint16_t key = g_reg.sel < g_reg.n ? g_reg.keys[g_reg.sel] : 0; int got = key && reg_found(key);
-    const float RX = 1176, RW = 556, CH = 556;
+    const float RX = 1176, RW = 556, CH = ITEMS ? 948 : 556;
     modern_window(v, SX(RX), SY(76), RW * C, CH * C);
-    modern_window(v, SX(RX), SY(76 + CH + 16), RW * C, (948 - CH - 16) * C);
+    if (!ITEMS) modern_window(v, SX(RX), SY(76 + CH + 16), RW * C, (948 - CH - 16) * C);
     int16_t st[EQ_N]; uint16_t jobs = 0; int slot = -1; memset(st, 0, sizeof st);
-    if (key) romdata_equip(key, &slot, st, &jobs);
-    if (got) {
+    if (key && !ITEMS) romdata_equip(key, &slot, st, &jobs);
+    const char* nm = key ? romdata_item_name(key) : NULL; char name[64]; snprintf(name, sizeof name, "%s", nm ? nm : "?");
+    if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
+    char desc[600]; desc[0] = 0; if (got) romdata_item_desc(key, desc, sizeof desc);
+    if (got && ITEMS) {                                           /* an item: its icon big, its name under it */
+        const UiPic* ic = reg_icon(key);
+        pg_box(RX + RW / 2 - 90, 100, 180, 180, 0x5A78C8, 0.10f);
+        if (ic) pg_pic(ic, RX + RW / 2 - 72, 118, 144, 144);
+        pg_text(RX + RW / 2, 320, 36, WHITE, 1, name);
+        char b[64]; snprintf(b, sizeof b, "%s \xC2\xB7 n\xC2\xB0 %03d", KNAME(g_reg.cat), g_reg.sel + 1);
+        pg_text(RX + RW / 2, 362, 24, LABEL, 1, b);
+        pg_box(RX + 10, 396, RW - 20, 1.5f, LINE, 1);
+        reg_wrap(desc, 28, RW - 56, RX + 28, 432, 38, WHITE, 4);
+        pg_box(RX + 10, 590, RW - 20, 1.5f, LINE, 1);
+        pg_text(RX + 28, 622, 26, LABEL, 0, HAS[lg]);
+        int per[5]; reg_have(key, per); float x = RX + 28, y = 672; int any = 0;
+        for (int i = 0; i < 5; i++) {
+            if (!per[i]) continue;
+            char t[48];
+            if (i) { char n8[16]; snprintf(n8, sizeof n8, "%.12s", (const char*)&g_main_ram[(0x0F54B4 - 0x964 * (uint32_t)(i - 1)) & (MAIN_RAM_SIZE - 1)]); snprintf(t, sizeof t, "%s %d", n8, per[i]); }
+            else snprintf(t, sizeof t, "%s %d", BAG[lg], per[i]);
+            float w = pg_width(24, t) + 32;
+            if (x + w > RX + RW - 20) { x = RX + 28; y += 54; }
+            pg_box(x, y - 21, w, 42, 0x287840, 0.70f); pg_text(x + w / 2, y, 24, WHITE, 1, t);
+            x += w + 10; any = 1;
+        }
+        if (!any) pg_text(RX + 28, y, 24, GREY, 0, NOBODY[lg]);
+        int price = 0; romdata_item_bit(key, &price);
+        if (price) { char b2[24]; snprintf(b2, sizeof b2, "%d G", price); pg_box(RX + 10, 900, RW - 20, 1.5f, LINE, 1); pg_text(RX + 28, 950, 26, LABEL, 0, PRICE[lg]); pg_text(RX + RW - 30, 950, 28, GOLD, 2, b2); }
+    } else if (got) {                                             /* a piece of the Wardrobe */
         const UiPic* ic = reg_icon(key);
         if (ic) pg_pic(ic, RX + 26, 96, 96, 96);
-        const char* nm = romdata_item_name(key); char name[64]; snprintf(name, sizeof name, "%s", nm ? nm : "?");
-        if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
         pg_text(RX + 140, 130, 36, WHITE, 0, name);
-        char b[64]; snprintf(b, sizeof b, "%s \xC2\xB7 n\xC2\xB0 %03d \xC2\xB7 %s", KIND[g_reg.cat][lg], g_reg.sel + 1, GOT[lg]);
+        char b[64]; snprintf(b, sizeof b, "%s \xC2\xB7 n\xC2\xB0 %03d \xC2\xB7 %s", KNAME(g_reg.cat), g_reg.sel + 1, GOT[lg]);
         pg_text(RX + 140, 172, 24, LABEL, 0, b);
         pg_box(RX + 10, 210, RW - 20, 1.5f, LINE, 1);
-        char desc[600]; if (romdata_item_desc(key, desc, sizeof desc)) reg_wrap(desc, 28, RW - 56, RX + 28, 246, 38, WHITE, 5);
+        reg_wrap(desc, 28, RW - 56, RX + 28, 246, 38, WHITE, 5);
         if (g_reg.cat >= 2) {                                     /* (who can wear it: the ROM's vocations; a weapon's, a shield's: not there) */
-        pg_box(RX + 10, 440, RW - 20, 1.5f, LINE, 1);
-        pg_text(RX + 28, 470, 26, LABEL, 0, WHO[lg]);
-        /* the party, in the game's order (shop_table()'s) */
-        uint32_t rec[4], ord[4]; int nrec = 0, used[4] = { 0 }, no = 0;
-        for (int i = 0; i < 4; i++) {
-            uint32_t r = 0x0F3888 + 0x964 * (uint32_t)i, vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
-            if (g_main_ram[r] >= 0x20 && vc < 13) rec[nrec++] = r;
+            pg_box(RX + 10, 440, RW - 20, 1.5f, LINE, 1);
+            pg_text(RX + 28, 470, 26, LABEL, 0, WHO[lg]);
+            uint32_t rec[4], ord[4]; int nrec = 0, used[4] = { 0 }, no = 0;   /* (the party, in the game's order: shop_table()'s) */
+            for (int i = 0; i < 4; i++) {
+                uint32_t r = 0x0F3888 + 0x964 * (uint32_t)i, vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+                if (g_main_ram[r] >= 0x20 && vc < 13) rec[nrec++] = r;
+            }
+            for (int s8 = 0; s8 < 4; s8++) {
+                const char* n8 = (const char*)&g_main_ram[0x0FB258 + 0x34 * s8];
+                if (!n8[0]) continue;
+                for (int i = 0; i < nrec; i++) if (!used[i] && !strncmp(n8, (const char*)&g_main_ram[rec[i]], 12)) { used[i] = 1; ord[no++] = rec[i]; break; }
+            }
+            for (int i = nrec - 1; i >= 0; i--) if (!used[i]) ord[no++] = rec[i];
+            for (int m = 0; m < no && m < 4; m++) {
+                uint32_t vc; memcpy(&vc, &g_main_ram[(ord[m] + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+                int ok = vc >= 1 && vc <= 12 && ((jobs >> (vc - 1)) & 1);
+                char nm8[16]; snprintf(nm8, sizeof nm8, "%.12s", (const char*)&g_main_ram[ord[m] & (MAIN_RAM_SIZE - 1)]);
+                float x = RX + 28 + 128 * m, cy = 520;
+                pg_box(x, cy - 22, 120, 44, ok ? 0x287840 : 0xFFFFFF, ok ? 0.65f : 0.06f);
+                pg_text(x + 60, cy, 24, ok ? WHITE : GREY, 1, nm8);
+            }
         }
-        for (int s8 = 0; s8 < 4; s8++) {
-            const char* n8 = (const char*)&g_main_ram[0x0FB258 + 0x34 * s8];
-            if (!n8[0]) continue;
-            for (int i = 0; i < nrec; i++) if (!used[i] && !strncmp(n8, (const char*)&g_main_ram[rec[i]], 12)) { used[i] = 1; ord[no++] = rec[i]; break; }
-        }
-        for (int i = nrec - 1; i >= 0; i--) if (!used[i]) ord[no++] = rec[i];
-        for (int m = 0; m < no && m < 4; m++) {
-            uint32_t vc; memcpy(&vc, &g_main_ram[(ord[m] + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
-            int ok = vc >= 1 && vc <= 12 && ((jobs >> (vc - 1)) & 1);
-            char nm8[16]; snprintf(nm8, sizeof nm8, "%.12s", (const char*)&g_main_ram[ord[m] & (MAIN_RAM_SIZE - 1)]);
-            float x = RX + 28 + 128 * m, cy = 520;
-            pg_box(x, cy - 22, 120, 44, ok ? 0x287840 : 0xFFFFFF, ok ? 0.65f : 0.06f);
-            pg_text(x + 60, cy, 24, ok ? WHITE : GREY, 1, nm8);
-        }
-        }
-        (void)YES; (void)NO;
     } else if (key) {
         pg_text(RX + 28, 130, 36, GREY, 0, "???");
         pg_text(RX + 28, 180, 26, LABEL, 0, NOT[lg]);
     }
-    {   float by = 76 + CH + 16;
+    if (!ITEMS) {
+        float by = 76 + CH + 16;
         pg_text(RX + 26, by + 44, 36, WHITE, 0, BON[lg]);
         pg_box(RX + 10, by + 80, RW - 20, 1.5f, LINE, 1);
         static const int ORDER[EQ_N] = { EQ_ATK, EQ_DEF, EQ_MIGHT, EQ_MEND, EQ_AGI, EQ_DEX, EQ_HP, EQ_MP, EQ_BLOCK };
@@ -7944,6 +8016,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         }
         if (got && !k) pg_text(RX + 28, by + 118, 26, GREY, 0, NONE[lg]);
     }
+    #undef KNAME
     {   static const char* const ch[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
         static const char* const ty[5] = { "Kind", "Type", "Art", "Tipo", "Tipo" };
         static const char* const bk[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
