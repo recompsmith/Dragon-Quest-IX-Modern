@@ -597,7 +597,7 @@ static const char* FS_COPY =
     "  if (u_mode == 62) {\n"   /* (the party in the round minimap's middle: a silver arrow pointing where it faces (u_line, radians; < -9: a round dot), a dark line round it) */
     "    vec2 q = ((v_uv - u_clip.xy) / u_clip.zw - 0.5) * 2.0; float e = 2.0 / max(u_px.x, 1.0), d;\n"
     "    if (u_line < -9.0) d = length(q) - 0.075;\n"
-    "    else { float s = sin(-u_line), co = cos(-u_line); vec2 r = vec2(q.x * co - q.y * s, q.x * s + q.y * co);\n"   /* (into the arrow's frame: its tip up; y up here) */
+    "    else { float s = sin(u_line), co = cos(u_line); vec2 r = vec2(q.x * co - q.y * s, q.x * s + q.y * co);\n"   /* (into the arrow's frame: its tip up; y up here) */
     "      vec2 t = vec2(0.0, 0.17), a = vec2(-0.12, -0.12), b = vec2(0.12, -0.12), n = vec2(0.0, -0.05);\n"
     "      d = min(tri(r, t, a, n), tri(r, t, n, b)); }\n"
     "    float fill = 1.0 - smoothstep(-e * 0.5, e * 0.5, d), edge = 1.0 - smoothstep(e * 1.2, e * 2.2, d);\n"
