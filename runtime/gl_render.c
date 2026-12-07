@@ -3003,6 +3003,46 @@ void gl_read_screens(uint32_t out[2][256 * 192]) {
     free(buf);
 }
 
+/* A part of the 3D shown (DS pixels of its screen: sx, sy, sw, sh) as a picture
+ * size x size (straight RGBA, rows top-down): what is drawn there (its alpha) cut
+ * to its bounds, centred, as big as the square allows (a margin round it), averaged
+ * down. 0: nothing drawn there (or no 3D). */
+int gl_3d_thumb(int sx, int sy, int sw, int sh, uint8_t* out, int size) {
+    if (!g_ready || g_fb_shown < 0 || !g_fb[g_fb_shown].valid || !g_fb[g_fb_shown].post_fbo || size <= 0) return 0;
+    const int S = g_scale, w = sw * S, h = sh * S;
+    uint8_t* buf = malloc((size_t)w * h * 4); if (!buf) return 0;
+    p_glBindFramebuffer(GL_FRAMEBUFFER, g_fb[g_fb_shown].post_fbo);
+    p_glReadBuffer(GL_COLOR_ATTACHMENT0);
+    p_glReadPixels((g_wside + sx) * S, (192 - sy - sh) * S, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;                         /* (bottom-up rows) */
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (buf[((size_t)y * w + x) * 4 + 3] > 24) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0 || (x1 - x0) < 4 * S || (y1 - y0) < 4 * S) { free(buf); return 0; }
+    float bw = (float)(x1 - x0 + 1), bh = (float)(y1 - y0 + 1), side = fmaxf(bw, bh) * 1.08f;
+    float cx = (x0 + x1 + 1) / 2.0f, cy = (y0 + y1 + 1) / 2.0f, k = side / size;   /* (source pixels an output pixel) */
+    int n = (int)ceilf(k); if (n < 1) n = 1; if (n > 8) n = 8;
+    for (int Y = 0; Y < size; Y++) for (int X = 0; X < size; X++) {
+        float r = 0, g = 0, b = 0, a = 0;
+        for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+            int u = (int)floorf(cx - side / 2 + (X + (i + 0.5f) / n) * k), v = (int)floorf(cy + side / 2 - (Y + (j + 0.5f) / n) * k);
+            if (u < 0 || v < 0 || u >= w || v >= h) continue;
+            const uint8_t* q = &buf[((size_t)v * w + u) * 4]; float al = q[3] / 255.0f;
+            r += q[0] * al; g += q[1] * al; b += q[2] * al; a += al;
+        }
+        uint8_t* o = &out[((size_t)Y * size + X) * 4];
+        if (a <= 0) { o[0] = o[1] = o[2] = o[3] = 0; continue; }
+        o[0] = (uint8_t)(r / a); o[1] = (uint8_t)(g / a); o[2] = (uint8_t)(b / a); o[3] = (uint8_t)fminf(255, a / (n * n) * 255);
+    }
+    free(buf);
+    return 1;
+}
+/* a picture (straight RGBA, rows top-down) as a PNG in dir (made if missing) */
+int gl_save_png(const char* dir, const char* path, const uint8_t* rgba, int w, int h) {
+    if (dir) mkdir_one(dir);
+    return stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
+}
+
 /* For tests: the 3D layer as rendered (premultiplied RGBA8, bottom-up rows). */
 
 /* Widescreen: which screen was composed wide last (0 top, 1 bottom, -1

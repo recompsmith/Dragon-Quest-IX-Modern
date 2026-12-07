@@ -86,7 +86,9 @@ void gl_set_layer(int id, const uint8_t* rgba, int w, int h);   /* more pictures
 void gl_present(const GlPresent* v);
 uint8_t* gl_read_window(int w, int h);
 int gl_wide_shown(int* side);                         /* widescreen: the screen composed wide (0 top, 1 bottom, -1 none) */
-int gl_3d_ready(void);                                /* this frame's 3D is there to compose */
+int gl_3d_ready(void);
+int gl_3d_thumb(int sx, int sy, int sw, int sh, uint8_t* out, int size);   /* a part of the 3D shown, cut to what is drawn, size x size (straight RGBA); 0: nothing */
+int gl_save_png(const char* dir, const char* path, const uint8_t* rgba, int w, int h);                                /* this frame's 3D is there to compose */
 void gl_set_hud_cut(int on);                          /* the next gl_compose(): the commands screen's card backdrops see-through (battle HUD, minimal windows) */
 void gl_set_split(int on);                            /* the next gl_compose(): the 3D screen (widescreen) drawn without its 2D, which pieces 2/3 show apart */
 float gl_3d_centre_w(void);                          /* the last 3D frame: how far (w) its polygons in the middle of the picture are, by area (0: none) */

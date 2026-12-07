@@ -7715,7 +7715,7 @@ static struct {
     float geo[5];                                                 /* (C, mid, oy, the canvas' width, height: reg_mouse()) */
     int click_cat, click_sel;
 } g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, 0, 0, { 0 }, -1, -1 };
-static struct { int pos, apulse, step, shown, inlist; uint16_t key; uint64_t at; } g_rd;
+static struct { int pos, apulse, step, shown, inlist; uint16_t key; uint64_t at, act; } g_rd;   /* (act: the player's last key or click on our page) */
 static int reg_found(uint16_t key) {
     if (g_reg.kind == RG_MON) { int d = 0; romdata_monster(key, NULL, &d, NULL, 0); return reg_defeats(d, NULL, NULL) > 0; }
     if (g_reg.kind == RG_ALCH) { int num = 0; romdata_recipe(key, &num, NULL, NULL, NULL); return reg_recipe_flags(num) != 0; }
@@ -7795,7 +7795,7 @@ static int reg_screen(void) {
     }
     if (!hub && g_rs_sel >= 0 && g_rs_sel <= 3 && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
         && (g_bmode == BM_MENU || g_bmode == BM_COLL || g_bmode == BM_LIST || g_bmode == BM_ALCH || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
-        g_reg.kind = g_rs_sel + 1; memset(&g_rd, 0, sizeof g_rd); g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
+        g_reg.kind = g_rs_sel + 1; memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
     }
     return r = g_reg.kind;
@@ -7806,10 +7806,42 @@ static int reg_screen(void) {
  * left column the right one, on the right one the next page (same row); Left the other way.
  * Where it is: the number on its page's name bar (hdtext_text, with or without the HD
  * text), else as counted from the moves. */
+/* The monsters' pictures (our grid's tiles): the game's own 3D of each, taken from its
+ * page once it shows it (its picture box, cut to the monster), kept in
+ * monster-pictures/<number>.png beside settings.ini: once each, for good. */
+enum { REG_THUMB = 96, REG_THUMB_MAX = 512 };
+static const char* const REG_THUMB_DIR = "monster-pictures";
+static struct { uint8_t state; UiPic p; } g_mthumb[REG_THUMB_MAX];   /* (state: 0 not looked for, 1 have it, 2 none yet) */
+static const UiPic* reg_thumb(int data) {
+    if (data < 1 || data >= REG_THUMB_MAX) return NULL;
+    if (!g_mthumb[data].state) {
+        char f[64]; snprintf(f, sizeof f, "%s/%03d.png", REG_THUMB_DIR, data);
+        int w, h, n; uint8_t* px = stbi_load(f, &w, &h, &n, 4);
+        if (px && w == REG_THUMB && h == REG_THUMB) { g_mthumb[data].p.px = px; g_mthumb[data].p.w = w; g_mthumb[data].p.h = h; g_mthumb[data].p.tried = 1; g_mthumb[data].state = 1; }
+        else { if (px) stbi_image_free(px); g_mthumb[data].state = 2; }
+    }
+    return g_mthumb[data].state == 1 ? &g_mthumb[data].p : NULL;
+}
+static void reg_thumb_take(int data) {                            /* (the game's page of that monster shown, settled: its picture box) */
+    if (data < 1 || data >= REG_THUMB_MAX || reg_thumb(data)) return;
+    uint8_t* px = malloc(REG_THUMB * REG_THUMB * 4); if (!px) return;
+    if (!gl_3d_thumb(10, 24, 93, 88, px, REG_THUMB)) { free(px); return; }
+    char f[64]; snprintf(f, sizeof f, "%s/%03d.png", REG_THUMB_DIR, data);
+    gl_save_png(REG_THUMB_DIR, f, px, REG_THUMB, REG_THUMB);
+    g_mthumb[data].p.px = px; g_mthumb[data].p.w = g_mthumb[data].p.h = REG_THUMB; g_mthumb[data].p.tried = 1; g_mthumb[data].state = 1;
+}
+static int reg_mon_data(int i) { int d = 0; if (i >= 0 && i < g_reg.n) romdata_monster(g_reg.keys[i], NULL, &d, NULL, 0); return d; }
+/* where the game's list is taken: the monster chosen; the player not touching anything
+ * for a second, the page's monsters met whose picture we don't have yet (one after the
+ * other), then back to the one chosen */
 static int reg_mon_target(void) {
     if (g_reg.sel >= g_reg.n) return 0;
-    int d = 0; romdata_monster(g_reg.keys[g_reg.sel], NULL, &d, NULL, 0);
-    return d > 0 && reg_defeats(d, NULL, NULL) > 0 ? d : 0;
+    int d = reg_mon_data(g_reg.sel), sd = d > 0 && reg_defeats(d, NULL, NULL) > 0 ? d : 0;
+    if (g_frame - g_rd.act > 60 && (!sd || reg_thumb(sd))) {
+        const int PAGE = reg_cols(RG_MON) * reg_rows(RG_MON), p0 = g_reg.sel / PAGE * PAGE;
+        for (int i = p0; i < p0 + PAGE && i < g_reg.n; i++) { int t = reg_mon_data(i); if (t > 0 && reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t)) return t; }
+    }
+    return sd;
 }
 static int reg_mon_shown(void) {                                  /* the number on the game's page now (0: none, loading) */
     if (g_bmode != BM_LIST || !g_bpage || g_bm_wait || g_list_eng < 0) return 0;
@@ -7847,6 +7879,7 @@ static uint16_t reg_drive(void) {
             fprintf(stderr, "  E0 '%.120s'\n  E1 '%.120s'\n", t0, t1);
             fprintf(stderr, "DRIVE %llu bmode %d bpage %d wait %d eng %d S %d P %d pos %d T %d cur %d,%d text '%s'\n", (unsigned long long)g_frame, g_bmode, g_bpage, g_bm_wait, g_list_eng, S, P, g_rd.pos, reg_mon_target(), g_cur[0], g_cur[1], t); } }
     if (S > 0) g_rd.pos = S - 1;
+    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 45 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
     if (g_frame - g_rd.at < 24) return 0;                         /* (the hand moving, its page loading: waited for) */
     int T = reg_mon_target();
     if (!T || T - 1 == g_rd.pos) return 0;
@@ -7880,6 +7913,7 @@ static int reg_keys(uint16_t* keys) {
     else if (now & dirs) { if (++rep >= 20 && rep % 5 == 0) d = now & dirs; }
     else rep = 0;
     const int NC = reg_ncat(g_reg.kind), COLS = reg_cols(g_reg.kind);
+    if (pr || d || g_reg.click_cat >= 0 || g_reg.click_sel >= 0) g_rd.act = g_frame;
     if (pr & (K_L | K_R)) { int c = (g_reg.cat + (pr & K_R ? 1 : NC - 1)) % NC; g_reg.sel = 0; reg_load(c); }
     if (g_reg.click_cat >= 0) { if (g_reg.click_cat != g_reg.cat) { g_reg.sel = 0; reg_load(g_reg.click_cat); } g_reg.click_cat = -1; }
     if (g_reg.click_sel >= 0) { if (g_reg.click_sel < g_reg.n) g_reg.sel = g_reg.click_sel; g_reg.click_sel = -1; }
@@ -8049,7 +8083,12 @@ static int reg_page(GlPresent* v, int ww, int wh) {
             else pg_box(x + 5, y + 5, CELL - 10, CELL - 10, 0xFFFFFF, got ? 0.10f : 0.05f);
             if (MON) {                                            /* a monster: its name, how many defeated; else "?" and its number */
                 int num = 0, data = 0; char mn[40]; romdata_monster(g_reg.keys[i], &num, &data, mn, sizeof mn);
-                if (got) {
+                const UiPic* th = got ? reg_thumb(data) : NULL;
+                if (th) {                                         /* (its picture, the game's own 3D; how many defeated in its corner) */
+                    pg_pic(th, x + 7, y + 7, CELL - 14, CELL - 14);
+                    char nb[16]; snprintf(nb, sizeof nb, "\xC3\x97%d", reg_defeats(data, NULL, NULL)); float w = pg_width(18, nb) + 12;
+                    pg_box(x + CELL - 8 - w, y + CELL - 32, w, 24, 0x141418, 0.85f); pg_text(x + CELL - 8 - w / 2, y + CELL - 20, 18, on ? GOLD : WHITE, 1, nb);
+                } else if (got) {
                     char l1[40], l2[40]; snprintf(l1, sizeof l1, "%s", mn); l2[0] = 0;
                     if (pg_width(17, l1) > CELL - 12) { char* sp = strrchr(l1, ' '); if (!sp) sp = strchr(l1, '-'); if (sp) { snprintf(l2, sizeof l2, "%s", sp + 1); *sp = 0; } }
                     pg_text(x + CELL / 2, y + (l2[0] ? 40 : 50), 17, on ? GOLD : WHITE, 1, l1);
