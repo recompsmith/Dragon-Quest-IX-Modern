@@ -921,6 +921,8 @@ static void render_engine_line(int eng, int y) {
 /* Compose one line of BG/OBJ layers (6-bit, before master brightness) into
  * line6; when dst is given, also write the displayed pixels (and the GPU
  * renderer's per-pixel info). */
+int g_bgonly_eng = -1;                                              /* this engine's BG layers alone, the sprites left out, each frame (the treasure maps' map under their windows: frontend_sdl.c); -1 none */
+uint32_t g_bgonly[256 * 192];                                       /* (0xAARRGGBB, rows top-down; alpha 0: no BG pixel there) */
 static int g_pixsrc_on = -1, g_pixsrc[4];                       /* DQIX_PIXSRC=frame,engine,x,y: where that pixel comes from (debugging) */
 static void compose_line(Engine* e, int eng, int y, uint32_t disp, uint32_t* line6, uint32_t* dst, uint16_t mb) {
     if (g_pixsrc_on < 0) { const char* ps = getenv("DQIX_PIXSRC"); g_pixsrc_on = ps && sscanf(ps, "%d,%d,%d,%d", &g_pixsrc[0], &g_pixsrc[1], &g_pixsrc[2], &g_pixsrc[3]) == 4; }
@@ -1209,6 +1211,15 @@ static void compose_line(Engine* e, int eng, int y, uint32_t disp, uint32_t* lin
             v3 = v2; v2 = v1; v1 = v; front = L == 0 && bg_3d ? LAYER_3D : L >= 4 ? LAYER_OBJ : L;
             win1 = L >= 4 ? objl.mw[x] : (winl & (1 << L)) ? (L == paperL ? paperw : bgl[L].win[x]) : 0;
             pan1 = win1 == WIN_PANEL;
+        }
+        if (dst && eng == g_bgonly_eng) {                            /* (one engine's BG layers alone, the sprites left out: g_bgonly) */
+            uint32_t b6 = 0; int got = 0;
+            for (int k = 0; k < norder; k++) {
+                int L = order[k];
+                if (L >= 4 || (L == 0 && bg_3d) || !(wm & (1 << L)) || !(bgl[L].col[x] & PX_OPAQUE)) continue;
+                b6 = to6(bgl[L].col[x]); got = 1;
+            }
+            g_bgonly[y * 256 + x] = got ? 0xFF000000u | to_rgb6(master_bright(b6, mb)) : 0;
         }
         uint32_t ea = eva, eb = evb;
         if (pan1) {                                                 /* minimal: a quarter fainter; modern: 55% black (the game's 10/16 a little fainter), like the item's description in shops */
