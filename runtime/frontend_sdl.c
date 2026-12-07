@@ -8305,16 +8305,35 @@ static int reg_page(GlPresent* v, int ww, int wh) {
             x += w + 10; any = 1;
         }
         if (!any) pg_text(RX + 28, y, 24, GREY, 0, NOBODY[lg]);
-        {   int dd[12], nd = romdata_item_droppers(key, dd, 12); float x2 = RX + 28, y2 = 790;   /* who drops it (defeated ones by name, else ???) */
-            if (nd) { pg_box(RX + 10, 724, RW - 20, 1.5f, LINE, 1); pg_text(RX + 28, 754, 26, LABEL, 0, DROPBY[lg]); }
-            for (int i = 0; i < nd && y2 < 870; i++) {
-                char t[48] = "???"; int seen = reg_defeats(dd[i], NULL, NULL) > 0;
-                if (seen) for (int c = 0; c < 14; c++) { int idx[64], n = romdata_monsters(c, idx, 64); for (int j = 0; j < n; j++) { int dt = 0; romdata_monster(idx[j], NULL, &dt, NULL, 0); if (dt == dd[i]) { romdata_monster(idx[j], NULL, NULL, t, sizeof t); c = 14; break; } } }
-                float w = pg_width(22, t) + 28;
-                if (x2 + w > RX + RW - 20) { x2 = RX + 28; y2 += 46; if (y2 >= 870) break; }
-                if (seen) reg_link(RG_MON, dd[i], x2 - 4, y2 - 23, w + 8, 46);
-                pg_box(x2, y2 - 19, w, 38, seen ? 0x287840 : 0xFFFFFF, seen ? 0.6f : 0.06f); pg_text(x2 + w / 2, y2, 22, seen ? WHITE : GREY, 1, t);
-                x2 += w + 8;
+        {   int dd[12], nd = romdata_item_droppers(key, dd, 12);       /* who drops it (defeated ones by name, else ???): between "who has it" and the price */
+            char t[12][48]; int seen[12];
+            for (int i = 0; i < nd; i++) {
+                snprintf(t[i], sizeof t[i], "???"); seen[i] = reg_defeats(dd[i], NULL, NULL) > 0;
+                if (seen[i]) for (int c = 0; c < 14; c++) { int idx[64], n = romdata_monsters(c, idx, 64); for (int j = 0; j < n; j++) { int dt = 0; romdata_monster(idx[j], NULL, &dt, NULL, 0); if (dt == dd[i]) { romdata_monster(idx[j], NULL, NULL, t[i], sizeof t[i]); c = 14; break; } } }
+            }
+            const float top = y + 40, bottom = 888;                   /* (its line under the last "who has it" row; the price's line at 900) */
+            if (nd && bottom - top > 90) {
+                pg_box(RX + 10, top, RW - 20, 1.5f, LINE, 1); pg_text(RX + 28, top + 30, 26, LABEL, 0, DROPBY[lg]);
+                const float y0 = top + 52;                            /* (the pills' first row's top) */
+                float fs = 22, ph = 38, gap = 8; int fit = nd;
+                for (;; fs -= 2, ph -= 3, gap -= 1) {                 /* (the biggest size where they all fit; at the smallest, those that fit) */
+                    float x2 = RX + 28, yt = y0; fit = 0;
+                    for (int i = 0; i < nd; i++) {
+                        float w = pg_width(fs, t[i]) + fs + 6;
+                        if (x2 + w > RX + RW - 20) { x2 = RX + 28; yt += ph + gap; }
+                        if (yt + ph > bottom) break;
+                        x2 += w + gap; fit++;
+                    }
+                    if (fit == nd || fs <= 18) break;
+                }
+                float x2 = RX + 28, yt = y0;
+                for (int i = 0; i < fit; i++) {
+                    float w = pg_width(fs, t[i]) + fs + 6;
+                    if (x2 + w > RX + RW - 20) { x2 = RX + 28; yt += ph + gap; }
+                    if (seen[i]) reg_link(RG_MON, dd[i], x2 - 3, yt - 3, w + 6, ph + 6);
+                    pg_box(x2, yt, w, ph, seen[i] ? 0x287840 : 0xFFFFFF, seen[i] ? 0.6f : 0.06f); pg_text(x2 + w / 2, yt + ph / 2, fs, seen[i] ? WHITE : GREY, 1, t[i]);
+                    x2 += w + gap;
+                }
             }
         }
         int price = 0; romdata_item_bit(key, &price);
