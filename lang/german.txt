@@ -414,6 +414,9 @@ de = Nur während der &Runde (Befehle im gewohnten Tempo)
 en = &Victory messages go by themselves (not after a level up)
 de = &Siegesmeldungen von selbst (nicht nach einem Stufenaufstieg)
 
+en = Battles: each &monster's name, weaknesses, HP and MP over it
+de = Kämpfe: &Name, Schwächen, LP und MP jedes Monsters über ihm
+
 en = Sa&ve by itself every 10 minutes (on the field, as at a church)
 de = Alle 10 Minuten automatisch &speichern (im Gelände, wie in einer Kirche)
 

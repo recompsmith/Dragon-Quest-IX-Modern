@@ -262,6 +262,7 @@ static void build(int all, const char* const* shell_names, int n_shells) {
     sep(bsp);
     item(bsp, MI_BSPEED_TURN, L"Only while the &turn plays out (commands at the usual pace)");
     item(bsp, MI_BVICTORY, L"&Victory messages go by themselves (not after a level up)");
+    item(modern, MI_MONINFO, L"Battles: each &monster's name, weaknesses, HP and MP over it");
     item(modern, MI_AUTOSAVE, L"Sa&ve by itself every 10 minutes (on the field, as at a church)");
     sep(modern);
     Menu farm = sub(modern, L"Farm &gold by itself");
