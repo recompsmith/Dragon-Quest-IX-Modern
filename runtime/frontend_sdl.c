@@ -7886,6 +7886,11 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         pg_text(216, 120, ts, WHITE, 0, TITLE[ITEMS][lg]);
         pg_box(200, 156, 360, 1.5f, LINE, 1);
         pg_box(216, 176, 328, 8, 0x464A50, 1); if (tt) pg_box(216, 176, 328.0f * tf / tt, 8, GOLD, 1);
+        float fs = 32;                                            /* (one size for every kind's name: the longest's, clear of its count) */
+        for (int c = 0; c < NC; c++) {
+            snprintf(b, sizeof b, "%d / %d", g_reg.found[c], g_reg.total[c]);
+            while (fs > 18 && pg_width(fs, KNAME(c)) + pg_width(26, b) + 24 > 536 - (ITEMS ? 308 : 252)) fs -= 2;
+        }
         for (int c = 0; c < NC; c++) {
             float y = 222 + RH * c; int on = c == g_reg.cat;
             if (on) { pg_box(236, y + 4, 316, RH - 8, 0x6B5212, 0.80f); pg_tri(208, y + RH / 2 - 2, 22, 1, GOLD); }
@@ -7895,7 +7900,6 @@ static int reg_page(GlPresent* v, int ww, int wh) {
                 tx = 308;
             }
             snprintf(b, sizeof b, "%d / %d", g_reg.found[c], g_reg.total[c]);
-            float fs = 32; while (fs > 18 && pg_width(fs, KNAME(c)) + pg_width(26, b) + 24 > 536 - tx) fs -= 2;   /* (a long name: smaller, clear of its count) */
             pg_text(tx, y + RH * 0.36f, fs, on ? GOLD : WHITE, 0, KNAME(c));
             pg_text(536, y + RH * 0.36f, 26, on ? GOLD : LABEL, 2, b);
             pg_box(tx, y + RH * 0.70f, 536 - tx, 5, 0x464A50, 1);
