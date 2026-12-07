@@ -2493,6 +2493,146 @@ int romdata_item_bit(uint16_t key, int* price) {
     return -1;
 }
 
+/* The monster list (Records): mon_list_<language>.nat's entries (32 bytes from +4: +8
+ * the name, +12 the number shown, +18 the family 0..13, +26 the monster's data number:
+ * its defeats' word in the game's memory, its description's and its drops' key) */
+typedef struct { uint16_t num, data; uint8_t fam; char name[40]; } MonRec;
+static MonRec* g_mon; static int g_nmon = -1, g_mon_lg = -2;
+static void load_monsters(void) {
+    if (g_mon_lg == g_fw_language && g_nmon >= 0) return;
+    g_mon_lg = g_fw_language; free(g_mon); g_mon = NULL; g_nmon = 0;
+    uint32_t n = 0, sz = 0; char fname[40];
+    const uint8_t* pack = rom_file("data/prm/mon_list.gp2", &n);
+    snprintf(fname, sizeof fname, "mon_list_%s.nat", LANG_SUFFIX[lang_index()]);
+    uint8_t* b = pack ? gpc_file(pack, n, fname, &sz) : NULL;
+    if (!b && pack) b = gpc_file(pack, n, "mon_list_en.nat", &sz);
+    if (!b || sz < 4) { free(b); return; }
+    uint32_t count = le32(b) & 0xFFF, base = 4 + 32 * count;
+    g_mon = calloc(count ? count : 1, sizeof *g_mon);
+    for (uint32_t i = 0; g_mon && i < count && base <= sz; i++) {
+        const uint8_t* e = b + 4 + 32 * i; uint32_t at = base + le32(e + 8);
+        MonRec* m = &g_mon[g_nmon++];
+        m->num = le16(e + 12); m->fam = e[18]; m->data = le16(e + 26);
+        if (at < sz) { char raw[96]; snprintf(raw, sizeof raw, "%.*s", (int)slen((const char*)b + at, sz - at), (const char*)b + at); clean_name(raw, m->name, sizeof m->name); }
+        if (m->name[0] >= 'a' && m->name[0] <= 'z') m->name[0] -= 32;
+    }
+    free(b);
+}
+int romdata_monsters(int fam, int* idx, int max) {              /* a family's entries (indices), in the list's order */
+    load_monsters();
+    int n = 0;
+    for (int i = 0; i < g_nmon && n < max; i++) if (g_mon[i].fam == fam) idx[n++] = i;
+    return n;
+}
+int romdata_monster(int i, int* num, int* data, char* name, size_t cap) {
+    load_monsters();
+    if (i < 0 || i >= g_nmon) return 0;
+    if (num) *num = g_mon[i].num;
+    if (data) *data = g_mon[i].data;
+    if (name && cap) snprintf(name, cap, "%s", g_mon[i].name);
+    return 1;
+}
+/* a monster's description (data/prm/mon_trv2.gp2, mon_trv2_<language>.nat: u32 count, then
+ * u32 data number and offset each, the texts after) */
+int romdata_monster_desc(int data, char* out, size_t cap) {
+    static uint8_t* t; static uint32_t tn; static int tl = -2;
+    if (!cap) return 0;
+    out[0] = 0;
+    if (tl != g_fw_language) {
+        tl = g_fw_language; free(t); t = NULL; tn = 0;
+        uint32_t n = 0; char name[40];
+        const uint8_t* pack = rom_file("data/prm/mon_trv2.gp2", &n);
+        snprintf(name, sizeof name, "mon_trv2_%s.nat", LANG_SUFFIX[lang_index()]);
+        if (pack) { t = gpc_file(pack, n, name, &tn); if (!t) t = gpc_file(pack, n, "mon_trv2_en.nat", &tn); }
+    }
+    if (!t || tn < 4) return 0;
+    uint32_t cnt = le32(t) & 0xFFF, base = 4 + 8 * cnt;
+    for (uint32_t i = 0; i < cnt && base <= tn; i++) {
+        if ((int)le32(t + 4 + 8 * i) != data) continue;
+        uint32_t at = base + le32(t + 8 + 8 * i);
+        if (at >= tn) return 0;
+        char raw[600]; snprintf(raw, sizeof raw, "%.*s", (int)slen((const char*)t + at, tn - at), (const char*)t + at);
+        clean_name(raw, out, cap);
+        return out[0] != 0;
+    }
+    return 0;
+}
+/* Who drops what (data/prm/iteminfo_en.gp2, itemdrop2.nat): u16 items, u16 entries, u32
+ * where the entries are; per item u16 key, u16 how many, u32 its first entry; per entry
+ * u32 a text's offset (from 0x1AA0... found as where every one starts) and flags: the
+ * text the monster's data number (+10000: the same monster again, kept once) */
+typedef struct { uint16_t key, data; } Drop;
+static Drop* g_drop; static int g_ndrop = -1;
+static void load_drops(void) {
+    g_ndrop = 0;
+    uint32_t n = 0, sz = 0;
+    const uint8_t* pack = rom_file("data/prm/iteminfo_en.gp2", &n);
+    uint8_t* b = pack ? gpc_file(pack, n, "itemdrop2.nat", &sz) : NULL;
+    if (!b || sz < 8) { free(b); return; }
+    uint32_t items = le16(b), ents = le16(b + 2), eat = le32(b + 4);
+    if (8 + 8 * items > sz || eat + 8 * ents > sz) { free(b); return; }
+    uint32_t sbase = 0;                                           /* (the texts: where every entry's offset lands on a number's first digit) */
+    for (uint32_t s0 = eat + 8 * ents; s0 < sz && !sbase; s0++) {
+        int ok = 1;
+        for (uint32_t i = 0; i < ents && i < 40 && ok; i++) { uint32_t o = s0 + le32(b + eat + 8 * i); ok = o < sz && b[o - 1] == 0 && b[o] >= '0' && b[o] <= '9'; }
+        if (ok) sbase = s0;
+    }
+    if (!sbase) { free(b); return; }
+    g_drop = calloc(ents ? ents : 1, sizeof *g_drop);
+    for (uint32_t i = 0; g_drop && i < items; i++) {
+        uint16_t key = le16(b + 8 + 8 * i), cnt = le16(b + 10 + 8 * i); uint32_t first = le32(b + 12 + 8 * i);
+        for (uint32_t j = 0; j < cnt && first + j < ents; j++) {
+            uint32_t o = sbase + le32(b + eat + 8 * (first + j));
+            if (o >= sz) continue;
+            int v = atoi((const char*)b + o) % 10000, dup = 0;
+            for (int k = 0; k < g_ndrop; k++) dup |= g_drop[k].key == key && g_drop[k].data == v;
+            if (!dup && v > 0) { g_drop[g_ndrop].key = key; g_drop[g_ndrop].data = (uint16_t)v; g_ndrop++; }
+        }
+    }
+    free(b);
+}
+int romdata_item_droppers(uint16_t key, int* data, int max) {
+    if (g_ndrop < 0) load_drops();
+    int n = 0;
+    for (int i = 0; i < g_ndrop && n < max; i++) if (g_drop[i].key == key) data[n++] = g_drop[i].data;
+    return n;
+}
+int romdata_monster_drops(int data, uint16_t* keys, int max) {
+    if (g_ndrop < 0) load_drops();
+    int n = 0;
+    for (int i = 0; i < g_ndrop && n < max; i++) if (g_drop[i].data == data) keys[n++] = g_drop[i].key;
+    return n;
+}
+/* The Alchimanach's recipes (data/bin/recipe.gp2, recipe_en.bin: script records from 0x10,
+ * tag 0x67: its number, the result's key, then three ingredients' keys and how many) */
+typedef struct { uint16_t num, result, ing[3]; uint8_t qty[3]; } Recipe;
+static Recipe* g_rcp; static int g_nrcp = -1;
+static void load_recipes(void) {
+    g_nrcp = 0;
+    uint32_t n = 0, sz = 0;
+    const uint8_t* pack = rom_file("data/bin/recipe.gp2", &n);
+    uint8_t* b = pack ? gpc_file(pack, n, "recipe_en.bin", &sz) : NULL;
+    if (!b || sz < 16) { free(b); return; }
+    g_rcp = calloc(le32(b) + 1, sizeof *g_rcp);
+    uint32_t p = 16; Rec r;
+    while (g_rcp && rec_next(b, sz, &p, &r)) {
+        if (r.tag != 0x67 || r.n < 8 || g_nrcp >= (int)le32(b)) continue;
+        Recipe* q = &g_rcp[g_nrcp++];
+        q->num = (uint16_t)r.v[0]; q->result = (uint16_t)r.v[1];
+        for (int k = 0; k < 3; k++) { q->ing[k] = (uint16_t)r.v[2 + 2 * k]; q->qty[k] = (uint8_t)r.v[3 + 2 * k]; }
+    }
+    free(b);
+}
+int romdata_recipe_count(void) { if (g_nrcp < 0) load_recipes(); return g_nrcp; }
+int romdata_recipe(int i, int* num, uint16_t* result, uint16_t ing[3], int qty[3]) {
+    if (g_nrcp < 0) load_recipes();
+    if (i < 0 || i >= g_nrcp) return 0;
+    if (num) *num = g_rcp[i].num;
+    if (result) *result = g_rcp[i].result;
+    for (int k = 0; k < 3; k++) { if (ing) ing[k] = g_rcp[i].ing[k]; if (qty) qty[k] = g_rcp[i].qty[k]; }
+    return 1;
+}
+
 /* An item's description (data/prm/itemexpl.gp2, itemexpl_<language>.nat: u32
  * count (low 12 bits), then u32 key and offset each, the texts after) */
 static uint8_t* g_expl; static uint32_t g_expl_n; static int g_expl_lang = -2;
