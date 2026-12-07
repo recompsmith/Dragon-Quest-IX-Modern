@@ -100,7 +100,7 @@ static void draw(int i, const Look* l) {
     int nw = journal_text_width(NAME, l->name), nweak = 0;
     for (int k = 0; k < 7; k++) nweak += (l->weak >> k) & 1;
     int line = nw + 1 + (nweak ? 6 + (int)(nweak * STEP) : 0);
-    int W = (line > BW ? line : BW) + 6, H = 54;
+    int W = (line > BW ? line : BW) + 8, H = 54;
     float u = l->s / 4;
     int pw = (int)(W * u + 0.5f), ph = (int)(H * u + 0.5f);
     uint8_t* p = (uint8_t*)realloc(g_pic[i].pic, (size_t)pw * ph * 4);
@@ -108,9 +108,31 @@ static void draw(int i, const Look* l) {
     memset(p, 0, (size_t)pw * ph * 4);
     g_pic[i].pic = p; g_pic[i].pw = pw; g_pic[i].ph = ph; g_pic[i].wu = W; g_pic[i].hu = H;
     JournalCanvas c = { p, pw, ph, u, 0, 0, 0, 0, W, H, 0 };
-    const int x0 = 3;
-    for (int k = 0; k < 2; k++) journal_text(&c, x0 + 2 + k, 4, NAME, 0x000000, l->name);   /* (a shadow under the letters: read on grass and on sky) */
-    for (int k = 0; k < 2; k++) journal_text(&c, x0 + k, 2, NAME, 0xFFFFFF, l->name);       /* (twice, a unit apart: bolder, as the mockup's) */
+    const int x0 = 4;
+    {   /* the name: drawn alone, its letters' edges then made solid (small, the HD font's soft edges read grey
+         * beside the game's own pixel letters), a dark shadow under, white over */
+        uint8_t* t = (uint8_t*)calloc((size_t)pw * ph, 4);
+        if (t) {
+            JournalCanvas tc = { t, pw, ph, u, 0, 0, 0, 0, W, H, 0 };
+            journal_text(&tc, x0, 2, NAME, 0xFFFFFF, l->name);
+            int d = (int)(u * 1.5f + 0.5f); if (d < 1) d = 1;
+            for (int pass = 0; pass < 2; pass++)
+                for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) {
+                    int sx = pass ? x : x - d, sy = pass ? y : y - d;
+                    if (sx < 0 || sy < 0) continue;
+                    float a = t[((size_t)sy * pw + sx) * 4 + 3] / 255.0f;
+                    if (sx > 0) { float a1 = t[((size_t)sy * pw + sx - 1) * 4 + 3] / 255.0f; if (a1 > a) a = a1; }   /* (a pixel bolder: as thick as the game's letters) */
+                    if (a <= 0) continue;
+                    a = a * 2.2f; if (a > 1) a = 1;
+                    if (!pass) a *= 0.85f;
+                    float c = pass ? 255.0f : 16.0f;
+                    uint8_t* o = &p[((size_t)y * pw + x) * 4];
+                    for (int k = 0; k < 3; k++) o[k] = (uint8_t)(c * a + o[k] * (1 - a) + 0.5f);
+                    o[3] = (uint8_t)(255 * a + o[3] * (1 - a) + 0.5f);
+                }
+            free(t);
+        }
+    }
     float cx = (float)(x0 + nw + 7) + R;
     for (int k = 0; k < 7; k++) if ((l->weak >> k) & 1) { disc(&c, cx, 20, R, ELEM[k]); cx += STEP; }
     bar(&c, x0, 40, BW, BH, l->hp, 0x6CCF5A);
