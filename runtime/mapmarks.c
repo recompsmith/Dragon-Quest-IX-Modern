@@ -1897,10 +1897,60 @@ static void infield_origin(uint32_t top, const char* shown, float scale, float* 
         }
 }
 
+/* ---------------------------------------------------------------- the round minimap's map and place
+ * (frontend_sdl.c round_source()). Set by mapmarks_update() each frame. */
+static int g_rs_live, g_rs_eng, g_rs_bg, g_rs_plan, g_rs_ok;     /* the map shown now: its background; where the party is known */
+static float g_rs_x, g_rs_y;                                     /* ...there, in the background's tile map */
+
+/* The place of a field's hero in its background (BG0's tile map) does not
+ * move when the map scrolls: off = where the game's mark of him is (+ the
+ * scroll) - his place times the map's scale, the same everywhere in that
+ * field. Learnt from the mark (it blinks, hides under a message...), kept
+ * for the field: one sure place even while the mark isn't seen. */
+static int field_bg_pos(uint32_t top, float scale, float hx, float hz, float* x, float* y) {
+    uint16_t cnt = IO16(top + 0x08);
+    int w = (cnt >> 14) & 1 ? 512 : 256, h = (cnt >> 14) & 2 ? 512 : 256;
+    uint32_t key = (uint32_t)rd16(MAP_NUM) << 16 ^ (uint32_t)cnt ^ (uint32_t)(scale * 64) << 3;
+    static uint32_t seen_key; static float off_x, off_y;
+    int sx, sy;
+    if (hero_mark(top, &sx, &sy)) {
+        float bx = (float)((sx + 4 + (IO16(top + 0x10) & 0x1FF)) & (w - 1)), by = (float)((sy + 4 + (IO16(top + 0x12) & 0x1FF)) & (h - 1));
+        float ox = bx - hx * scale, oy = by - hz * scale;
+        if (key != seen_key || fabsf(ox - off_x) > 1.5f || fabsf(oy - off_y) > 1.5f) { off_x = ox; off_y = oy; seen_key = key; }   /* (its pixel lags the hero a little: steady) */
+    }
+    if (key != seen_key) return 0;
+    *x = hx * scale + off_x; *y = hz * scale + off_y;
+    return 1;
+}
+
+/* In the Starflight Express or the ship: where it is in the map's
+ * background, and where it faces (as mapmarks_round_pos()). -1 not in a
+ * vehicle (on foot: the hero's place), 0 in one but its place not known.
+ * (To be filled in: the vehicle's record or its mark on the map.) */
+static int vehicle_pos(float* x, float* y, float* dir) { (void)x; (void)y; (void)dir; return -1; }
+
+int mapmarks_round_src(int* eng, int* bg, int* plan, int* why) {
+    uint32_t top = (IO16(0x304) & 0x8000) ? 0x0000 : 0x1000, bright = IO16(top + 0x6C);
+    *eng = g_rs_eng; *bg = g_rs_bg; *plan = g_rs_plan;
+    *why = rd32(FIELD_PTR) != 0 && (mapmarks_top_page() || tmap_shown() || ((bright >> 14) == 2 && (bright & 0x1F) >= 16));
+    return g_rs_live;
+}
+
+int mapmarks_round_pos(float* x, float* y, float* dir) {
+    if (!g_rs_live) return 0;
+    *dir = -10;
+    int v = vehicle_pos(x, y, dir);
+    if (v >= 0) return v;
+    if (!g_rs_ok) return 0;
+    *x = g_rs_x; *y = g_rs_y;
+    return 1;
+}
+
 int mapmarks_update(const uint8_t** rgba) {
     static int loaded, had;
     static uint32_t last_key;
     *rgba = NULL;
+    g_rs_live = g_rs_ok = 0;
     {
         static int was;
         int on = g_mapmarks && tmap_shown();
@@ -1911,7 +1961,7 @@ int mapmarks_update(const uint8_t** rgba) {
         }
     }
     g_nmark = 0; g_here = -1; g_own = 0; g_plan_on = 0; g_pic = NULL; g_infield = 0; g_in_grotto = 0; g_map_hero_ok = 0; g_nsp = 0;
-    int ok = (g_mapmarks || g_interior_maps) && rd32(FIELD_PTR) != 0;
+    int ok = (g_mapmarks || g_interior_maps || g_mapmarks_round) && rd32(FIELD_PTR) != 0;
     uint32_t mp = rd32(MINIMAP_PTR);
     if (ok && (mp < 0x02000000 || mp >= 0x02400000)) ok = 0;
     if (ok && mapmarks_top_page()) ok = 0;                       /* an item's card: nothing of the map over it */
@@ -2047,6 +2097,22 @@ int mapmarks_update(const uint8_t** rgba) {
             g_map_hero[0] = (float)(int32_t)rd32(a + 0x44) / 4096.0f * scale - cx + 128;
             g_map_hero[1] = (float)(int32_t)rd32(a + 0x4C) / 4096.0f * scale - cy + 96;
             g_map_hero_ok = 1;
+        }
+    }
+    /* the round minimap: the map's background, the party's place in it */
+    if (ok) {
+        g_rs_live = 1; g_rs_eng = top ? 1 : 0; g_rs_bg = 0;   /* (fields, towns, grottos: the map is BG0 (priority 1), on the parchment of BG1) */ g_rs_plan = g_plan_on;
+        uint16_t cnt = IO16(top + 0x08 + g_rs_bg * 2);
+        int w = (cnt >> 14) & 1 ? 512 : 256, h = (cnt >> 14) & 2 ? 512 : 256;
+        float scale = (float)(int32_t)rd32(mp + 0x38) / 4096.0f;
+        uint32_t a = rd32(FIELD_PTR);
+        if (g_plan_on) g_rs_ok = g_map_hero_ok, g_rs_x = g_map_hero[0], g_rs_y = g_map_hero[1];   /* (a plan: the overlay's place, no background) */
+        else if (field && !g_infield && scale > 0.1f && scale < 64 && a >= 0x02000000 && a < 0x02400000)
+            g_rs_ok = field_bg_pos(top, scale, (float)(int32_t)rd32(a + 0x44) / 4096.0f, (float)(int32_t)rd32(a + 0x4C) / 4096.0f, &g_rs_x, &g_rs_y);
+        else if (g_map_hero_ok) {                                /* (a town, a grotto: the game's own centre; a cave: its mark) */
+            g_rs_ok = 1;
+            g_rs_x = fmodf(g_map_hero[0] + (IO16(top + 0x10 + g_rs_bg * 4) & 0x1FF) + w, (float)w);
+            g_rs_y = fmodf(g_map_hero[1] + (IO16(top + 0x12 + g_rs_bg * 4) & 0x1FF) + h, (float)h);
         }
     }
     /* a field's gathering spots: a star where something sparkles now; where
