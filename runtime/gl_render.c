@@ -598,7 +598,7 @@ static const char* FS_COPY =
     "    vec2 q = ((v_uv - u_clip.xy) / u_clip.zw - 0.5) * 2.0; float e = 2.0 / max(u_px.x, 1.0), d;\n"
     "    if (u_line < -9.0) d = length(q) - 0.075;\n"
     "    else { float s = sin(u_line), co = cos(u_line); vec2 r = vec2(q.x * co - q.y * s, q.x * s + q.y * co);\n"   /* (into the arrow's frame: its tip up; y up here) */
-    "      vec2 t = vec2(0.0, 0.19), a = vec2(-0.095, -0.13), b = vec2(0.095, -0.13), n = vec2(0.0, -0.06);\n"
+    "      vec2 t = vec2(0.0, 0.21), a = vec2(-0.105, -0.14), b = vec2(0.105, -0.14), n = vec2(0.0, -0.035);\n"
     "      d = min(tri(r, t, a, n), tri(r, t, n, b)); }\n"
     "    float fill = 1.0 - smoothstep(-e * 0.5, e * 0.5, d), edge = 1.0 - smoothstep(e * 1.2, e * 2.2, d);\n"
     "    vec3 col = mix(vec3(0.12, 0.125, 0.14), vec3(0.97, 0.975, 0.99), fill); float a = max(edge * 0.9, fill);\n"
