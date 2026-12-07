@@ -55,6 +55,12 @@ extern uint64_t g_sign_frame;
 extern int g_sign_rect[4], g_sign_dx;               /* ...and how far right it went */
 
 /* Texture helpers for renderers. */
+/* Battles (montag.c): where a point of the battle's world is on the 3D screen (the
+ * DS's -1..1 both ways, y up; depth: the camera's w); 0 if no battle camera this frame */
+int gpu3d_battle_project(const int32_t p[3], float* ndc_x, float* ndc_y, float* depth);
+#define GPU3D_TRACK_MAX 8
+void gpu3d_track(int n, const float* ndc_x, const float* depth);   /* the places to watch: the highest vertex drawn at each */
+float gpu3d_track_top(int i);                                       /* ...its y (-1..1, -2: none seen), last frame's */
 int  gpu3d_tex_size(uint32_t teximg, int* w, int* h);          /* 0 if no texture (format 0) */
 void gpu3d_decode_texture(uint32_t teximg, uint32_t pltt, uint8_t* rgba);   /* w*h RGBA8 */
 uint64_t gpu3d_texture_hash(uint32_t teximg, uint32_t pltt);   /* changes when its data/palette change */

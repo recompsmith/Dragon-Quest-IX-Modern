@@ -414,6 +414,9 @@ es = Solo durante el &turno (comandos al ritmo habitual)
 en = &Victory messages go by themselves (not after a level up)
 es = Mensajes de &victoria automáticos (no tras una subida de nivel)
 
+en = Battles: each &monster's name, weaknesses, HP and MP over it
+es = Combates: &nombre, debilidades, PV y PM de cada monstruo encima de él
+
 en = Sa&ve by itself every 10 minutes (on the field, as at a church)
 es = &Guardar solo cada 10 minutos (en el campo, como en una iglesia)
 

@@ -16,6 +16,7 @@
  * rendered again with the newly latched registers, like the hardware. */
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "nds.h"
 #include "gpu3d.h"
 #include "npc3d.h"
@@ -519,12 +520,49 @@ static void submit_polygon(void) {
     last_strip = poly_mode >= 2 ? p : NULL;
 }
 
+/* Battles: the camera the game draws them with, for the monsters' HP and MP over
+ * them (montag.c). Each frame the game loads a perspective projection, then
+ * the camera's matrix (a 4x3 load) for the scene; both are kept. And the
+ * vertices drawn near each monster (as the frontend asks: its place on the
+ * screen and its depth) give how high it stands there: its head. */
+static s32 bc_proj[16], bc_cam[16]; static int bc_state; static uint64_t bc_frame;
+static int bt_n; static float bt_x[GPU3D_TRACK_MAX], bt_w[GPU3D_TRACK_MAX], bt_top[2][GPU3D_TRACK_MAX]; static uint64_t bt_frame;
+int gpu3d_battle_project(const int32_t p[3], float* ndc_x, float* ndc_y, float* depth) {
+    if (bc_state != 2 || g_frame - bc_frame > 2) return 0;
+    double v[4] = { p[0] / 4096.0, p[1] / 4096.0, p[2] / 4096.0, 1 }, e[4], c[4];
+    for (int j = 0; j < 4; j++) { e[j] = 0; for (int k = 0; k < 4; k++) e[j] += v[k] * bc_cam[k * 4 + j] / 4096.0; }
+    for (int j = 0; j < 4; j++) { c[j] = 0; for (int k = 0; k < 4; k++) c[j] += e[k] * bc_proj[k * 4 + j] / 4096.0; }
+    if (c[3] < 0.05) return 0;
+    *ndc_x = (float)(c[0] / c[3]); *ndc_y = (float)(c[1] / c[3]); *depth = (float)c[3];
+    return 1;
+}
+void gpu3d_track(int n, const float* ndc_x, const float* depth) {
+    if (n > GPU3D_TRACK_MAX) n = GPU3D_TRACK_MAX;
+    bt_n = n;
+    for (int i = 0; i < n; i++) { bt_x[i] = ndc_x[i]; bt_w[i] = depth[i]; }
+}
+float gpu3d_track_top(int i) {   /* (the last frame the game drew its 3D in: it draws it every other frame) */
+    if (i < 0 || i >= bt_n || g_frame - bt_frame > 4) return -2;
+    return bt_frame == g_frame && bt_top[1][i] > -1.5f ? bt_top[1][i] : bt_top[0][i];
+}
+static void track_vertex(const s32* pos) {
+    if (bt_frame != g_frame) {                                   /* (a new frame: the last one's kept where it saw something) */
+        for (int i = 0; i < GPU3D_TRACK_MAX; i++) { if (bt_top[1][i] > -1.5f) bt_top[0][i] = bt_top[1][i]; bt_top[1][i] = -2; }
+        bt_frame = g_frame;
+    }
+    if (pos[3] <= 0) return;
+    float w = pos[3] / 4096.0f, x = (float)pos[0] / (float)pos[3], y = (float)pos[1] / (float)pos[3];
+    for (int i = 0; i < bt_n; i++)
+        if (fabsf(x - bt_x[i]) < 0.07f && fabsf(w - bt_w[i]) < 2.5f && y > bt_top[1][i] && y < 1.2f) bt_top[1][i] = y;   /* (near it on the screen and at its depth: its own polygons) */
+}
+
 static void submit_vertex(void) {
     s64 vx = cur_vtx[0], vy = cur_vtx[1], vz = cur_vtx[2], vw = 0x1000;
     if (g_gx_hide & NPC3D_TAG) { int tg = poly_tag(tex_param); if (tg & NPC3D_TAG) npc3d_vertex(tg, m_pos, m_proj, cur_vtx); }   /* a townsperson's picture: where it stands (npc3d.c) */
     Vtx* t = &tmp_vtx[vtx_in_poly];
     update_clip();
     for (int c = 0; c < 4; c++) t->pos[c] = (s32)((vx * m_clip[c] + vy * m_clip[4 + c] + vz * m_clip[8 + c] + vw * m_clip[12 + c]) >> 12);
+    if (bt_n) track_vertex(t->pos);
     for (int k = 0; k < 3; k++) t->col[k] = ((s32)vtx_color[k] << 12) + 0xFFF;
     if ((tex_param >> 30) == 3) {
         t->tex[0] = (s16)(((vx * m_tex[0] + vy * m_tex[4] + vz * m_tex[8]) >> 24) + raw_tex[0]);
@@ -695,8 +733,15 @@ static void exec(uint8_t cmd, const u32* p) {
         else if (mtx_mode == 3) mtx_identity(m_tex);
         else { mtx_identity(m_pos); if (mtx_mode == 2) mtx_identity(m_vec); clip_dirty = 1; }
         break;
-    case 0x16: ON_MATRIX(mtx_load4x4, 1); break;
-    case 0x17: ON_MATRIX(mtx_load4x3, 1); break;
+    case 0x16:
+        if (mtx_mode == 0 && p[11] == 0xFFFFF000u && p[15] == 0) { memcpy(bc_proj, p, 64); bc_state = 1; }   /* (a perspective: the scene's camera next) */
+        ON_MATRIX(mtx_load4x4, 1); break;
+    case 0x17:
+        if (mtx_mode != 0 && mtx_mode != 3 && bc_state == 1) {   /* (the camera, loaded after its projection) */
+            for (int r = 0; r < 4; r++) { for (int c = 0; c < 3; c++) bc_cam[r * 4 + c] = (s32)p[r * 3 + c]; bc_cam[r * 4 + 3] = r == 3 ? 0x1000 : 0; }
+            bc_state = 2; bc_frame = g_frame;
+        }
+        ON_MATRIX(mtx_load4x3, 1); break;
     case 0x18: ON_MATRIX(mtx_mult4x4, 1); break;
     case 0x19: ON_MATRIX(mtx_mult4x3, 1); break;
     case 0x1A: ON_MATRIX(mtx_mult3x3, 1); break;

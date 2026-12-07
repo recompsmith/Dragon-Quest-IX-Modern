@@ -67,6 +67,7 @@ static SDL_Gamepad* first_gamepad(void) {
 #include "hdtext.h"
 #include "multiuse.h"
 #include "partyhud.h"
+#include "montag.h"
 #include "keybar.h"
 #include "hdmovie.h"
 #include "hdpack.h"
@@ -139,6 +140,7 @@ static int key_from_pad(Uint64 t) {
 static int g_minimap = 1;                                         /* widescreen: the map small in a corner of the one window (no second window), not in battles */
 static int g_map_shown = 1;                                       /* ...shown (Modern > Map in the top right corner) */
 static int g_round_map = 1;                                       /* ...round, centred on the hero, a silver ring round it (Modern > Round map) */
+static int g_montag_on;                                           /* Modern > Battles: each monster's name, weaknesses, HP and MP over it (montag.c) */
 static int g_party_on = 1;                                        /* Modern > the party's HP and MP in a panel at the bottom left (partyhud.c) */
 static int g_party_mode;                                          /* ...this frame: 0 not shown, 1 on foot (small), 2 the menu open (larger) */
 static int g_party_msg;                                           /* ...a message box on the 3D screen (frames left to keep it hidden): not over it */
@@ -3970,6 +3972,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "battle_speed")) { int v = atoi(val); if (v >= 1 && v <= 4) g_battle_speed = v; }
         else if (!strcmp(key, "battle_speed_turn_only")) g_battle_turn_only = atoi(val) != 0;
         else if (!strcmp(key, "battle_victory_auto")) g_battle_auto_victory = atoi(val) != 0;
+        else if (!strcmp(key, "monster_info")) g_montag_on = atoi(val) != 0;
         else if (!strcmp(key, "save_backups")) g_save_backups = atoi(val) != 0;
         else if (!strcmp(key, "autosave")) g_autosave = atoi(val) != 0;
         else if (!strcmp(key, "cheats")) cheats_from_list(val);
@@ -4095,6 +4098,8 @@ static void settings_save(void) {
     fprintf(f, "battle_speed = %d\n", g_battle_speed);
     fprintf(f, "battle_speed_turn_only = %d\n", g_battle_turn_only);
     fprintf(f, "battle_victory_auto = %d\n", g_battle_auto_victory);
+    fprintf(f, "# Modern > Battles: each monster's name, weaknesses, HP and MP over it: 0 or 1\n");
+    fprintf(f, "monster_info = %d\n", g_montag_on);
     fprintf(f, "# Modern > Save by itself every 10 minutes (on the field, while free to walk; not while playing with friends): 0 or 1\n");
     fprintf(f, "autosave = %d\n", g_autosave);
     fprintf(f, "# Game > Keep a copy of every save: the save as it was before each new one, in save-backups (the last 20): 0 or 1\n");
@@ -8371,6 +8376,25 @@ static void present_gl(void) {
             shown = 1;
         } else if (shown) { gl_set_layer(GL_LAYER_PARTY, NULL, 0, 0); shown = 0; }
     }
+    {   /* battles: each monster's name, weaknesses, HP and MP over it (montag.c), on the 3D */
+        static int shown[MONTAG_MAX];
+        MontagTag tg[MONTAG_MAX]; int n = 0, side = 0;
+        int which = g_gl ? gl_wide_shown(&side) : -1;
+        if (g_montag_on && g_gl && !g_movie2 && !g_title && !g_peek && v.top[2] > 0 && v.topx[1] > 0 && (which == 0 || which < 0) && (g_hud_n > 0 || g_hud_win[2]))   /* (the battle HUD up: not in its opening, the camera on the party) */
+            n = montag_frame(v.sc * v.top[2] / v.topx[1], tg);
+        int on[MONTAG_MAX] = { 0 };
+        for (int k = 0; k < n; k++) {
+            int i = tg[k].slot; float* q = v.layer[GL_LAYER_MON0 + i];
+            if (tg[k].changed || !shown[i]) gl_set_layer(GL_LAYER_MON0 + i, tg[k].pic, tg[k].pw, tg[k].ph);
+            float kx = v.top[2] / v.topx[1], ky = v.top[3] / 192.0f;   /* (canvas units to a DS pixel) */
+            float cx = v.top[0] + (tg[k].x + (float)side - v.topx[0]) * kx, cy = v.top[1] + tg[k].y * ky;
+            q[2] = tg[k].wu / 4.0f * kx; q[3] = tg[k].hu / 4.0f * kx;
+            q[0] = cx - q[2] / 2; q[1] = cy - q[3] - 3 * ky;
+            if (q[1] < v.top[1] + 2) q[1] = v.top[1] + 2;
+            shown[i] = on[i] = 1;
+        }
+        for (int i = 0; i < MONTAG_MAX; i++) if (shown[i] && !on[i]) { gl_set_layer(GL_LAYER_MON0 + i, NULL, 0, 0); shown[i] = 0; }
+    }
     hint_update(&v);
     hdbar_update(&v);
     mapmarks_hover(-1, -1);
@@ -8526,6 +8550,7 @@ static void menu_sync(void) {
     for (int i = 0; i < 4; i++) { int id = i < 3 ? MI_BSPEED1 + i : MI_BSPEED4; menu_check(id, g_battle_speed == i + 1); menu_enable(id, !session_requested()); }
     menu_check(MI_BSPEED_TURN, g_battle_turn_only); menu_enable(MI_BSPEED_TURN, !session_requested() && g_battle_speed > 1);
     menu_check(MI_BVICTORY, g_battle_auto_victory); menu_enable(MI_BVICTORY, !session_requested());
+    menu_check(MI_MONINFO, g_montag_on);
     menu_check(MI_SAVEBAK, g_save_backups);
     menu_check(MI_AUTOSAVE, g_autosave); menu_enable(MI_AUTOSAVE, !session_requested());
     for (int i = 0; i < cheats_count(); i++) {
@@ -9314,6 +9339,7 @@ static void do_action(int id) {
     case MI_BSPEED4: g_battle_speed = 4; break;
     case MI_BSPEED_TURN: g_battle_turn_only = !g_battle_turn_only; break;
     case MI_BVICTORY: g_battle_auto_victory = !g_battle_auto_victory; break;
+    case MI_MONINFO: g_montag_on = !g_montag_on; break;
     case MI_SAVEBAK: g_save_backups = !g_save_backups; break;
     case MI_AUTOSAVE: g_autosave = !g_autosave; break;
     case MI_FULL2: second_window_fullscreen(); break;
