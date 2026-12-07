@@ -1961,7 +1961,12 @@ static int vehicle_pos(float* x, float* y, float* dir) {
     }
     if (!learnt) { last_x = wx; last_z = wz; return 0; }
     float dx = wx - last_x, dz = wz - last_z;
-    if (dx * dx + dz * dz > 0.36f && dx * dx + dz * dz < 64) { head = atan2f(dx, -dz); last_x = wx; last_z = wz; }
+    if (dx * dx + dz * dz > 0.36f && dx * dx + dz * dz < 64) {   /* (eased round: no jumps in turns) */
+        float nh = atan2f(dx, -dz);
+        if (head < -9) head = nh;
+        else { float d = remainderf(nh - head, 6.2831853f); head = remainderf(head + d * 0.5f, 6.2831853f); }
+        last_x = wx; last_z = wz;
+    }
     else if (dx * dx + dz * dz >= 64) { last_x = wx; last_z = wz; }   /* (wrapped round the world) */
     *x = wx + off_x; *y = wz + off_y; *dir = head;
     return 1;
