@@ -1418,3 +1418,45 @@ void gpu_frame_done(void) {
         write_ppm(path);
     }
 }
+
+/* ---------------------------------------------------------------- the round minimap's source
+ * One text background of an engine, its whole tile map (256 or 512 square),
+ * alone: no scrolling, no sprites, windows, effects, HD text or master
+ * brightness. RGBA premultiplied, rows top-down, 0 where see-through; *w, *h
+ * its size (rgba holds 512 * 512 * 4). 0 if that BG isn't a text BG. The round
+ * minimap draws the map from it (frontend_sdl.c round_source()): never a piece
+ * of the DS's screen (the party's plates, the place's plate, messages...). */
+int gpu2d_render_map_bg(int eng, int bg, uint8_t* rgba, int* w, int* h) {
+    Engine* e = &g_eng[eng & 1];
+    uint32_t disp = R32(e, 0);
+    int mode = disp & 7;
+    if (bg < 0 || bg > 3 || (bg == 2 && mode >= 2 && mode != 6) || (bg == 3 && mode >= 1 && mode != 6)) return 0;   /* (text BGs only: the maps' are) */
+    if (mode == 6 && bg) return 0;
+    if (bg == 0 && eng == 0 && (disp & 8)) return 0;                     /* (BG0: the 3D) */
+    uint16_t cnt = R16(e, 0x08 + bg * 2);
+    uint32_t charbase = e->bgvram + ((cnt >> 2) & 15) * 0x4000 + (eng == 0 ? ((disp >> 24) & 7) * 0x10000 : 0);
+    uint32_t mapbase  = e->bgvram + ((cnt >> 8) & 31) * 0x800  + (eng == 0 ? ((disp >> 27) & 7) * 0x10000 : 0);
+    int W = (cnt >> 14) & 1 ? 512 : 256, H = (cnt >> 14) & 2 ? 512 : 256, c256 = (cnt >> 7) & 1;
+    const uint8_t* ext = NULL;
+    if (c256 && (disp & 0x40000000)) ext = ext_bg_pal(eng, bg < 2 && (cnt & 0x2000) ? bg + 2 : bg);
+    for (int ty = 0; ty < H / 8; ty++)
+        for (int tx = 0; tx < W / 8; tx++) {
+            uint16_t ent = map_ent(mapbase, (uint32_t)W, (uint32_t)H, tx, ty);
+            uint32_t tile = ent & 0x3FF, palbase = c256 ? 0 : (ent >> 12) * 16u;
+            for (int py0 = 0; py0 < 8; py0++) {
+                int py = ent & 0x800 ? 7 - py0 : py0;
+                const uint8_t* row = c256 ? vram_ptr(charbase + tile * 64 + py * 8) : vram_ptr(charbase + tile * 32 + py * 4);
+                uint8_t* o = &rgba[((size_t)(ty * 8 + py0) * W + tx * 8) * 4];
+                for (int px0 = 0; px0 < 8; px0++, o += 4) {
+                    int px = ent & 0x400 ? 7 - px0 : px0;
+                    uint32_t idx = !row ? 0 : c256 ? row[px] : (row[px >> 1] >> ((px & 1) * 4)) & 15;
+                    if (!idx) { o[0] = o[1] = o[2] = o[3] = 0; continue; }
+                    uint16_t col = c256 ? (ext ? ext16(ext, (ent >> 12) * 256 + idx) : pal16(e->pal + idx * 2)) : pal16(e->pal + (palbase + idx) * 2);
+                    uint32_t r = col & 31, g = (col >> 5) & 31, b = (col >> 10) & 31;
+                    o[0] = (uint8_t)(r << 3 | r >> 2); o[1] = (uint8_t)(g << 3 | g >> 2); o[2] = (uint8_t)(b << 3 | b >> 2); o[3] = 255;
+                }
+            }
+        }
+    *w = W; *h = H;
+    return 1;
+}

@@ -55,6 +55,23 @@ float mapmarks_text_w(const char* s, float h);                    /* a text's wi
  * minimap to centre on him; g_map_hero_ok 0: not known now. */
 extern float g_map_hero[2];
 extern int g_map_hero_ok;
+
+/* The round minimap (frontend_sdl.c round_source()), after mapmarks_update():
+ * mapmarks_round_src(): the map's background this frame (*eng 0 engine A, 1
+ * engine B; *bg 0 or 1): 1 when the top screen shows the map now, 0 when
+ * not (then *why: 1 a page, the treasure map or a fade to black: the round
+ * map fades out; 0 anything else (a menu, a message, loading): it stays as
+ * it was). *plan 1: a house's plan instead (the overlay draws it; no
+ * background then). */
+int mapmarks_round_src(int* eng, int* bg, int* plan, int* why);
+/* Where the party is in that background's tile map (its pixels, 0..256 or
+ * 512, unscrolled: the DS screen's (x, y) + BGnHOFS/VOFS), and where it
+ * faces (*dir in radians, 0 up the map, clockwise; < -9 not known: drawn
+ * from its moves). 0 when not sure now (then nothing is drawn from it: the
+ * last sure place stays). On foot: the hero (g_map_hero). In a vehicle (the
+ * Starflight Express, the ship) this is where its place belongs: mapmarks.c
+ * vehicle_pos(). */
+int mapmarks_round_pos(float* x, float* y, float* dir);
 /* The round minimap's list of the kinds of monsters near (their colours on
  * the map, names, how many): premultiplied RGBA, rows top-down, at the
  * overlay's scale (MAPMARKS_R pixels per DS pixel); *rgba NULL: none. 1 if

@@ -90,6 +90,7 @@ extern uint8_t g_engine_layer[2][256 * 192];   /* each pixel's front layer (gpu2
 enum { LAYER_OBJ = 4, LAYER_BACKDROP, LAYER_3D };
 void gpu_frame_done(void);               /* VBlank: frame complete */
 void gpu_affine_written(int engine, int bg);
+int gpu2d_render_map_bg(int eng, int bg, uint8_t* rgba, int* w, int* h);   /* one BG's whole tile map alone (the round minimap) */
 extern uint32_t g_screen[2][256 * 192];  /* top, bottom: 0x00RRGGBB */
 /* Writes into the overlay area bump this so overlay detection re-checks. */
 extern uint32_t g_overlay_area_start, g_overlay_area_end, g_overlay_gen;
