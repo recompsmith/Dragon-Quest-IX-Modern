@@ -43,3 +43,14 @@ int romdata_item_icon(uint16_t key, uint8_t* rgba, int size);
 int romdata_items(int kind, uint16_t* keys, int max);
 /* ...an item's bit in the list's flags (-1: none), its price (0 none) */
 int romdata_item_bit(uint16_t key, int* price);
+/* The monster list (Records): a family's entries (0..13), an entry's number shown, data
+ * number (its defeats', description's, drops' key) and name; a monster's description */
+int romdata_monsters(int fam, int* idx, int max);
+int romdata_monster(int i, int* num, int* data, char* name, size_t cap);
+int romdata_monster_desc(int data, char* out, size_t cap);
+/* Who drops an item (their data numbers), what a monster drops (keys) */
+int romdata_item_droppers(uint16_t key, int* data, int max);
+int romdata_monster_drops(int data, uint16_t* keys, int max);
+/* The Alchimanach's recipes: how many; the i-th's number, result, ingredients (0 none), how many each */
+int romdata_recipe_count(void);
+int romdata_recipe(int i, int* num, uint16_t* result, uint16_t ing[3], int qty[3]);
