@@ -94,10 +94,8 @@ void hdtext_write(const uint8_t* p, const uint8_t* v, int size) {
     uint32_t off; uint32_t* pg = page_for(p, 0, &off);
     if (!pg) return;
     for (int i = 0; i < size; i++)
-        for (int k = 0; k < 2; k++) {                          /* (each pixel alone: a letter drawn beside another changes the byte they share, not the other's pixel, whose tag stays: else a bit of it showed in the game's own letters, "De qui ?", a bag's list) */
-            int changed = ((p[i] >> (4 * k)) & 15) != ((v[i] >> (4 * k)) & 15);
-            if (changed || !(pg[off + 2 * i + k] & HDT_WIN)) pg[off + 2 * i + k] = 0;
-        }
+        for (int k = 0; k < 2; k++)
+            if (p[i] != v[i] || !(pg[off + 2 * i + k] & HDT_WIN)) pg[off + 2 * i + k] = 0;
 }
 
 void hdtext_copy(uint32_t dst, uint32_t src, uint32_t bytes) {
@@ -288,7 +286,7 @@ static HdGlyph* shown(int eng, uint32_t tag, int x, int y) {
     HdGlyph* s = &g_shown[eng][g_nshown[eng]];
     const Glyph* g = &g_glyphs[g_inst[inst].glyph];
     s->inst = inst; s->x = ox; s->y = oy; s->w = g->w; s->font = g->font; s->glyph = g_inst[inst].glyph;
-    s->color = 0; s->has_color = 0; s->whole_box = 0; s->vy0 = s->vy1 = y; s->vx0 = s->vx1 = x;
+    s->color = 0; s->has_color = 0; s->whole_box = 0; s->vy0 = s->vy1 = y;
     g_shown_hash[eng][h] = ++g_nshown[eng];
     return s;
 }
@@ -297,7 +295,7 @@ void hdtext_seen(int eng, uint32_t tag, int x, int y, int ink_shown, uint32_t rg
     g_hdtext_mask[eng][y * 256 + x] = 255;
     if (ink_shown) g_hdtext_ink[eng][y * 256 + x] = 0xFF000000u | rgb;
     HdGlyph* s = shown(eng, tag, x, y);
-    if (s) { if (y < s->vy0) s->vy0 = y; if (y > s->vy1) s->vy1 = y; if (x < s->vx0) s->vx0 = x; if (x > s->vx1) s->vx1 = x; }
+    if (s) { if (y < s->vy0) s->vy0 = y; if (y > s->vy1) s->vy1 = y; }
     if (s && ink_shown && !s->has_color) { s->color = rgb; s->has_color = 1; }
 }
 
