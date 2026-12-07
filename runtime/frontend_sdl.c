@@ -7940,7 +7940,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     if (MON || ALCH) { tf = g_reg.pf; tt = g_reg.pt; }             /* (the game's own share: monsters by kind, not by entry; recipes made) */
     modern_window(v, SX(190), SY(76), 380 * C, 948 * C);
     {   char b[40]; const float RH = MON ? 54 : K == RG_WARD ? 84 : 100, KS = MON ? 26 : 32;
-        snprintf(b, sizeof b, "%d %%", tt ? tf * 100 / tt : 0); pg_text(544, 122, 30, LABEL, 2, b);
+        snprintf(b, sizeof b, "%d %%", tt ? (tf && tf * 100 < tt ? 1 : tf * 100 / tt) : 0); pg_text(544, 122, 30, LABEL, 2, b);   /* (as the game: down, but 1 % once one) */
         float ts = 36; while (ts > 22 && pg_width(ts, TITLE[TI][lg]) + pg_width(30, b) + 20 > 328) ts -= 2;
         pg_text(216, 120, ts, WHITE, 0, TITLE[TI][lg]);
         pg_box(200, 156, 360, 1.5f, LINE, 1);
@@ -8051,14 +8051,19 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         snprintf(b, sizeof b, "%d", dn); pg_text(RX + 28, by + 44, 28, LABEL, 0, DEF[lg]); pg_text(RX + RW - 30, by + 44, 30, WHITE, 2, b);
         pg_box(RX + 10, by + 78, RW - 20, 1.5f, LINE, 1);
         pg_text(RX + 28, by + 108, 26, LABEL, 0, LOOT[lg]);
-        uint16_t dk[6]; int nd = romdata_monster_drops(data, dk, 6);
-        for (int i = 0; i < nd && i < 5; i++) {
-            float yy = by + 152 + 48 * i; const UiPic* ic = reg_icon(dk[i]);
+        static const char* const CR[2][5] = { { "common", "courant", "h\xC3\xA4ufig", "comune", "com\xC3\xBAn" }, { "rare", "rare", "selten", "raro", "raro" } };
+        uint16_t dk[2] = { 0, 0 }; romdata_monster_loot(data, &dk[0], &dk[1]);
+        for (int i = 0; i < 2; i++) {
+            if (!dk[i] || dk[i] == 0xFFFF) continue;
+            float yy = by + 156 + 52 * i; const UiPic* ic = reg_icon(dk[i]);
             if (ic) pg_pic(ic, RX + 28, yy - 20, 40, 40);
             const char* dn2 = romdata_item_name(dk[i]); char d2[64]; snprintf(d2, sizeof d2, "%s", dn2 ? dn2 : "?"); if (d2[0] >= 'a' && d2[0] <= 'z') d2[0] -= 32;
-            pg_text(RX + 80, yy, 26, WHITE, 0, d2);
+            float fs2 = 26; while (fs2 > 16 && pg_width(fs2, d2) > RW - 260) fs2 -= 2;
+            pg_text(RX + 80, yy, fs2, WHITE, 0, d2);
+            int gn = i ? g2 : g1; snprintf(b, sizeof b, "%s%s", CR[i][lg], gn ? "" : "");
+            pg_text(RX + RW - 30, yy, 22, i ? GOLD : LABEL, 2, b);
+            if (gn) { snprintf(b, sizeof b, "%s \xC3\x97%d", GOTL[lg], gn); pg_text(RX + RW - 30, yy + 24, 18, GREY, 2, b); }
         }
-        if (g1 + g2) { snprintf(b, sizeof b, "%s \xC3\x97%d", GOTL[lg], g1 + g2); pg_text(RX + RW - 30, by + 108, 22, GOLD, 2, b); }
     } else if (got && ALCH) {                                     /* a recipe: its result, its ingredients (needed, in stock) */
         int num = 0, q[3]; uint16_t res = 0, ing[3]; romdata_recipe(key, &num, &res, ing, q);
         const UiPic* ic = reg_icon(res); if (ic) pg_pic(ic, RX + 26, 96, 96, 96);
