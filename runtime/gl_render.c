@@ -589,7 +589,7 @@ static const char* FS_COPY =
     "    if (u_line < 0.5) {\n"   /* (sharp but smooth: each map pixel a flat square, its edges blended over about one window pixel) */
     "      vec2 ts = vec2(textureSize(u_src, 0)), t = v_uv * ts - 0.5, i = floor(t), f = t - i, fw = max(fwidth(t), vec2(0.3));\n"
     "      f = clamp((f - 0.5) / fw + 0.5, 0.0, 1.0); vec2 uv = (i + 0.5 + f) / ts;\n"
-    "      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) c = texture(u_src, uv); }\n"
+    "      if (u_line < -0.5 || (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0)) c = texture(u_src, uv); }\n"
     "    vec3 p = vec3(u_ds, u_px.y) * (1.0 - c.a) + c.rgb;\n"   /* (the parchment: u_ds r g, u_px.y b) */
     "    p *= 1.0 - 0.16 * smoothstep(0.75, 1.0, rr);\n"   /* (a little darker towards its rim) */
     "    o_color = vec4(p, 1.0) * m * u_fade; return;\n"
@@ -598,7 +598,7 @@ static const char* FS_COPY =
     "    vec2 q = ((v_uv - u_clip.xy) / u_clip.zw - 0.5) * 2.0; float e = 2.0 / max(u_px.x, 1.0), d;\n"
     "    if (u_line < -9.0) d = length(q) - 0.075;\n"
     "    else { float s = sin(u_line), co = cos(u_line); vec2 r = vec2(q.x * co - q.y * s, q.x * s + q.y * co);\n"   /* (into the arrow's frame: its tip up; y up here) */
-    "      vec2 t = vec2(0.0, 0.17), a = vec2(-0.12, -0.12), b = vec2(0.12, -0.12), n = vec2(0.0, -0.05);\n"
+    "      vec2 t = vec2(0.0, 0.19), a = vec2(-0.095, -0.13), b = vec2(0.095, -0.13), n = vec2(0.0, -0.06);\n"
     "      d = min(tri(r, t, a, n), tri(r, t, n, b)); }\n"
     "    float fill = 1.0 - smoothstep(-e * 0.5, e * 0.5, d), edge = 1.0 - smoothstep(e * 1.2, e * 2.2, d);\n"
     "    vec3 col = mix(vec3(0.12, 0.125, 0.14), vec3(0.97, 0.975, 0.99), fill); float a = max(edge * 0.9, fill);\n"
@@ -2802,8 +2802,9 @@ void gl_set_menu(const uint8_t* rgba, int w, int h) {
 static GLuint round_tex; static int round_tex_on;
 static float round_paper[3] = { 0.91f, 0.69f, 0.28f };         /* (the game's parchment, as the map's BG1 shows it) */
 void gl_set_round_paper(float r, float g, float b) { round_paper[0] = r; round_paper[1] = g; round_paper[2] = b; }
-void gl_set_round_map(const uint8_t* rgba, int w, int h) {
-    round_tex_on = rgba != NULL;
+static int round_wrap;                                           /* the world's map: it repeats round (the train, the ship) */
+void gl_set_round_map(const uint8_t* rgba, int w, int h, int wrap) {
+    round_tex_on = rgba != NULL; round_wrap = wrap;
     if (!rgba) return;
     if (!round_tex) p_glGenTextures(1, &round_tex);
     p_glBindTexture(GL_TEXTURE_2D, round_tex);
@@ -2811,8 +2812,8 @@ void gl_set_round_map(const uint8_t* rgba, int w, int h) {
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 }
 static void draw_round(const GlPresent* v) {
     const float* r = v->round, *s = v->round_src, *mp = v->round_map;
@@ -2832,7 +2833,7 @@ static void draw_round(const GlPresent* v) {
         if (on) p_glBindTexture(GL_TEXTURE_2D, round_tex);
         p_glUniform4f(p_glGetUniformLocation(prog_copy, "u_uv"), u0, v0, uw, vh);
         p_glUniform4f(p_glGetUniformLocation(prog_copy, "u_clip"), u0, v0, uw, vh);
-        p_glUniform1f(p_glGetUniformLocation(prog_copy, "u_line"), on ? 0.0f : 1.0f);
+        p_glUniform1f(p_glGetUniformLocation(prog_copy, "u_line"), on ? (round_wrap ? -1.0f : 0.0f) : 1.0f);   /* (-1: it repeats round) */
         p_glUniform2f(p_glGetUniformLocation(prog_copy, "u_px"), d, round_paper[2]);
         p_glUniform2f(p_glGetUniformLocation(prog_copy, "u_ds"), round_paper[0], round_paper[1]);
         p_glUniform1i(p_glGetUniformLocation(prog_copy, "u_mode"), 61);

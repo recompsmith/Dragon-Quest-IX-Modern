@@ -2264,6 +2264,115 @@ static int g_title;
 static float g_round_vis;                                        /* 0 gone .. 1 shown */
 static int g_rs_have, g_rs_w, g_rs_h, g_rs_plan;                 /* a sure picture and place kept: the map's size (0: a house's plan, the marks' picture alone) */
 static float g_rs_bx, g_rs_by, g_rs_ox, g_rs_oy, g_rs_dir = -10; /* the place in the map (smoothed), on the top screen (the marks), where it faces */
+/* The map's own marks (the game's sprites on the map's screen, chosen by
+ * mapmarks_map_sprite(): the world's towns and spots, the ship, the party's
+ * other members...) drawn into the map's tile map where they are (their
+ * place + the map's scroll). A mark that blinks (hidden a moment) stays: as
+ * last seen, for up to 40 frames. */
+static void round_marks(int eng, int bg, uint8_t* buf, int w, int h) {
+    static uint16_t at[128][3]; static int16_t sc[128][2]; static uint64_t seen[128]; static int last_w, last_h, last_e = -1, last_b;
+    if (last_w != w || last_h != h || last_e != eng || last_b != bg) { memset(seen, 0, sizeof seen); last_w = w; last_h = h; last_e = eng; last_b = bg; }
+    uint32_t io = eng ? 0x1000 : 0;
+    uint16_t hofs, vofs; memcpy(&hofs, &g_io[io + 0x10 + bg * 4], 2); memcpy(&vofs, &g_io[io + 0x12 + bg * 4], 2);
+    const uint8_t* oam = &g_oam[eng ? 0x400 : 0];
+    for (int i = 0; i < 128; i++) {
+        uint16_t a0, a1, a2;
+        memcpy(&a0, oam + i * 8, 2); memcpy(&a1, oam + i * 8 + 2, 2); memcpy(&a2, oam + i * 8 + 4, 2);
+        if (mapmarks_map_sprite(a0, a1, a2)) {
+            at[i][0] = a0; at[i][1] = a1; at[i][2] = a2; sc[i][0] = (int16_t)(hofs & 0x1FF); sc[i][1] = (int16_t)(vofs & 0x1FF); seen[i] = g_frame + 1;
+        } else if (!seen[i] || g_frame + 1 - seen[i] > 40) { seen[i] = 0; continue; }
+        gpu2d_render_sprite(eng, at[i][0], at[i][1], at[i][2], buf, w, h, sc[i][0], sc[i][1]);
+    }
+}
+/* The world's map (the train, the ship: mapmarks_round_world()) wraps round
+ * as the world does: 256 x 224 (the world's units), its picture (256 x 192)
+ * without its brown frame and shaded rim; the rest is sea: the picture's own
+ * sea (the 16 x 16 block nearest its commonest colour, no island in it)
+ * repeated, the picture blended into it. The marks are drawn after. */
+static void round_world(uint8_t* buf, int* w, int* h) {
+    enum { X0 = 12, X1 = 244, Y0 = 12, Y1 = 180, WW = 256, WH = 224, B = 16 };
+    if (*w != WW || *h < 192) return;
+    uint32_t cols[96]; int n[96], k = 0;
+    for (int y = Y0; y < Y1; y += 2)                                   /* (the commonest colour: the sea) */
+        for (int x = X0; x < X1; x += 2) {
+            const uint8_t* q = &buf[((size_t)y * WW + x) * 4];
+            uint32_t c = (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16, j;
+            for (j = 0; j < (uint32_t)k && cols[j] != c; j++) {}
+            if (j == (uint32_t)k) { if (k == 96) continue; cols[k] = c; n[k++] = 0; }
+            n[j]++;
+        }
+    uint32_t sea = 0; int best = -1;
+    for (int j = 0; j < k; j++) if (n[j] > best) { best = n[j]; sea = cols[j]; }
+    int bx = X0, by = Y0, bs = -1;                                     /* (the block most like it) */
+    for (int y = Y0; y + B <= Y1; y += 4)
+        for (int x = X0; x + B <= X1; x += 4) {
+            int sc = 0;
+            for (int yy = y; yy < y + B; yy++)
+                for (int xx = x; xx < x + B; xx++) {
+                    const uint8_t* q = &buf[((size_t)yy * WW + xx) * 4];
+                    sc += abs(q[0] - (int)(sea & 255)) + abs(q[1] - (int)(sea >> 8 & 255)) + abs(q[2] - (int)(sea >> 16 & 255)) < 40;
+                }
+            if (sc > bs) { bs = sc; bx = x; by = y; }
+        }
+    uint8_t blk[B * B * 4];
+    for (int yy = 0; yy < B; yy++) memcpy(&blk[yy * B * 4], &buf[((size_t)(by + yy) * WW + bx) * 4], B * 4);
+    for (int y = 0; y < WH; y++)
+        for (int x = 0; x < WW; x++) {
+            uint8_t* q = &buf[((size_t)y * WW + x) * 4];
+            const uint8_t* f = &blk[((y % B) * B + x % B) * 4];
+            if (y >= Y0 && y < Y1 && x >= X0 && x < X1 && q[3]) {   /* (inside: blended into the sea over its last 10 pixels) */
+                int d = x - X0;
+                if (X1 - 1 - x < d) d = X1 - 1 - x;
+                if (y - Y0 < d) d = y - Y0;
+                if (Y1 - 1 - y < d) d = Y1 - 1 - y;
+                if (d >= 10) continue;
+                float t = (d + 0.5f) / 10;
+                for (int c = 0; c < 3; c++) q[c] = (uint8_t)(q[c] * t + f[c] * (1 - t));
+                continue;
+            }
+            memcpy(q, f, 4); q[3] = 255;
+        }
+    *h = WH;
+}
+/* A field's map: round its picture the tile map is filled with one colour
+ * (the corners', joined to them), a dark torn line at its edge: both
+ * see-through (the parchment), the field's edge clean. */
+static void round_clean_edge(uint8_t* buf, int w, int h) {
+    const uint8_t* c = buf;
+    for (int i = 1; i < 4; i++) {
+        const uint8_t* q = &buf[((size_t)(i & 2 ? h - 1 : 0) * w + (i & 1 ? w - 1 : 0)) * 4];
+        if (!c[3] || memcmp(q, c, 4)) return;
+    }
+    uint8_t fill[4]; memcpy(fill, c, 4);
+    static int* st; static size_t cap;                                 /* (the fill joined to the corners only: the same colour inside is the map's) */
+    if (cap < (size_t)w * h * 4 + 4) { free(st); cap = (size_t)w * h * 4 + 4; st = (int*)malloc(cap * sizeof *st); if (!st) { cap = 0; return; } }
+    size_t sp = 0;
+    st[sp++] = 0; st[sp++] = w - 1; st[sp++] = (h - 1) * w; st[sp++] = (h - 1) * w + w - 1;
+    while (sp) {
+        int i = st[--sp];
+        if (memcmp(&buf[(size_t)i * 4], fill, 4)) continue;
+        buf[(size_t)i * 4 + 3] = 0;
+        int x = i % w, y = i / w;
+        if (x > 0) st[sp++] = i - 1;
+        if (x < w - 1) st[sp++] = i + 1;
+        if (y > 0) st[sp++] = i - w;
+        if (y < h - 1) st[sp++] = i + w;
+    }
+    for (int pass = 0; pass < 2; pass++) {                             /* (the line: dark pixels by the cleared ones) */
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                uint8_t* q = &buf[((size_t)y * w + x) * 4];
+                if (!q[3] || q[0] + q[1] + q[2] > 3 * 140) continue;
+                int near = 0;
+                for (int d = 0; d < 4 && !near; d++) {
+                    int xx = x + (d == 0) - (d == 1), yy = y + (d == 2) - (d == 3);
+                    near = xx >= 0 && yy >= 0 && xx < w && yy < h && !buf[((size_t)yy * w + xx) * 4 + 3];
+                }
+                if (near) q[3] = 254;                                  /* (marked, cleared after the pass) */
+            }
+        for (size_t i = 0; i < (size_t)w * h; i++) if (buf[i * 4 + 3] == 254) buf[i * 4 + 3] = 0;
+    }
+}
 static void round_source(void) {
     static uint8_t* buf; static uint64_t last_sum; static int idle;
     static float mx, my;                                          /* (where the last move started: the heading) */
@@ -2278,7 +2387,13 @@ static void round_source(void) {
         if (!buf) buf = (uint8_t*)malloc(512 * 512 * 4);
         if (buf && g_rs_have && !g_rs_plan && le == eng && lb == bg && lw && g_frame % 3) { w = lw; h = lh; }
         else if (!buf || !gpu2d_render_map_bg(eng, bg, buf, &w, &h)) { sure = 0; lw = 0; }
-        else { lw = w; lh = h; le = eng; lb = bg; fresh = 1; }
+        else {
+            int world = mapmarks_round_world();
+            if (world) round_world(buf, &w, &h);
+            else round_clean_edge(buf, w, h);
+            round_marks(eng, bg, buf, w, h);
+            lw = w; lh = h; le = eng; lb = bg; fresh = 1;
+        }
     }
     if (sure) {
         if (!plan && (fresh || !g_rs_have || g_rs_plan)) {   /* (uploaded only when it changed) */
@@ -2286,7 +2401,7 @@ static void round_source(void) {
             const uint64_t* q = (const uint64_t*)buf;
             for (size_t i = 0; i < (size_t)w * h / 2; i++) { sum ^= q[i]; sum *= 1099511628211ULL; }
             if (sum != last_sum || !g_rs_have || g_rs_plan) {
-                gl_set_round_map(buf, w, h); last_sum = sum;
+                gl_set_round_map(buf, w, h, mapmarks_round_world()); last_sum = sum;
                 {   /* the parchment under it (the next BG: see-through in the map and all round it, one colour) */
                     static uint8_t* pb; int pw, ph; float c[3] = { 0, 0, 0 }; int n = 0;
                     if (!pb) pb = (uint8_t*)malloc(512 * 512 * 4);
