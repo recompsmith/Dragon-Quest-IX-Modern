@@ -72,6 +72,8 @@ int mapmarks_round_src(int* eng, int* bg, int* plan, int* why);
  * Starflight Express, the ship) this is where its place belongs: mapmarks.c
  * vehicle_pos(). */
 int mapmarks_round_pos(float* x, float* y, float* dir);
+int mapmarks_round_world(void);                                 /* the world's map (train, ship): it wraps round */
+int mapmarks_map_sprite(uint16_t a0, uint16_t a1, uint16_t a2); /* a sprite of the map's screen that is one of the map's marks */
 /* The round minimap's list of the kinds of monsters near (their colours on
  * the map, names, how many): premultiplied RGBA, rows top-down, at the
  * overlay's scale (MAPMARKS_R pixels per DS pixel); *rgba NULL: none. 1 if

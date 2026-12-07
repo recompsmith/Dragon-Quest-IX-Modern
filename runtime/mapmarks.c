@@ -1967,6 +1967,30 @@ static int vehicle_pos(float* x, float* y, float* dir) {
     return 1;
 }
 
+/* The round minimap on the world's map (the train, the ship): the map
+ * wraps round as the world does (frontend_sdl.c round_world()). */
+int mapmarks_round_world(void) { uint16_t mn = rd16(MAP_NUM); return g_rs_live && (mn == SKY_MAP || mn == SEA_MAP); }
+
+/* The map's own marks for the round minimap (the game's sprites on the map's
+ * screen): the places on the world's map (towns, spots: dots and triangles),
+ * the ship, the party's other members... Not the hero's mark (our arrow),
+ * nor what is not the map: the party's name plates (the bottom rows), the
+ * place's name plate (top right, 8x16 pieces), big sprites (pages, windows),
+ * see-through windows. */
+int mapmarks_map_sprite(uint16_t a0, uint16_t a1, uint16_t a2) {
+    static const uint8_t W[3][4] = { { 8, 16, 32, 64 }, { 16, 32, 32, 64 }, { 8, 8, 16, 32 } };
+    static const uint8_t H[3][4] = { { 8, 16, 32, 64 }, { 8, 8, 16, 32 }, { 16, 32, 32, 64 } };
+    int shape = (a0 >> 14) & 3, sz = (a1 >> 14) & 3;
+    if (shape == 3 || (!(a0 & 0x100) && (a0 & 0x200)) || ((a0 >> 10) & 3) >= 2) return 0;   /* hidden, a window, a bitmap */
+    int w = W[shape][sz], h = H[shape][sz], x = a1 & 0x1FF, y = a0 & 0xFF;
+    if (x >= 256) x -= 512;
+    if (y >= 192) y -= 256;
+    if (w > 16 || h > 16) return 0;
+    if ((a2 & 0xF3FF) == (HERO_TILE & 0xF3FF)) return 0;
+    if (y + h > 172 || (y + h <= 16 && x >= 128)) return 0;     /* the plates */
+    return x > -w && x < 256 && y > -h && y < 192;
+}
+
 int mapmarks_round_src(int* eng, int* bg, int* plan, int* why) {
     uint32_t top = (IO16(0x304) & 0x8000) ? 0x0000 : 0x1000, bright = IO16(top + 0x6C);
     *eng = g_rs_eng; *bg = g_rs_bg; *plan = g_rs_plan;
