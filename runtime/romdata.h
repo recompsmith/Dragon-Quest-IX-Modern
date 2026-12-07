@@ -29,3 +29,12 @@ uint16_t romdata_item_key(const char* name);
  * 4 arms, 5 legs, 6 feet, 7 accessory) and who can wear it (bit vocation - 1): 0 not one */
 enum { EQ_ATK, EQ_DEF, EQ_DEX, EQ_AGI, EQ_MIGHT, EQ_MEND, EQ_HP, EQ_MP, EQ_BLOCK, EQ_N };
 int romdata_equip(uint16_t key, int* slot, int16_t st[EQ_N], uint16_t* jobs);
+/* The Wardrobe (Records): a kind's equipment (0 weapons, 1 shields, 2 head, 3 torso,
+ * 4 arms, 5 legs, 6 feet, 7 accessories) in the game's order, at most max: how many */
+int romdata_wardrobe(int kind, uint16_t* keys, int max);
+/* ...an equipment's bit in the Wardrobe's flags (-1: none) */
+int romdata_wardrobe_bit(uint16_t key);
+/* An item's description in the game's language (UTF-8): 0 none */
+int romdata_item_desc(uint16_t key, char* out, size_t cap);
+/* An item's icon, size x size, straight RGBA (0 see-through): 0 none */
+int romdata_item_icon(uint16_t key, uint8_t* rgba, int size);

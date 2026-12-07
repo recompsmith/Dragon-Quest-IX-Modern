@@ -848,6 +848,9 @@ static void bestiary_key(GlPresent* v, int id, int action, float x, float y, flo
 extern uint32_t g_engine_out[2][256 * 192];
 static void list_keys(uint16_t* keys, int* touch, int* tx, int* ty);
 static int voc_keys(uint16_t* keys);
+static int reg_keys(uint16_t* keys);
+static int reg_mouse(int mx, int my, int press);
+static int reg_screen(void);
 static int voc_mouse(int mx, int my, int press);
 static int g_skill;
 /* the skill points' page (skill_page): the party (in the order the game
@@ -1263,6 +1266,7 @@ static void list_keys(uint16_t* keys, int* touch, int* tx, int* ty) {
             *keys &= (uint16_t)~((1 << 8) | (1 << 9) | (1 << 10));
         } else skw = *keys;
     }
+    if (reg_keys(keys)) { *touch = 0; return; }                    /* (the records' Wardrobe, our page: its keys, reg_keys()) */
     if (voc_keys(keys)) { *touch = 0; return; }                    /* (changing vocation: our list's Up, Down, the mouse; voc_keys()) */
     if (g_gl && multiuse_keys(keys, in_adventure() && !party_in_battle() && !g_hud_n)) { *touch = 0; return; }   /* (Use several at once: its windows take the keys, or it presses them; not in battles, wide HUD or not; only with OpenGL, which alone draws its window) */
     uint16_t now = *keys, pressed = now & ~was;
@@ -2427,10 +2431,12 @@ static int caract_page(GlPresent* v, int ww, int wh);
 static int story_page(GlPresent* v, int ww, int wh);
 static int story_screen(void);
 static int voc_screen(void);
+static int g_rs_sel = -1;                                         /* (the records' hub: the button its hand is at, results_page(); -1 none) */
 static int voc_card_screen(void);
 static void voc_confirm(GlPresent* v, int ww, int wh, int eb);
 static int results_page(GlPresent* v, int ww, int wh, int eng);
 static int voc_page(GlPresent* v, int ww, int wh, int e);
+static int reg_page(GlPresent* v, int ww, int wh);
 static void caract_pieces(GlPresent* v) {
     const float M = 5, t = 0.75f, km = 0.66f, kn = 0.62f, ke = 0.56f, gap = 4, IC = 10;
     #define CA_WIN(X_, Y_, W_, H_) do { set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 16, 0, 0, 1), X_, Y_, W_, H_); \
@@ -3537,6 +3543,16 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             else page = 0;                                        /* (nothing popped up from its screens) */
         }
         if (story) ;
+        else if (!second && !g_peek && reg_screen() && v->npiece + 64 <= GL_MAX_PIECES) {
+            /* the records' Wardrobe, modern: our page (reg_page()) */
+            small[0] = small[1] = small[2] = small[3] = 0;
+            big[0] = big[1] = big[2] = big[3] = 0;
+            v->ch = 192; v->cw = ww > 0 && wh > 0 ? fmaxf(300.0f, 192.0f * (float)ww / (float)wh) : 341.0f;
+            v->top[0] = v->top[1] = v->top[2] = v->top[3] = 0;
+            v->bot[0] = v->bot[1] = v->bot[2] = v->bot[3] = 0;
+            v->alpha = 1.0f; v->front = 0;
+            reg_page(v, ww, wh);
+        }
         else if (!second && !g_peek && (vocs = voc_screen()) && v->npiece + 64 <= GL_MAX_PIECES) {
             /* changing vocation at the Abbey, modern: our page (voc_page()) */
             small[0] = small[1] = small[2] = small[3] = 0;
@@ -6242,33 +6258,33 @@ static void skill_update(int a_on_top) {
  * 1152, centred in the canvas. */
 enum { PG_TEXT, PG_BOX, PG_TRI, PG_CIRC, PG_PIC };
 typedef struct { int op, align; float x, y, w, h, px, a; uint32_t rgb; const void* pic; char s[112]; } PgOp;
-static PgOp g_pg[320]; static int g_pgn;
+static PgOp g_pg[400]; static int g_pgn;
 static float g_pg_yk = 0.68f;                                      /* (the font's middle: its size's part above it; set by each page) */
 static float g_pg_ext;                                            /* units added to the page's height (a window taller than the mockup's): its windows' insides stretched (PGY) */
 #define PGY(m) ((m) <= 146 ? (m) : (m) >= 936 ? (m) + g_pg_ext : 146 + ((m) - 146) * (790 + g_pg_ext) / 790)
 static float PG_K = 2.0f;                                         /* (text.c's size for the mockups' (their font's): set by each page) */
 static void pg_text(float x, float cy, float px, uint32_t rgb, int align, const char* s) {   /* align: 0 left, 1 centred, 2 right; cy its middle */
-    if (!s || !*s || g_pgn >= 320) return;
+    if (!s || !*s || g_pgn >= 400) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
     o->op = PG_TEXT; o->x = x; o->y = PGY(cy); o->px = px * PG_K; o->rgb = rgb; o->align = align; snprintf(o->s, sizeof o->s, "%s", s);
 }
 static void pg_box(float x, float y, float w, float h, uint32_t rgb, float a) {
-    if (g_pgn >= 320) return;
+    if (g_pgn >= 400) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
     o->op = PG_BOX; o->x = x; o->y = PGY(y); o->w = w; o->h = h > 3 ? PGY(y + h) - PGY(y) : h; o->rgb = rgb; o->a = a;
 }
 static void pg_tri(float x, float cy, float h, int right, uint32_t rgb) {   /* an arrow: pointing right (1) or left (0) */
-    if (g_pgn >= 320) return;
+    if (g_pgn >= 400) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
     o->op = PG_TRI; o->x = x; o->y = PGY(cy); o->h = h; o->align = right; o->rgb = rgb; o->a = 1;
 }
 static void pg_circ(float cx, float cy, float r, uint32_t rgb) {   /* a key's round: filled, its edge lighter */
-    if (g_pgn >= 320) return;
+    if (g_pgn >= 400) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
     o->op = PG_CIRC; o->x = cx; o->y = PGY(cy); o->w = r; o->rgb = rgb; o->a = 1;
 }
 static void pg_pic(const UiPic* p, float x, float y, float w, float h) {   /* a picture of ui/ (a job's plaque) */
-    if (!p || g_pgn >= 320) return;
+    if (!p || g_pgn >= 400) return;
     PgOp* o = &g_pg[g_pgn++]; memset(o, 0, sizeof *o);
     o->op = PG_PIC; o->pic = p; o->x = x; o->y = PGY(y); o->w = w; o->h = h; o->a = 1;
 }
@@ -7655,6 +7671,291 @@ static int rs_said(char lines[4][200]) {
     }
     return shown <= 0 ? 0 : n;                                     /* (-1: no text found) */
 }
+/* ---------------------------------------------------------------- the records' pages, ours
+ * The Wardrobe (Records > Wardrobe), modern: our page in the place of the game's
+ * menus (maquette armoire-B2): the kinds with how much of each was found (left),
+ * the kind's pieces as icons, 6 x 8 a page (middle), the piece chosen: its name,
+ * description, who of the party can wear it (right) and its bonuses (under it).
+ * All from the ROM (romdata_wardrobe, romdata_equip, romdata_item_desc) and the
+ * game's memory: the Wardrobe's flags, a bit each (REG_WARD_BITS, its bit
+ * romdata_wardrobe_bit()). The game stays on its first menu (its keys ours, none
+ * to it) until Back: B to it, our page kept until the records' hub is back. */
+#define REG_WARD_BITS 0x02108A5Eu                                 /* the Wardrobe's flags (its pieces found; bits 7 to 950) */
+enum { REG_NONE, REG_WARD = 2 };
+enum { REG_COLS = 6, REG_ROWS = 8, REG_PAGE = REG_COLS * REG_ROWS, REG_MAXK = 300, REG_ICON = 72 };
+static struct {
+    int kind, at0, exit, cat, sel, n;                             /* (kind: REG_*; at0 its first frame; exit: Back pressed, frames since; cat the kind of pieces; sel the chosen one) */
+    uint64_t at, hub_at;                                          /* (the last frame shown; the hub's last seen) */
+    uint16_t keys[REG_MAXK];
+    int found[8], total[8];
+    float geo[5];                                                 /* (C, mid, oy, the canvas' width, height: reg_mouse()) */
+    int click_cat, click_sel;
+} g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, { 0 }, -1, -1 };
+static int reg_found(uint16_t key) {
+    int b = romdata_wardrobe_bit(key);
+    return b >= 0 && b < 1024 && (g_main_ram[(REG_WARD_BITS + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
+}
+static void reg_load(int cat) {
+    g_reg.cat = cat; g_reg.n = romdata_wardrobe(cat, g_reg.keys, REG_MAXK);
+    if (g_reg.sel >= g_reg.n) g_reg.sel = g_reg.n ? g_reg.n - 1 : 0;
+}
+static void reg_count(void) {
+    uint16_t k[REG_MAXK];
+    for (int c = 0; c < 8; c++) {
+        int n = romdata_wardrobe(c, k, REG_MAXK), f = 0;
+        for (int i = 0; i < n; i++) f += reg_found(k[i]);
+        g_reg.found[c] = f; g_reg.total[c] = n;
+    }
+}
+/* the page while the game shows the Wardrobe's first menu, opened from the records' hub
+ * (its hand at Wardrobe); kept until the hub is back after Back. REG_* or 0 */
+static int reg_screen(void) {
+    if (g_winstyle != 2 || g_classic || !g_gl || !in_adventure()) { g_reg.kind = REG_NONE; return 0; }
+    static uint64_t f; static int r;
+    if (f == g_frame) return r;                                   /* (once a frame: asked from several places) */
+    f = g_frame;
+    int hub = results_hub();
+    if (hub) g_reg.hub_at = g_frame;
+    {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL;
+        static int lh = -9, ls = -9, lb = -9, lr = -9;
+        int rr = g_rec2d_at && g_frame - g_rec2d_at <= 2;
+        if (dbg && (hub != lh || g_rs_sel != ls || g_bmode != lb || rr != lr)) { fprintf(stderr, "REG %llu hub %d sel %d bmode %d rec2d %d kind %d\n", (unsigned long long)g_frame, hub, g_rs_sel, g_bmode, rr, g_reg.kind); lh = hub; ls = g_rs_sel; lb = g_bmode; lr = rr; }
+    }
+    if (g_reg.kind) {
+        if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 120)) g_reg.kind = REG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
+        return r = g_reg.kind;
+    }
+    if (!hub && g_rs_sel == 1 && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
+        && (g_bmode == BM_MENU || g_bmode == BM_COLL || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
+        g_reg.kind = REG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
+        reg_count(); reg_load(0);
+    }
+    return r = g_reg.kind;
+}
+/* Our keys (the game's none): Up / Down / Left / Right the grid (held: on and on), L / R
+ * the kind before or after, B Back (pressed to the game until its hub is back). */
+static int reg_keys(uint16_t* keys) {
+    enum { K_A = 1, K_B = 2, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, K_R = 1 << 8, K_L = 1 << 9 };
+    static uint16_t was; static int rep;
+    if (!g_reg.kind || g_frame - g_reg.at > 2) { was = *keys; return 0; }
+    uint16_t now = *keys, pr = now & ~was; was = now;
+    if (g_reg.exit) { g_reg.exit++; *keys = g_reg.exit >= 2 && g_reg.exit < 8 ? K_B : 0; return 1; }   /* (B pressed a few frames, let go) */
+    *keys = 0;
+    if (g_reg.at0) { g_reg.at0 = 0; return 1; }                   /* (the A that opened it: not ours) */
+    if (pr & K_B) { g_reg.exit = 1; return 1; }
+    int d = 0;
+    uint16_t dirs = K_UP | K_DOWN | K_LEFT | K_RIGHT;
+    if (pr & dirs) { rep = 0; d = pr & dirs; }
+    else if (now & dirs) { if (++rep >= 20 && rep % 5 == 0) d = now & dirs; }
+    else rep = 0;
+    if (pr & (K_L | K_R)) { int c = (g_reg.cat + (pr & K_R ? 1 : 7)) % 8; g_reg.sel = 0; reg_load(c); }
+    if (g_reg.click_cat >= 0) { if (g_reg.click_cat != g_reg.cat) { g_reg.sel = 0; reg_load(g_reg.click_cat); } g_reg.click_cat = -1; }
+    if (g_reg.click_sel >= 0) { if (g_reg.click_sel < g_reg.n) g_reg.sel = g_reg.click_sel; g_reg.click_sel = -1; }
+    int s = g_reg.sel, n = g_reg.n;
+    if (d & K_RIGHT) s = s + 1 < n ? s + 1 : s;
+    if (d & K_LEFT) s = s > 0 ? s - 1 : s;
+    if (d & K_DOWN) s = s + REG_COLS < n ? s + REG_COLS : (s / REG_COLS < (n - 1) / REG_COLS ? n - 1 : s);
+    if (d & K_UP) s = s >= REG_COLS ? s - REG_COLS : s;
+    g_reg.sel = s;
+    return 1;
+}
+static int reg_mouse(int mx, int my, int press) {
+    if (!g_reg.kind || g_frame - g_reg.at > 2 || !g_win || SDL_GetMouseFocus() != g_win) return 0;
+    if (!press) return 1;
+    int ww, wh; SDL_GetWindowSize(g_win, &ww, &wh);
+    const float C = g_reg.geo[0], mid = g_reg.geo[1], oy = g_reg.geo[2], cw = g_reg.geo[3], ch = g_reg.geo[4];
+    if (C <= 0 || cw <= 0 || ch <= 0 || ww <= 0 || wh <= 0) return 1;
+    float sc = fminf((float)ww / cw, (float)wh / ch), cx = ((float)mx - (ww - cw * sc) / 2) / sc, cy = ((float)my - (wh - ch * sc) / 2) / sc;
+    float x = (cx - mid) / C + 966, y = (cy - oy) / C;
+    if (x >= 236 && x <= 552 && y >= 222 && y < 222 + 8 * 84) g_reg.click_cat = (int)((y - 222) / 84);   /* (a kind's row) */
+    const float gx0 = 604 + (556 - REG_COLS * 88) / 2.0f, gy0 = 196;
+    if (x >= gx0 && x < gx0 + REG_COLS * 88 && y >= gy0 && y < gy0 + REG_ROWS * 88) {
+        int i = (g_reg.sel / REG_PAGE) * REG_PAGE + (int)((y - gy0) / 88) * REG_COLS + (int)((x - gx0) / 88);
+        g_reg.click_sel = i;
+    }
+    return 1;
+}
+/* an item's icon as a picture (pg_pic), kept for the keys shown last */
+static const UiPic* reg_icon(uint16_t key) {
+    enum { N = 64 };
+    static struct { uint16_t key; UiPic p; uint8_t px[REG_ICON * REG_ICON * 4]; uint64_t used; } c[N];
+    int k = -1, old = 0;
+    for (int i = 0; i < N; i++) { if (c[i].key == key && c[i].p.px) { k = i; break; } if (c[i].used < c[old].used) old = i; }
+    if (k < 0) {
+        k = old; c[k].key = key;
+        if (!romdata_item_icon(key, c[k].px, REG_ICON)) { c[k].p.px = NULL; c[k].used = g_frame; return NULL; }
+        c[k].p.px = c[k].px; c[k].p.w = c[k].p.h = REG_ICON; c[k].p.tried = 1;
+    }
+    c[k].used = g_frame;
+    return c[k].p.px ? &c[k].p : NULL;
+}
+static void reg_wrap(const char* s, float px, float w, float x, float y, float lh, uint32_t rgb, int maxl) {   /* a text in lines w wide */
+    char line[112] = "", word[112]; int nl = 0; const char* p = s;
+    while (*p && nl < maxl) {
+        int n = 0; while (*p == ' ' || *p == '\n') p++;
+        while (*p && *p != ' ' && *p != '\n' && n < 110) word[n++] = *p++;
+        word[n] = 0; if (!n) break;
+        char t[224]; snprintf(t, sizeof t, "%s%s%s", line, line[0] ? " " : "", word);
+        if (line[0] && pg_width(px, t) > w) { pg_text(x, y + lh * nl++, px, rgb, 0, line); snprintf(line, sizeof line, "%s", word); }
+        else snprintf(line, sizeof line, "%.*s", 110, t);
+    }
+    if (line[0] && nl < maxl) pg_text(x, y + lh * nl, px, rgb, 0, line);
+}
+static int reg_page(GlPresent* v, int ww, int wh) {
+    g_reg.at = g_frame;
+    {   float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);   /* (the field behind, its 3D alone) */
+        bestiary_piece(v, 4, -(float)wide_side_target(), 0, fw, 192, 11, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+    }
+    text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;
+    const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
+#define SX(m) (mid + ((m) - 966) * C)
+#define SY(m) (oy + (m) * C)
+    g_reg.geo[0] = C; g_reg.geo[1] = mid; g_reg.geo[2] = oy; g_reg.geo[3] = v->cw; g_reg.geo[4] = v->ch;
+    const uint32_t WHITE = 0xF2F2F2, GOLD = 0xF2C335, LABEL = 0xB4B8BF, GREY = 0x7E828A, GREEN = 0x78E878, LINE = 0x8A8F98;
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    static const char* const REC[5] = { "Records", "Registres", "Register", "Registri", "Registros" };
+    static const char* const WARD[5] = { "Wardrobe", "Armoire", "Kleiderschrank", "Guardaroba", "Armario" };
+    static const char* const KIND[8][5] = {
+        { "Weapons", "Armes", "Waffen", "Armi", "Armas" }, { "Shields", "Boucliers", "Schilde", "Scudi", "Escudos" },
+        { "Head", "T\xC3\xAAte", "Kopf", "Testa", "Cabeza" }, { "Torso", "Corps", "K\xC3\xB6rper", "Corpo", "Torso" },
+        { "Arms", "Bras", "Arme", "Braccia", "Brazos" }, { "Legs", "Jambes", "Beine", "Gambe", "Piernas" },
+        { "Feet", "Pieds", "F\xC3\xBC\xC3\x9F" "e", "Piedi", "Pies" }, { "Accessories", "Accessoires", "Accessoires", "Accessori", "Accesorios" } };
+    static const char* const HEAD[EQ_N][5] = {
+        { "Attack", "Attaque", "Angriff", "Attacco", "Ataque" },
+        { "Defence", "D\xC3\xA9" "fense", "Abwehr", "Difesa", "Defensa" },
+        { "Deftness", "Dext\xC3\xA9rit\xC3\xA9", "Geschick", "Destrezza", "Destreza" },
+        { "Agility", "Agilit\xC3\xA9", "Tempo", "Agilit\xC3\xA0", "Agilidad" },
+        { "Magic might", "Puiss. mag.", "Magiekraft", "Forza mag.", "Poder m\xC3\xA1g." },
+        { "Magic mend", "Soin mag.", "Heilkraft", "Cura mag.", "Curaci\xC3\xB3n" },
+        { "Max HP", "PV max", "Max. LP", "PV max", "PV m\xC3\xA1x." },
+        { "Max MP", "PM max", "Max. MP", "PM max", "PM m\xC3\xA1x." },
+        { "Block", "Parade", "Parade", "Parata", "Bloqueo" } };
+    static const char* const WHO[5] = { "Who can wear it", "Qui peut le porter", "Wer kann es tragen", "Chi pu\xC3\xB2 indossarlo", "Qui\xC3\xA9n puede llevarlo" };
+    static const char* const BON[5] = { "Bonuses", "Bonus", "Boni", "Bonus", "Bonificaciones" };
+    static const char* const GOT[5] = { "found", "obtenu", "gefunden", "trovato", "obtenido" };
+    static const char* const NOT[5] = { "Not found yet", "Pas encore obtenu", "Noch nicht gefunden", "Non ancora trovato", "A\xC3\xBAn no obtenido" };
+    static const char* const NONE[5] = { "No bonus", "Aucun bonus", "Keine Boni", "Nessun bonus", "Sin bonificaciones" };
+    static const char* const YES[5] = { "Yes", "Oui", "Ja", "S\xC3\xAC", "S\xC3\xAD" };
+    static const char* const NO[5] = { "No", "Non", "Nein", "No", "No" };
+    /* the path */
+    {   pg_text(80, 36, 26, 0x9DA1A8, 0, "Menu");
+        float x = 80 + pg_width(26, "Menu") + 14; pg_tri(x, 36, 14, 1, 0x8A8E96);
+        pg_text(x + 24, 36, 26, 0xC8CCD4, 0, REC[lg]); x += 24 + pg_width(26, REC[lg]) + 14; pg_tri(x, 36, 14, 1, 0x8A8E96);
+        pg_text(x + 24, 36, 26, 0xC8CCD4, 0, WARD[lg]);
+    }
+    /* the kinds (left) */
+    int tf = 0, tt = 0; for (int c = 0; c < 8; c++) { tf += g_reg.found[c]; tt += g_reg.total[c]; }
+    modern_window(v, SX(190), SY(76), 380 * C, 948 * C);
+    {   char b[40]; pg_text(216, 120, 36, WHITE, 0, WARD[lg]);
+        snprintf(b, sizeof b, "%d %%", tt ? tf * 100 / tt : 0); pg_text(544, 122, 30, LABEL, 2, b);
+        pg_box(200, 156, 360, 1.5f, LINE, 1);
+        pg_box(216, 176, 328, 8, 0x464A50, 1); if (tt) pg_box(216, 176, 328.0f * tf / tt, 8, GOLD, 1);
+        for (int c = 0; c < 8; c++) {
+            float y = 222 + 84 * c; int on = c == g_reg.cat;
+            if (on) { pg_box(236, y + 4, 316, 76, 0x6B5212, 0.80f); pg_tri(208, y + 40, 22, 1, GOLD); }
+            snprintf(b, sizeof b, "%d / %d", g_reg.found[c], g_reg.total[c]);
+            float fs = 32; while (fs > 22 && pg_width(fs, KIND[c][lg]) + pg_width(26, b) + 24 > 284) fs -= 2;   /* (a long name: smaller, clear of its count) */
+            pg_text(252, y + 30, fs, on ? GOLD : WHITE, 0, KIND[c][lg]);
+            pg_text(536, y + 30, 26, on ? GOLD : LABEL, 2, b);
+            pg_box(252, y + 58, 284, 5, 0x464A50, 1);
+            if (g_reg.total[c]) pg_box(252, y + 58, 284.0f * g_reg.found[c] / g_reg.total[c], 5, GOLD, 1);
+        }
+    }
+    /* the kind's pieces (middle): 6 x 8 a page */
+    modern_window(v, SX(590), SY(76), 568 * C, 948 * C);
+    int page = g_reg.sel / REG_PAGE, pages = (g_reg.n + REG_PAGE - 1) / REG_PAGE;
+    {   char b[40]; int f = 0; for (int i = 0; i < g_reg.n; i++) f += reg_found(g_reg.keys[i]);
+        pg_text(616, 120, 36, WHITE, 0, KIND[g_reg.cat][lg]);
+        snprintf(b, sizeof b, "%d / %d", f, g_reg.n); pg_text(1132, 122, 30, LABEL, 2, b);
+        pg_box(600, 156, 548, 1.5f, LINE, 1);
+        const float gx0 = 604 + (556 - REG_COLS * 88) / 2.0f, gy0 = 196;
+        for (int j = 0; j < REG_PAGE; j++) {
+            int i = page * REG_PAGE + j; if (i >= g_reg.n) break;
+            float x = gx0 + 88 * (j % REG_COLS), y = gy0 + 88 * (j / REG_COLS); int on = i == g_reg.sel, got = reg_found(g_reg.keys[i]);
+            if (on) { pg_box(x + 3, y + 3, 82, 82, 0x6B5212, 0.85f); pg_box(x + 3, y + 3, 82, 3, 0xD6AA46, 1); pg_box(x + 3, y + 82, 82, 3, 0xD6AA46, 1); pg_box(x + 3, y + 3, 3, 82, 0xD6AA46, 1); pg_box(x + 82, y + 3, 3, 82, 0xD6AA46, 1); }
+            else pg_box(x + 5, y + 5, 78, 78, 0xFFFFFF, got ? 0.10f : 0.05f);
+            const UiPic* ic = got ? reg_icon(g_reg.keys[i]) : NULL;
+            if (ic) pg_pic(ic, x + 14, y + 14, 60, 60);
+            else pg_text(x + 44, y + 44, 30, on ? GOLD : 0x6E7278, 1, "?");
+        }
+        if (pages > 1) {
+            snprintf(b, sizeof b, "%d / %d", page + 1, pages); pg_text(874, 990, 28, WHITE, 1, b);
+            if (page > 0) pg_tri(640, 990, 18, 0, WHITE);
+            if (page + 1 < pages) pg_tri(1106, 990, 18, 1, WHITE);
+        }
+    }
+    /* the piece chosen (right): its card, then its bonuses */
+    uint16_t key = g_reg.sel < g_reg.n ? g_reg.keys[g_reg.sel] : 0; int got = key && reg_found(key);
+    const float RX = 1176, RW = 556, CH = 556;
+    modern_window(v, SX(RX), SY(76), RW * C, CH * C);
+    modern_window(v, SX(RX), SY(76 + CH + 16), RW * C, (948 - CH - 16) * C);
+    int16_t st[EQ_N]; uint16_t jobs = 0; int slot = -1; memset(st, 0, sizeof st);
+    if (key) romdata_equip(key, &slot, st, &jobs);
+    if (got) {
+        const UiPic* ic = reg_icon(key);
+        if (ic) pg_pic(ic, RX + 26, 96, 96, 96);
+        const char* nm = romdata_item_name(key); char name[64]; snprintf(name, sizeof name, "%s", nm ? nm : "?");
+        if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
+        pg_text(RX + 140, 130, 36, WHITE, 0, name);
+        char b[64]; snprintf(b, sizeof b, "%s \xC2\xB7 n\xC2\xB0 %03d \xC2\xB7 %s", KIND[g_reg.cat][lg], g_reg.sel + 1, GOT[lg]);
+        pg_text(RX + 140, 172, 24, LABEL, 0, b);
+        pg_box(RX + 10, 210, RW - 20, 1.5f, LINE, 1);
+        char desc[600]; if (romdata_item_desc(key, desc, sizeof desc)) reg_wrap(desc, 28, RW - 56, RX + 28, 246, 38, WHITE, 5);
+        if (g_reg.cat >= 2) {                                     /* (who can wear it: the ROM's vocations; a weapon's, a shield's: not there) */
+        pg_box(RX + 10, 440, RW - 20, 1.5f, LINE, 1);
+        pg_text(RX + 28, 470, 26, LABEL, 0, WHO[lg]);
+        /* the party, in the game's order (shop_table()'s) */
+        uint32_t rec[4], ord[4]; int nrec = 0, used[4] = { 0 }, no = 0;
+        for (int i = 0; i < 4; i++) {
+            uint32_t r = 0x0F3888 + 0x964 * (uint32_t)i, vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+            if (g_main_ram[r] >= 0x20 && vc < 13) rec[nrec++] = r;
+        }
+        for (int s8 = 0; s8 < 4; s8++) {
+            const char* n8 = (const char*)&g_main_ram[0x0FB258 + 0x34 * s8];
+            if (!n8[0]) continue;
+            for (int i = 0; i < nrec; i++) if (!used[i] && !strncmp(n8, (const char*)&g_main_ram[rec[i]], 12)) { used[i] = 1; ord[no++] = rec[i]; break; }
+        }
+        for (int i = nrec - 1; i >= 0; i--) if (!used[i]) ord[no++] = rec[i];
+        for (int m = 0; m < no && m < 4; m++) {
+            uint32_t vc; memcpy(&vc, &g_main_ram[(ord[m] + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
+            int ok = vc >= 1 && vc <= 12 && ((jobs >> (vc - 1)) & 1);
+            char nm8[16]; snprintf(nm8, sizeof nm8, "%.12s", (const char*)&g_main_ram[ord[m] & (MAIN_RAM_SIZE - 1)]);
+            float x = RX + 28 + 128 * m, cy = 520;
+            pg_box(x, cy - 22, 120, 44, ok ? 0x287840 : 0xFFFFFF, ok ? 0.65f : 0.06f);
+            pg_text(x + 60, cy, 24, ok ? WHITE : GREY, 1, nm8);
+        }
+        }
+        (void)YES; (void)NO;
+    } else if (key) {
+        pg_text(RX + 28, 130, 36, GREY, 0, "???");
+        pg_text(RX + 28, 180, 26, LABEL, 0, NOT[lg]);
+    }
+    {   float by = 76 + CH + 16;
+        pg_text(RX + 26, by + 44, 36, WHITE, 0, BON[lg]);
+        pg_box(RX + 10, by + 80, RW - 20, 1.5f, LINE, 1);
+        static const int ORDER[EQ_N] = { EQ_ATK, EQ_DEF, EQ_MIGHT, EQ_MEND, EQ_AGI, EQ_DEX, EQ_HP, EQ_MP, EQ_BLOCK };
+        int k = 0;
+        for (int i = 0; got && i < EQ_N; i++) {
+            int s = ORDER[i]; if (!st[s]) continue;
+            char b[24]; if (s == EQ_BLOCK) snprintf(b, sizeof b, "%+d %%", st[s] / 10); else snprintf(b, sizeof b, "%+d", st[s]);
+            float x = RX + 28 + (k % 2) * (RW / 2 - 14), y = by + 118 + 48 * (k / 2);
+            pg_text(x, y, 26, LABEL, 0, HEAD[s][lg]); pg_text(x + RW / 2 - 44, y, 28, st[s] > 0 ? GREEN : 0xFF6868, 2, b);
+            k++;
+        }
+        if (got && !k) pg_text(RX + 28, by + 118, 26, GREY, 0, NONE[lg]);
+    }
+    {   static const char* const ch[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
+        static const char* const ty[5] = { "Kind", "Type", "Art", "Tipo", "Tipo" };
+        static const char* const bk[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
+        PgKey k[3] = { { { CA_UP, CA_DOWN }, ch[lg] }, { { CA_L, CA_R }, ty[lg] }, { { CA_B, -1 }, bk[lg] } };
+        pg_keybar(v, C, mid, oy, 190, 1056, k, 3, 26);
+    }
+    pg_show(v, ww, wh, C, mid, oy);
+#undef SX
+#undef SY
+    return 1;
+}
+
 static int results_page(GlPresent* v, int ww, int wh, int eng) {
     const int eb = eng, et = !eng;                                /* (the pink page with the buttons; the parchment of numbers) */
     char title[160], times[300], counts[800], fills[600];        /* (the pink page's buttons and Sandy's words: sprites and 3D, not the HD text's letters: the game's pixels, moved) */
@@ -7710,6 +8011,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
             if (((c >> 16) & 255) > 180 && ((c >> 8) & 255) > 140 && (c & 255) < 100) sel = (y - 4) / 16;
         }
     }
+    if (sel >= 0) g_rs_sel = sel;                                 /* (reg_screen(): the menu it opens) */
     /* Sandy: her glow, her 3D (before the windows' words: they are the page's picture, over all the pieces) */
     set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 53, 0, 0, 1), SX(626), SY(60), 680 * C, 740 * C);   /* (her glow: gl_render's mode 53) */
     {   float k = 600.0f * C / 116.0f;                            /* (her wings whole: wider than her body; her words, 3D too, under y 118 left out) */
@@ -8282,7 +8584,7 @@ static void present_gl(void) {
     }
     name_typing_step((pow >> 15) & 1);
     gl_set_top_cut(g_pop_win[2] && !g_quest_page && !g_card_page && !g_accolade_page);
-    gl_set_split(g_shop || g_bag || g_skill || (g_xmenu && xm_field()) || results_hub() || voc_screen());   /* (Sandy's page: her 3D apart from her page) */
+    gl_set_split(g_shop || g_bag || g_skill || (g_xmenu && xm_field()) || results_hub() || voc_screen() || reg_screen());   /* (Sandy's page: her 3D apart from her page) */
     {   /* between two of our menus' layouts (one window closing, the next not yet found), the
          * game's own windows on the field a few frames: the last picture kept instead (up to 10 frames);
          * DQIX_RAWCHK: the frames where they show all the same */
@@ -10066,6 +10368,9 @@ void frontend_frame(void) {
             if (held && !mu_was && SDL_GetMouseFocus() == g_win)
                 multiuse_mouse(((float)mx + 0.5f) * (float)dw / (float)(ww > 0 ? ww : 1), ((float)my + 0.5f) * (float)dh / (float)(wh > 0 ? wh : 1));
             mu_was = held; mu_up = 1; held = 0;
+        }
+        {   static int rw;                                    /* the records' Wardrobe, our page: a click on it (reg_mouse()), none to the game */
+            int h = held; if (reg_mouse(mx, my, held && !rw)) held = 0; rw = h;
         }
         {   static int vw;                                    /* changing vocation, our page: a click on a job (voc_mouse()), none to the game */
             int h = held; if (voc_mouse(mx, my, held && !vw)) held = 0; vw = h;
