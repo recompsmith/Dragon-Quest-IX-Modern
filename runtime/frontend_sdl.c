@@ -2363,12 +2363,12 @@ static void round_clean_edge(uint8_t* buf, int w, int h) {
             for (int x = 0; x < w; x++) {
                 uint8_t* q = &buf[((size_t)y * w + x) * 4];
                 if (q[3] != 255 || q[0] + q[1] + q[2] > 3 * 140) continue;
-                int near = 0;
-                for (int d = 0; d < 4 && !near; d++) {
+                int nb = 0;
+                for (int d = 0; d < 4 && !nb; d++) {
                     int xx = x + (d == 0) - (d == 1), yy = y + (d == 2) - (d == 3);
-                    near = xx >= 0 && yy >= 0 && xx < w && yy < h && buf[((size_t)yy * w + xx) * 4 + 3] == 253;
+                    nb = xx >= 0 && yy >= 0 && xx < w && yy < h && buf[((size_t)yy * w + xx) * 4 + 3] == 253;
                 }
-                if (near) q[3] = 254;                                  /* (marked, cleared after the pass) */
+                if (nb) q[3] = 254;                                  /* (marked, cleared after the pass) */
             }
         for (size_t i = 0; i < (size_t)w * h; i++) if (buf[i * 4 + 3] == 254) buf[i * 4 + 3] = 253;
     }
