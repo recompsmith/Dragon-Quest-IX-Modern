@@ -2335,8 +2335,8 @@ static void round_world(uint8_t* buf, int* w, int* h) {
     *h = WH;
 }
 /* A field's map: round its picture the tile map is filled with one colour
- * (the corners', joined to them), a dark torn line at its edge: both
- * see-through (the parchment), the field's edge clean. */
+ * (the corners', joined to them), a dark torn line at its edge: the line
+ * becomes that colour too, the field's edge clean. */
 static void round_clean_edge(uint8_t* buf, int w, int h) {
     const uint8_t* c = buf;
     for (int i = 1; i < 4; i++) {
@@ -2351,7 +2351,7 @@ static void round_clean_edge(uint8_t* buf, int w, int h) {
     while (sp) {
         int i = st[--sp];
         if (memcmp(&buf[(size_t)i * 4], fill, 4)) continue;
-        buf[(size_t)i * 4 + 3] = 0;
+        buf[(size_t)i * 4 + 3] = 253;                                   /* (marked; given back its colour after) */
         int x = i % w, y = i / w;
         if (x > 0) st[sp++] = i - 1;
         if (x < w - 1) st[sp++] = i + 1;
@@ -2362,16 +2362,17 @@ static void round_clean_edge(uint8_t* buf, int w, int h) {
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 uint8_t* q = &buf[((size_t)y * w + x) * 4];
-                if (!q[3] || q[0] + q[1] + q[2] > 3 * 140) continue;
+                if (q[3] != 255 || q[0] + q[1] + q[2] > 3 * 140) continue;
                 int near = 0;
                 for (int d = 0; d < 4 && !near; d++) {
                     int xx = x + (d == 0) - (d == 1), yy = y + (d == 2) - (d == 3);
-                    near = xx >= 0 && yy >= 0 && xx < w && yy < h && !buf[((size_t)yy * w + xx) * 4 + 3];
+                    near = xx >= 0 && yy >= 0 && xx < w && yy < h && buf[((size_t)yy * w + xx) * 4 + 3] == 253;
                 }
                 if (near) q[3] = 254;                                  /* (marked, cleared after the pass) */
             }
-        for (size_t i = 0; i < (size_t)w * h; i++) if (buf[i * 4 + 3] == 254) buf[i * 4 + 3] = 0;
+        for (size_t i = 0; i < (size_t)w * h; i++) if (buf[i * 4 + 3] == 254) buf[i * 4 + 3] = 253;
     }
+    for (size_t i = 0; i < (size_t)w * h; i++) if (buf[i * 4 + 3] == 253) memcpy(&buf[i * 4], fill, 4);   /* (the field's own surround, one colour, no line) */
 }
 static void round_source(void) {
     static uint8_t* buf; static uint64_t last_sum; static int idle;
