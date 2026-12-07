@@ -2312,7 +2312,7 @@ static void round_source(void) {
         if (jump) { g_rs_bx = x; g_rs_by = y; mx = x; my = y; if (dir < -9) g_rs_dir = -10; }
         else { g_rs_bx += (x - g_rs_bx) * 0.35f; g_rs_by += (y - g_rs_by) * 0.35f; }
         if (dir >= -9) g_rs_dir = dir;                            /* (where it faces, if known; else from its moves) */
-        else if ((x - mx) * (x - mx) + (y - my) * (y - my) > 2.0f) { g_rs_dir = atan2f(x - mx, -(y - my)); mx = x; my = y; }
+        else if ((x - mx) * (x - mx) + (y - my) * (y - my) > 25.0f)   /* (5 pixels: not a bump on a wall) */ { g_rs_dir = atan2f(x - mx, -(y - my)); mx = x; my = y; }
         if (plan) { g_rs_ox = g_rs_bx; g_rs_oy = g_rs_by; }
         else {   /* the marks: on the top screen, scrolled as the map's background */
             uint32_t io = eng ? 0x1000 : 0;
