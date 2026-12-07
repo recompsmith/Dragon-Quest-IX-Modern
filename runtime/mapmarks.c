@@ -2603,6 +2603,19 @@ int romdata_monster_drops(int data, uint16_t* keys, int max) {
     for (int i = 0; i < g_ndrop && n < max; i++) if (g_drop[i].data == data) keys[n++] = g_drop[i].key;
     return n;
 }
+/* A monster's loot (data/prm/mon_btldata.nat: u32 count, then 132 bytes each by data
+ * number - 1: +4 the common drop's key, +6 the rare one's) */
+int romdata_monster_loot(int data, uint16_t* common, uint16_t* rare) {
+    uint32_t n = 0;
+    const uint8_t* b = rom_file("data/prm/mon_btldata.nat", &n);
+    if (common) *common = 0;
+    if (rare) *rare = 0;
+    if (!b || n < 4 || data < 1 || (uint32_t)data > (le32(b) & 0xFFFF) || 4 + 132u * (uint32_t)data > n) return 0;
+    const uint8_t* r = b + 4 + 132 * (uint32_t)(data - 1);
+    if (common) *common = le16(r + 4);
+    if (rare) *rare = le16(r + 6);
+    return 1;
+}
 /* The Alchimanach's recipes (data/bin/recipe.gp2, recipe_en.bin: script records from 0x10,
  * tag 0x67: its number, the result's key, then three ingredients' keys and how many) */
 typedef struct { uint16_t num, result, ing[3]; uint8_t qty[3]; } Recipe;
