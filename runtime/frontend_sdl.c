@@ -7684,12 +7684,12 @@ static int rs_said(char lines[4][200]) {
 #define REG_ITEM_BITS 0x02108AD4u                                 /* the Item list's (its items found; romdata_item_bit()) */
 #define REG_BAG_KEYS  0x020F5DE8u                                 /* the bag: its items' keys (u16, 0xFFFF the end), 0x98 of them, then how many of each (u8) */
 #define REG_MATE_KEYS 0x020F58CCu                                 /* a companion's things (8 keys; the first's here, the others' 0x964 lower each) */
-enum { REG_NONE, REG_WARD = 2, REG_ITEMS = 3 };
+enum { RG_NONE, RG_WARD = 2, RG_ITEMS = 3 };
 enum { REG_MAXK = 300, REG_ICON = 72 };
-static int reg_cols(int kind) { return kind == REG_ITEMS ? 5 : 6; }
-static int reg_rows(int kind) { return kind == REG_ITEMS ? 6 : 8; }
-static float reg_cell(int kind) { return kind == REG_ITEMS ? 104 : 88; }
-static int reg_ncat(int kind) { return kind == REG_ITEMS ? 6 : 8; }
+static int reg_cols(int kind) { return kind == RG_ITEMS ? 5 : 6; }
+static int reg_rows(int kind) { return kind == RG_ITEMS ? 6 : 8; }
+static float reg_cell(int kind) { return kind == RG_ITEMS ? 104 : 88; }
+static int reg_ncat(int kind) { return kind == RG_ITEMS ? 6 : 8; }
 static struct {
     int kind, at0, exit, cat, sel, n;                             /* (kind: REG_*; at0 its first frame; exit: Back pressed, frames since; cat the kind of pieces; sel the chosen one) */
     uint64_t at, hub_at;                                          /* (the last frame shown; the hub's last seen) */
@@ -7699,11 +7699,11 @@ static struct {
     int click_cat, click_sel;
 } g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, { 0 }, -1, -1 };
 static int reg_found(uint16_t key) {
-    int b = g_reg.kind == REG_ITEMS ? romdata_item_bit(key, NULL) : romdata_wardrobe_bit(key);
-    uint32_t at = g_reg.kind == REG_ITEMS ? REG_ITEM_BITS : REG_WARD_BITS;
+    int b = g_reg.kind == RG_ITEMS ? romdata_item_bit(key, NULL) : romdata_wardrobe_bit(key);
+    uint32_t at = g_reg.kind == RG_ITEMS ? REG_ITEM_BITS : REG_WARD_BITS;
     return b >= 0 && b < 1024 && (g_main_ram[(at + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
 }
-static int reg_list(int cat, uint16_t* keys, int max) { return g_reg.kind == REG_ITEMS ? romdata_items(cat, keys, max) : romdata_wardrobe(cat, keys, max); }
+static int reg_list(int cat, uint16_t* keys, int max) { return g_reg.kind == RG_ITEMS ? romdata_items(cat, keys, max) : romdata_wardrobe(cat, keys, max); }
 static void reg_load(int cat) {
     g_reg.cat = cat; g_reg.n = reg_list(cat, g_reg.keys, REG_MAXK);
     if (g_reg.sel >= g_reg.n) g_reg.sel = g_reg.n ? g_reg.n - 1 : 0;
@@ -7732,7 +7732,7 @@ static void reg_count(void) {
 /* the page while the game shows the Wardrobe's first menu, opened from the records' hub
  * (its hand at Wardrobe); kept until the hub is back after Back. REG_* or 0 */
 static int reg_screen(void) {
-    if (g_winstyle != 2 || g_classic || !g_gl || !in_adventure()) { g_reg.kind = REG_NONE; return 0; }
+    if (g_winstyle != 2 || g_classic || !g_gl || !in_adventure()) { g_reg.kind = RG_NONE; return 0; }
     static uint64_t f; static int r;
     if (f == g_frame) return r;                                   /* (once a frame: asked from several places) */
     f = g_frame;
@@ -7744,12 +7744,12 @@ static int reg_screen(void) {
         if (dbg && (hub != lh || g_rs_sel != ls || g_bmode != lb || rr != lr)) { fprintf(stderr, "REG %llu hub %d sel %d bmode %d rec2d %d kind %d\n", (unsigned long long)g_frame, hub, g_rs_sel, g_bmode, rr, g_reg.kind); lh = hub; ls = g_rs_sel; lb = g_bmode; lr = rr; }
     }
     if (g_reg.kind) {
-        if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 120)) g_reg.kind = REG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
+        if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 120)) g_reg.kind = RG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
         return r = g_reg.kind;
     }
     if (!hub && (g_rs_sel == 1 || g_rs_sel == 2) && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
         && (g_bmode == BM_MENU || g_bmode == BM_COLL || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
-        g_reg.kind = g_rs_sel == 2 ? REG_ITEMS : REG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
+        g_reg.kind = g_rs_sel == 2 ? RG_ITEMS : RG_WARD; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
     }
     return r = g_reg.kind;
@@ -7790,7 +7790,7 @@ static int reg_mouse(int mx, int my, int press) {
     if (C <= 0 || cw <= 0 || ch <= 0 || ww <= 0 || wh <= 0) return 1;
     float sc = fminf((float)ww / cw, (float)wh / ch), cx = ((float)mx - (ww - cw * sc) / 2) / sc, cy = ((float)my - (wh - ch * sc) / 2) / sc;
     float x = (cx - mid) / C + 966, y = (cy - oy) / C;
-    const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = K == REG_ITEMS ? 100 : 84;
+    const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = K == RG_ITEMS ? 100 : 84;
     if (x >= 236 && x <= 552 && y >= 222 && y < 222 + NC * RH) g_reg.click_cat = (int)((y - 222) / RH);   /* (a kind's row) */
     const float gx0 = 604 + (556 - COLS * CELL) / 2.0f, gy0 = 196;
     if (x >= gx0 && x < gx0 + COLS * CELL && y >= gy0 && y < gy0 + ROWS * CELL) {
@@ -7836,7 +7836,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
 #define SY(m) (oy + (m) * C)
     g_reg.geo[0] = C; g_reg.geo[1] = mid; g_reg.geo[2] = oy; g_reg.geo[3] = v->cw; g_reg.geo[4] = v->ch;
     const uint32_t WHITE = 0xF2F2F2, GOLD = 0xF2C335, LABEL = 0xB4B8BF, GREY = 0x7E828A, GREEN = 0x78E878, LINE = 0x8A8F98;
-    const int K = g_reg.kind, ITEMS = K == REG_ITEMS, NC = reg_ncat(K), COLS = reg_cols(K), ROWS = reg_rows(K), PAGE = COLS * ROWS;
+    const int K = g_reg.kind, ITEMS = K == RG_ITEMS, NC = reg_ncat(K), COLS = reg_cols(K), ROWS = reg_rows(K), PAGE = COLS * ROWS;
     const float CELL = reg_cell(K);
     int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
     static const char* const REC[5] = { "Records", "Registres", "Register", "Registri", "Registros" };
