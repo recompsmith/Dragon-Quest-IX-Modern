@@ -2521,7 +2521,11 @@ static void load_monsters(void) {
 int romdata_monsters(int fam, int* idx, int max) {              /* a family's entries (indices), in the list's order */
     load_monsters();
     int n = 0;
-    for (int i = 0; i < g_nmon && n < max; i++) if (g_mon[i].fam == fam) idx[n++] = i;
+    for (int i = 0; i < g_nmon && n < max; i++) {               /* (each monster once: its first entry; the others are its other places in the game) */
+        if (g_mon[i].fam != fam || !g_mon[i].data) continue;
+        int dup = 0; for (int j = 0; j < i && !dup; j++) dup = g_mon[j].data == g_mon[i].data;
+        if (!dup) idx[n++] = i;
+    }
     return n;
 }
 int romdata_monster(int i, int* num, int* data, char* name, size_t cap) {
@@ -2532,7 +2536,7 @@ int romdata_monster(int i, int* num, int* data, char* name, size_t cap) {
     if (name && cap) snprintf(name, cap, "%s", g_mon[i].name);
     return 1;
 }
-/* a monster's description (data/prm/mon_trv2.gp2, mon_trv2_<language>.nat: u32 count, then
+/* a monster's description (data/prm/mon_trv1.gp2, mon_trv1_<language>.nat (its page's; trv2: a second text): u32 count, then
  * u32 data number and offset each, the texts after) */
 int romdata_monster_desc(int data, char* out, size_t cap) {
     static uint8_t* t; static uint32_t tn; static int tl = -2;
@@ -2541,9 +2545,9 @@ int romdata_monster_desc(int data, char* out, size_t cap) {
     if (tl != g_fw_language) {
         tl = g_fw_language; free(t); t = NULL; tn = 0;
         uint32_t n = 0; char name[40];
-        const uint8_t* pack = rom_file("data/prm/mon_trv2.gp2", &n);
-        snprintf(name, sizeof name, "mon_trv2_%s.nat", LANG_SUFFIX[lang_index()]);
-        if (pack) { t = gpc_file(pack, n, name, &tn); if (!t) t = gpc_file(pack, n, "mon_trv2_en.nat", &tn); }
+        const uint8_t* pack = rom_file("data/prm/mon_trv1.gp2", &n);
+        snprintf(name, sizeof name, "mon_trv1_%s.nat", LANG_SUFFIX[lang_index()]);
+        if (pack) { t = gpc_file(pack, n, name, &tn); if (!t) t = gpc_file(pack, n, "mon_trv1_en.nat", &tn); }
     }
     if (!t || tn < 4) return 0;
     uint32_t cnt = le32(t) & 0xFFF, base = 4 + 8 * cnt;
