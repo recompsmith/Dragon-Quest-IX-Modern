@@ -2445,6 +2445,54 @@ int romdata_wardrobe_bit(uint16_t key) {
     return -1;
 }
 
+/* The Item list (Records): the items (data/prm/itemdt_t.gp2: 32-byte records from
+ * 0x10, +0x14 the key, +0x16 the price, +8 bits 12..23 its bit in the list's flags
+ * (counted from the file's first record's, its bit 7), +4 its use: 0x98 used (+6: 0xE8 heals,
+ * else on the field or in battles), 0xA8 seeds, 0xC8 alchemy's things, 0xB9 / 0xD9 / 0xF8
+ * important). Kinds: 0 heals, 1 others used, 2 alchemy's, 3 seeds, 4 others, 5 important. */
+typedef struct { uint16_t key, price; int16_t bit; int8_t kind; } ItemRec;
+static ItemRec* g_it; static int g_nit = -1;
+static void load_items(void) {
+    g_nit = 0;
+    uint32_t n = 0, sz = 0;
+    const uint8_t* pack = rom_file("data/prm/itemdt_t.gp2", &n);
+    uint8_t* b = pack ? gpc_file(pack, n, "itemdt_t_en.nat", &sz) : NULL;
+    if (!b || sz < 16) { free(b); return; }
+    uint32_t cnt = le16(b);
+    if (!cnt || 0x10 + 32 * cnt > sz) { free(b); return; }
+    uint32_t base = (le32(b + 0x10 + 8) >> 12) & 0xFFF;          /* (the first's: the medicinal herb, bit 7) */
+    g_it = calloc(cnt ? cnt : 1, sizeof *g_it);
+    for (uint32_t i = 0; g_it && i < cnt; i++) {
+        const uint8_t* r = b + 0x10 + 32 * i;
+        if ((int)((le32(r + 8) >> 12) & 0xFFF) - (int)base < 0) continue;   /* (not in the list: two test stones) */
+        ItemRec* q = &g_it[g_nit++];
+        q->key = le16(r + 0x14); q->price = le16(r + 0x16);
+        q->bit = (int16_t)(((le32(r + 8) >> 12) & 0xFFF) - base + 7);
+        int use = r[4];
+        q->kind = (int8_t)(use == 0x98 ? ((r[6] & 0xE0) == 0xE0 && r[5] != 0x03 && r[5] != 0x07 ? 0 : r[5] == 0x03 || r[5] == 0x07 || r[5] == 0xA7 ? 4 : 1)
+                         : use == 0xA8 ? 3 : use == 0xC8 ? 2 : 5);
+    }
+    free(b);
+}
+static int it_cmp(const void* a, const void* b) { return ((const ItemRec*)a)->bit - ((const ItemRec*)b)->bit; }
+int romdata_items(int kind, uint16_t* keys, int max) {
+    if (g_nit < 0) load_items();
+    ItemRec* t = malloc(sizeof(ItemRec) * (size_t)(g_nit ? g_nit : 1));
+    if (!t) return 0;
+    int n = 0;
+    for (int i = 0; i < g_nit; i++) if (g_it[i].kind == kind) t[n++] = g_it[i];
+    qsort(t, (size_t)n, sizeof *t, it_cmp);
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) keys[i] = t[i].key;
+    free(t);
+    return n;
+}
+int romdata_item_bit(uint16_t key, int* price) {
+    if (g_nit < 0) load_items();
+    for (int i = 0; key && i < g_nit; i++) if (g_it[i].key == key) { if (price) *price = g_it[i].price; return g_it[i].bit; }
+    return -1;
+}
+
 /* An item's description (data/prm/itemexpl.gp2, itemexpl_<language>.nat: u32
  * count (low 12 bits), then u32 key and offset each, the texts after) */
 static uint8_t* g_expl; static uint32_t g_expl_n; static int g_expl_lang = -2;
