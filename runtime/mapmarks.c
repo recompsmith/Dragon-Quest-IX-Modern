@@ -2607,17 +2607,18 @@ int romdata_monster_drops(int data, uint16_t* keys, int max) {
     for (int i = 0; i < g_ndrop && n < max; i++) if (g_drop[i].data == data) keys[n++] = g_drop[i].key;
     return n;
 }
-/* A monster's loot (data/prm/mon_btldata.nat: u32 count, then 132 bytes each by data
- * number - 1: +4 the common drop's key, +6 the rare one's) */
-int romdata_monster_loot(int data, uint16_t* common, uint16_t* rare) {
+/* A monster's numbers (data/prm/mon_btldata.nat: u32 count, then 132 bytes per entry of
+ * the monster list (mon_list's order): +4 the common drop's key, +6 the rare one's, +8
+ * the experience, +12 the gold; as its page shows them) */
+int romdata_monster_stats(int entry, int* exp, int* gold, uint16_t* common, uint16_t* rare) {
     uint32_t n = 0;
     const uint8_t* b = rom_file("data/prm/mon_btldata.nat", &n);
-    if (common) *common = 0;
-    if (rare) *rare = 0;
-    if (!b || n < 4 || data < 1 || (uint32_t)data > (le32(b) & 0xFFFF) || 4 + 132u * (uint32_t)data > n) return 0;
-    const uint8_t* r = b + 4 + 132 * (uint32_t)(data - 1);
+    if (!b || n < 4 || entry < 0 || (uint32_t)entry >= (le32(b) & 0xFFFF) || 4 + 132u * (uint32_t)(entry + 1) > n) return 0;
+    const uint8_t* r = b + 4 + 132 * (uint32_t)entry;
     if (common) *common = le16(r + 4);
     if (rare) *rare = le16(r + 6);
+    if (exp) *exp = (int)le32(r + 8);
+    if (gold) *gold = (int)le32(r + 12);
     return 1;
 }
 /* The Alchimanach's recipes (data/bin/recipe.gp2, recipe_en.bin: script records from 0x10,

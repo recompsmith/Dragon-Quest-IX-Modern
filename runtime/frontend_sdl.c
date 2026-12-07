@@ -8107,28 +8107,48 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     static const char* const OWN[5] = { "Owned", "Poss\xC3\xA9" "d\xC3\xA9" "es", "Im Besitz", "Posseduti", "Pose\xC3\xAD" "dos" };
     static const char* const DROPBY[5] = { "Dropped by", "Abandonn\xC3\xA9 par", "Fallen gelassen von", "Lasciato da", "Lo suelta" };
     static const char* const YN[2][5] = { { "No", "Non", "Nein", "No", "No" }, { "Yes", "Oui", "Ja", "S\xC3\xAC", "S\xC3\xAD" } };
-    if (got && MON) {                                             /* a monster: its name; the game's own page's 3D and numbers once it shows it, else ours */
-        int num = 0, data = 0; char mn[40]; romdata_monster(key, &num, &data, mn, sizeof mn);
+    if (got && MON) {                                             /* a monster: its name, its 3D (the game's page, once it shows it), its description; its numbers and loot */
+        int num = 0, data = 0, xp = 0, gd = 0; uint16_t ck = 0, rk = 0; char mn[40];
+        romdata_monster(key, &num, &data, mn, sizeof mn); romdata_monster_stats(key, &xp, &gd, &ck, &rk);
         pg_text(RX + 26, 120, 36, WHITE, 0, mn);
         char b[64]; snprintf(b, sizeof b, "n\xC2\xB0 %03d \xC2\xB7 %s", data, KNAME(g_reg.cat)); pg_text(RX + 26, 162, 24, LABEL, 0, b);
         pg_box(RX + 10, 196, RW - 20, 1.5f, LINE, 1);
-        float by = 76 + CH + 16;
         int live = g_bmode == BM_LIST && g_bpage && !g_bm_wait && reg_mon_pos() == data - 1 && g_frame - g_rd.at > 30;
-        if (live) {                                               /* (its 3D, as big as its window allows; its numbers and loot as the game writes them) */
-            float mk = fminf((RW - 40) / 93.0f, (CH - 150) / 88.0f) * C;
-            bestiary_piece(v, 4, 10, 24, 93, 88, 11, SX(RX + RW / 2) - 46.5f * mk, SY(76 + 136 + (CH - 150) / 2) - 44 * mk, mk);
-            float nk = fminf((RW - 40) / 132.0f, (948 - CH - 16 - 30) / 136.0f) * C;   /* (its numbers, then where it lives, in the window under) */
-            bestiary_piece(v, 0, 110, 22, 132, 90, 6, SX(RX + 20), SY(by + 14), nk);
-            bestiary_piece(v, 0, 6, 123, 100, 44, 6, SX(RX + 20), SY(by + 14) + 92 * nk, nk);
-        } else {
-            static const char* const WAIT[5] = { "...", "...", "...", "...", "..." };
-            pg_text(RX + RW / 2, 76 + 136 + (CH - 150) / 2, 40, GREY, 1, WAIT[lg]);
-            int g1 = 0, g2 = 0, dn = reg_defeats(data, &g1, &g2);
-            snprintf(b, sizeof b, "%d", dn); pg_text(RX + 28, by + 44, 28, LABEL, 0, DEF[lg]); pg_text(RX + RW - 30, by + 44, 30, WHITE, 2, b);
-            pg_box(RX + 10, by + 78, RW - 20, 1.5f, LINE, 1);
-            char md[600]; if (romdata_monster_desc(data, md, sizeof md)) reg_wrap(md, 28, RW - 56, RX + 28, by + 116, 38, WHITE, 7);
-            (void)GOTL; (void)LOOT;
+        if (live) {                                               /* (its 3D, as big as its place allows) */
+            float mk = fminf((RW - 40) / 93.0f, 270 / 88.0f) * C;
+            bestiary_piece(v, 4, 10, 24, 93, 88, 11, SX(RX + RW / 2) - 46.5f * mk, SY(206 + 135) - 44 * mk, mk);
+        } else pg_text(RX + RW / 2, 341, 40, GREY, 1, "...");
+        pg_box(RX + 10, 482, RW - 20, 1.5f, LINE, 1);
+        char md[600]; if (romdata_monster_desc(data, md, sizeof md)) reg_wrap(md, 24, RW - 56, RX + 28, 512, 32, WHITE, 4);
+        float by = 76 + CH + 16; int g1 = 0, g2 = 0, dn = reg_defeats(data, &g1, &g2);
+        static const char* const XPL[5] = { "EXP", "Exp.", "EP", "Esp.", "Exp." };
+        static const char* const GDL[5] = { "Gold", "Or", "Gold", "Oro", "Oro" };
+        const char* lab[3] = { XPL[lg], GDL[lg], DEF[lg] }; int val[3] = { xp, gd, dn };
+        for (int i = 0; i < 3; i++) {                             /* (three boxes: experience, gold, defeats) */
+            float x = RX + 20 + i * 176;
+            pg_box(x, by + 18, 164, 84, 0xFFFFFF, 0.07f);
+            pg_text(x + 82, by + 42, 22, LABEL, 1, lab[i]);
+            snprintf(b, sizeof b, "%d", val[i]); pg_text(x + 82, by + 78, 30, WHITE, 1, b);
         }
+        pg_text(RX + 28, by + 140, 26, LABEL, 0, LOOT[lg]);
+        static const char* const CR[2][5] = { { "common", "courant", "h\xC3\xA4ufig", "comune", "com\xC3\xBAn" }, { "rare", "rare", "selten", "raro", "raro" } };
+        uint16_t dk[2] = { ck, rk }; int dc[2] = { g1, g2 };
+        for (int i = 0; i < 2; i++) {
+            float yy = by + 190 + 54 * i;
+            if (!dk[i] || dk[i] == 0xFFFF) continue;
+            int shown = i == 0 || dc[i] > 0;                      /* (the rare one: once got, as the game) */
+            const UiPic* ic = shown ? reg_icon(dk[i]) : NULL;
+            if (ic) pg_pic(ic, RX + 28, yy - 20, 40, 40);
+            const char* dn2 = shown ? romdata_item_name(dk[i]) : NULL; char d2[64]; snprintf(d2, sizeof d2, "%s", dn2 ? dn2 : "???"); if (d2[0] >= 'a' && d2[0] <= 'z') d2[0] -= 32;
+            float fs2 = 26; while (fs2 > 16 && pg_width(fs2, d2) > RW - 250) fs2 -= 2;
+            pg_text(RX + 80, yy, fs2, shown ? WHITE : GREY, 0, d2);
+            snprintf(b, sizeof b, "%s  \xC3\x97%d", CR[i][lg], dc[i]); pg_text(RX + RW - 30, yy, 22, i ? GOLD : LABEL, 2, b);
+        }
+        if (live) {                                               /* (where it lives: the game's own words, as its page has them) */
+            float hk = fminf((RW - 40) / 100.0f, 100.0f / 44.0f) * C;
+            bestiary_piece(v, 0, 6, 123, 100, 44, 6, SX(RX + 20), SY(by + 268), hk);
+        }
+        (void)GOTL; (void)num;
     } else if (got && ALCH) {                                     /* a recipe: its result, its ingredients (needed, in stock) */
         int num = 0, q[3]; uint16_t res = 0, ing[3]; romdata_recipe(key, &num, &res, ing, q);
         const UiPic* ic = reg_icon(res); if (ic) pg_pic(ic, RX + 26, 96, 96, 96);

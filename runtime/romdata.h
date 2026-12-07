@@ -54,5 +54,5 @@ int romdata_monster_drops(int data, uint16_t* keys, int max);
 /* The Alchimanach's recipes: how many; the i-th's number, result, ingredients (0 none), how many each */
 int romdata_recipe_count(void);
 int romdata_recipe(int i, int* num, uint16_t* result, uint16_t ing[3], int qty[3]);
-/* A monster's common and rare drops (keys; 0 none) */
-int romdata_monster_loot(int data, uint16_t* common, uint16_t* rare);
+/* A monster's experience, gold, common and rare drops (by its entry in the list) */
+int romdata_monster_stats(int entry, int* exp, int* gold, uint16_t* common, uint16_t* rare);
