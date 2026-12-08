@@ -63,7 +63,27 @@ except ImportError:
 # SDL3: the system's library, with headers from SDL's own source release.
 # Not in the system (an older SteamOS): the copy Steam itself brings, put
 # beside the game by build-game.sh (DQIX_SDL3_SO)
-if subprocess.run("pkg-config --cflags sdl3", shell=True, capture_output=True).returncode != 0:
+def pc(args):
+    r = subprocess.run("pkg-config " + args, shell=True, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def sdl3_usable():
+    """pkg-config knows SDL3 and its headers are really there (Linux Mint: a
+    sdl3.pc without the headers, so pkg-config answers and the build then
+    stops at "SDL3/SDL.h: No such file or directory")"""
+    cflags = pc("--cflags sdl3")
+    if cflags is None:
+        return False
+    dirs = [f[2:] for f in cflags.split() if f.startswith("-I")]
+    inc = pc("--variable=includedir sdl3")
+    if inc:
+        dirs.append(inc)
+    dirs += ["/usr/include", "/usr/local/include"]
+    return any(os.path.isfile(os.path.join(d, "SDL3", "SDL.h")) for d in dirs)
+
+
+if not sdl3_usable():
     lib = ctypes.util.find_library("SDL3")
     path = None
     if lib:
@@ -71,6 +91,9 @@ if subprocess.run("pkg-config --cflags sdl3", shell=True, capture_output=True).r
             if os.path.exists(os.path.join(d, lib)):
                 path = os.path.join(d, lib)
                 break
+    libdir = pc("--variable=libdir sdl3")                     # (else its sdl3.pc's library; not one in a folder that goes away: /tmp)
+    if not path and libdir and not libdir.startswith("/tmp") and os.path.isfile(os.path.join(libdir, "libSDL3.so.0")):
+        path = os.path.join(libdir, "libSDL3.so.0")
     steam = None
     if not path:
         home = os.path.expanduser("~")
