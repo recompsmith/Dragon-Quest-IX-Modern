@@ -7126,7 +7126,10 @@ static int caract_page(GlPresent* v, int ww, int wh) {
         pg_text(x, 205, 34, stats && greyed ? LABEL : WHITE, 0, job);
         if (lv[0]) pg_text(x + wj + 22, 207, 28, LABEL, 0, lv);
         if (pg_n > 1) { pg_tri(1146, 205, 30, 0, GOLD); pg_tri(1822, 205, 30, 1, GOLD); }
-        if (pg_n > 1) for (int i = 0; i < pg_n && i < 8; i++) pg_box(1846 - (pg_n - 1 - i) * 20, 260, 12, 12, i + 1 == pg_at ? GOLD : 0x5B5F66, 1);
+        if (pg_n > 1) {                                            /* (its pages: a dot each under the job's name, between the arrows; not on the Exp. line, where they read as stray squares) */
+            int n = pg_n < 8 ? pg_n : 8; float x0 = 1496 - (n - 1) * 10;
+            for (int i = 0; i < n; i++) pg_box(x0 + i * 20 - 5, 228, 10, 10, i + 1 == pg_at ? GOLD : 0x5B5F66, 1);
+        }
     }
     if (stats) {
         static const char* const ON[5] = { "Current job", "Vocation actuelle", "Aktuelle Berufung", "Vocazione attuale", "Vocaci\xC3\xB3n actual" };
