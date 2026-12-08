@@ -4969,6 +4969,10 @@ static void wide_update(int a_on_top) {
  * grey line (0x515151) between them; the one whose turn it is is taller and
  * holds the commands. Anything else there (no such lines) keeps the usual
  * small screen. In the field, keep the map for the map window. */
+static int hud_choosing(void) {                                   /* a member choosing what to do: the tall panel, its commands (the others' panels stay through the turn) */
+    for (int i = 0; i < g_hud_n; i++) if (g_hud_band[i][1] - g_hud_band[i][0] >= 50) return 1;
+    return 0;
+}
 static void hud_update(int a_on_top) {
     g_hud_n = 0; g_hud_win[2] = 0; g_hud_list = 0;
     if (!WIDE_GL || !g_hud || !g_wide || g_side_by_side || (g_two && !g_single)) return;
@@ -8380,7 +8384,7 @@ static void present_gl(void) {
         static int shown[MONTAG_MAX];
         MontagTag tg[MONTAG_MAX]; int n = 0, side = 0;
         int which = g_gl ? gl_wide_shown(&side) : -1;
-        if (g_montag_on && g_gl && !g_movie2 && !g_title && !g_peek && v.top[2] > 0 && v.topx[1] > 0 && (which == 0 || which < 0) && (g_hud_n > 0 || g_hud_win[2]))   /* (the battle HUD up: not in its opening, the camera on the party) */
+        if (g_montag_on && g_gl && !g_movie2 && !g_title && !g_peek && v.top[2] > 0 && v.topx[1] > 0 && (which == 0 || which < 0) && hud_choosing())   /* (a member choosing: not in the opening, nor while the turn plays out, the monsters moving) */
             n = montag_frame(v.sc * v.top[2] / v.topx[1], tg);
         int on[MONTAG_MAX] = { 0 };
         for (int k = 0; k < n; k++) {
