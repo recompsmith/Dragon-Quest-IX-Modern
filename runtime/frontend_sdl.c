@@ -6471,6 +6471,12 @@ static float pg_keybar(GlPresent* v, float C, float mid, float oy, float x0, flo
     if (shown && g_keybar_up) {
         float* q = v->layer[GL_LAYER_KEYBAR]; q[0] = mid + (x0 - 966) * C; q[1] = oy + PGY(y) * C; q[2] = wu * U; q[3] = hu * U;
         if (px >= 0) modern_window(v, q[0], q[1], q[2], q[3]);
+        if (px >= 0 && g_voc_nop) {                                /* (changing vocation, its parchment still to come: the window's pieces not showing yet, its box in the page's layer, as the page's two windows) */
+            float w = wu * U / C, h = hu * U / C;
+            pg_box(x0, y, w, h, 0x000000, 0.55f);
+            pg_box(x0, y, w, 4.5f, 0x808080, 1); pg_box(x0, y + h - 4.5f, w, 4.5f, 0x808080, 1);
+            pg_box(x0, y, 4.5f, h, 0x808080, 1); pg_box(x0 + w - 4.5f, y, 4.5f, h, 0x808080, 1);
+        }
     }
     return shown ? wu * U / C : 0;
 }
