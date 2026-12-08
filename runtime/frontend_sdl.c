@@ -8220,7 +8220,10 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         if (live) {                                               /* (its 3D, as big as its place allows) */
             float mk = fminf((RW - 40) / 93.0f, 270 / 88.0f) * C;
             bestiary_piece(v, 4, 10, 24, 93, 88, 11, SX(RX + RW / 2) - 46.5f * mk, SY(206 + 135) - 44 * mk, mk);
-        } else pg_text(RX + RW / 2, 341, 40, GREY, 1, "...");
+        } else {                                                  /* (its 3D not there yet, or the list away taking pictures: its picture meanwhile) */
+            const UiPic* th = reg_thumb(data);
+            if (th) pg_pic(th, RX + RW / 2 - 130, 211, 260, 260); else pg_text(RX + RW / 2, 341, 40, GREY, 1, "...");
+        }
         pg_box(RX + 10, 482, RW - 20, 1.5f, LINE, 1);
         char md[600]; if (romdata_monster_desc(data, md, sizeof md)) reg_wrap(md, 24, RW - 56, RX + 28, 512, 32, WHITE, 4);
         float by = 76 + CH + 16; int g1 = 0, g2 = 0, dn = reg_defeats(data, &g1, &g2);
