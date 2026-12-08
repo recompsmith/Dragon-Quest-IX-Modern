@@ -7918,7 +7918,7 @@ static int reg_screen(void) {
  * page once it shows it (its picture box, cut to the monster), kept in
  * monster-pictures/<number>.png beside settings.ini: once each, for good. */
 enum { REG_THUMB = 96, REG_THUMB_MAX = 512 };
-static const char* const REG_THUMB_DIR = "monster-pictures";
+static const char* const REG_THUMB_DIR = "monster-pictures-2";   /* (-2: the first ones, taken too soon, some wrong: left behind) */
 static struct { uint8_t state, tries; UiPic p; } g_mthumb[REG_THUMB_MAX];   /* (state: 0 not looked for, 1 have it, 2 none yet; tries: its page shown, nothing drawn) */
 static const UiPic* reg_thumb(int data) {
     if (data < 1 || data >= REG_THUMB_MAX) return NULL;
@@ -7930,10 +7930,37 @@ static const UiPic* reg_thumb(int data) {
     }
     return g_mthumb[data].state == 1 ? &g_mthumb[data].p : NULL;
 }
-static void reg_thumb_take(int data) {                            /* (the game's page of that monster shown, settled: its picture box) */
+/* two pictures alike: as much drawn, the same colours (its idle moving a little: alike; its
+ * textures still coming, another monster: not) */
+static int reg_thumb_alike(const uint8_t* a, const uint8_t* b) {
+    long n[2] = { 0, 0 }; double m[2][3] = { { 0 } };              /* (as much drawn, the same colours on the whole: its idle moves it, it doesn't change them) */
+    const uint8_t* p2[2] = { a, b };
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < REG_THUMB * REG_THUMB; i++) if (p2[k][i * 4 + 3] > 64) { n[k]++; for (int c = 0; c < 3; c++) m[k][c] += p2[k][i * 4 + c]; }
+    if (!n[0] || !n[1]) return 0;
+    double d = 0; for (int c = 0; c < 3; c++) d += fabs(m[0][c] / n[0] - m[1][c] / n[1]);
+    long lo = n[0] < n[1] ? n[0] : n[1], hi = n[0] > n[1] ? n[0] : n[1];
+    {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL;
+        if (dbg) fprintf(stderr, "ALIKE f%llu cover %ld/%ld colour %.1f\n", (unsigned long long)g_frame, n[0], n[1], d / 3); }
+    return (lo * 100 >= hi * 75 && d / 3 < 10.0) || (lo * 100 >= hi * 40 && d / 3 < 5.0);   /* (a wing flapping: its size more, its colours not) */
+}
+/* the game's page of that monster shown and settled: its picture box, taken twice 12 frames
+ * apart, kept once both are alike (its 3D and textures all there) and it isn't the last one
+ * kept (the page still showing the monster before) */
+static void reg_thumb_take(int data) {
+    static uint8_t probe[REG_THUMB * REG_THUMB * 4], last[REG_THUMB * REG_THUMB * 4];
+    static int pdata, have, have_last; static uint64_t pat;
     if (data < 1 || data >= REG_THUMB_MAX || reg_thumb(data)) return;
+    if (pdata != data) { pdata = data; have = 0; }
+    if (have && g_frame - pat < 12) return;
     uint8_t* px = malloc(REG_THUMB * REG_THUMB * 4); if (!px) return;
     if (!gl_3d_thumb(10, 24, 93, 88, px, REG_THUMB)) { free(px); if (g_mthumb[data].tries < 255) g_mthumb[data].tries++; return; }
+    if (!have || !reg_thumb_alike(probe, px) || (have_last && reg_thumb_alike(last, px))) {   /* (not settled yet, or still the one before) */
+        memcpy(probe, px, sizeof probe); have = 1; pat = g_frame; free(px);
+        if (g_mthumb[data].tries < 255) g_mthumb[data].tries++;
+        return;
+    }
+    memcpy(last, px, sizeof last); have_last = 1; have = 0;
     char f[64]; snprintf(f, sizeof f, "%s/%03d.png", REG_THUMB_DIR, data);
     gl_save_png(REG_THUMB_DIR, f, px, REG_THUMB, REG_THUMB);
     g_mthumb[data].p.px = px; g_mthumb[data].p.w = g_mthumb[data].p.h = REG_THUMB; g_mthumb[data].p.tried = 1; g_mthumb[data].state = 1;
@@ -7995,7 +8022,7 @@ static uint16_t reg_drive(void) {
             fprintf(stderr, "  E0 '%.120s'\n  E1 '%.120s'\n", t0, t1);
             fprintf(stderr, "DRIVE %llu bmode %d bpage %d wait %d eng %d S %d P %d pos %d T %d cur %d,%d text '%s'\n", (unsigned long long)g_frame, g_bmode, g_bpage, g_bm_wait, g_list_eng, S, P, g_rd.pos, reg_mon_target(), g_cur[0], g_cur[1], t); } }
     if (S > 0) g_rd.pos = S - 1;
-    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 24 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
+    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 20 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
     if (g_frame - g_rd.at < (uint64_t)(g_rd.gap ? g_rd.gap : 12)) return 0;   /* (the hand moving; a new page of the list written: waited for) */
     int T = reg_mon_target();
     if (!T || T - 1 == g_rd.pos) return 0;
