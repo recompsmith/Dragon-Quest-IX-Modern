@@ -474,6 +474,7 @@ def place_picture(code, ppu=10, pct=82):
 # ---------------------------------------------------------------- main
 def main():
     romf, outd = sys.argv[1], sys.argv[2]
+    print('   (a few minutes, once: the world map is drawn from the ROM)', flush=True)
     hd = sys.argv[3] if len(sys.argv) > 3 else None
     rom.open_rom(romf)
     model.HDDIR = hd if hd and os.path.isdir(hd) else None
@@ -521,6 +522,7 @@ def main():
         tri = np.stack([px, py], -1).reshape(-1, 3, 2); x0, y0 = max(int(tri[..., 0].min()) - 1, 0), max(int(tri[..., 1].min()) - 1, 0)
         x1, y1 = min(int(tri[..., 0].max()) + 2, W), min(int(tri[..., 1].max()) + 2, H)
         fmask[F] = Part(y0=y0, x0=x0, a=U.fill_polys(y1 - y0, x1 - x0, tri - [x0, y0]))
+        if len(fmask) % 15 == 0: log('fields\' ground: %d...' % len(fmask))
     log('fields\' ground: %d' % len(fmask))
 
     # places
@@ -674,6 +676,7 @@ def main():
                 if pic is not None: break
         if pic is not None: U.write_png(os.path.join(outd, 'medals', c + '.png'), pic)
         else: log('no medallion for', c, p['full'])
+        if len(done) % 10 == 0: log('medallions: %d...' % len(done))    # (a sign of life: this part is long)
     log('medallions')
 
     # the field -> map formula for the hero (runtime): model x,z = [x z 1] @ XE
