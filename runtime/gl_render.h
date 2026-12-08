@@ -83,6 +83,7 @@ void gl_set_menu_box(const float* b);                     /* ...its window drawn
 void gl_set_overlay(const uint8_t* rgba, int w, int h);   /* a picture over the screens (premultiplied RGBA, rows top-down; NULL: none) */
 void gl_set_icons(const uint8_t* rgba, int w, int h);     /* another (a shop's icons), drawn after it */
 void gl_set_layer(int id, const uint8_t* rgba, int w, int h);   /* more pictures (GL_LAYER_...), drawn after those in id order, under the in-game menu; NULL: none */
+void gl_set_layer_part(int id, const uint8_t* rgba, int w, int h, int x, int y, int rw, int rh);   /* only that part of it changed */
 void gl_present(const GlPresent* v);
 uint8_t* gl_read_window(int w, int h);
 int gl_wide_shown(int* side);                         /* widescreen: the screen composed wide (0 top, 1 bottom, -1 none) */

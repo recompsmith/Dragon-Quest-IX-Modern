@@ -970,7 +970,7 @@ static float g_half_w = 128.0f;                                /* the frame bein
 
 static GLuint tex_col[2], tex_c2, tex_info;                   /* 2D inputs (per engine color; engine A extras) */
 static GLuint final_fbo, final_tex;                            /* both screens, stacked, at scale */
-static GLuint overlay_tex[2 + GL_LAYERS]; static int overlay_on[2 + GL_LAYERS];   /* gl_set_overlay(), gl_set_icons(), then gl_set_layer()'s */
+static GLuint overlay_tex[2 + GL_LAYERS]; static int overlay_on[2 + GL_LAYERS], overlay_w[2 + GL_LAYERS], overlay_h[2 + GL_LAYERS];   /* gl_set_overlay(), gl_set_icons(), then gl_set_layer()'s */
 static GLuint menu_tex; static int menu_on;         /* gl_set_menu() */
 static float menu_box[5];                           /* gl_set_menu_box(); menu_box[4] 0: none */
 static GLuint held_fbo, held_tex; static int held_w, held_h;   /* gl_hold(): a picture kept for later */
@@ -2942,6 +2942,7 @@ static void set_overlay(int i, const uint8_t* rgba, int w, int h) {
     p_glBindTexture(GL_TEXTURE_2D, overlay_tex[i]);
     p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    overlay_w[i] = w; overlay_h[i] = h;
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -2950,6 +2951,21 @@ static void set_overlay(int i, const uint8_t* rgba, int w, int h) {
 void gl_set_overlay(const uint8_t* rgba, int w, int h) { set_overlay(0, rgba, w, h); }
 void gl_set_icons(const uint8_t* rgba, int w, int h) { set_overlay(1, rgba, w, h); }
 void gl_set_layer(int id, const uint8_t* rgba, int w, int h) { if (id >= 0 && id < GL_LAYERS) set_overlay(2 + id, rgba, w, h); }
+/* a part of a layer's picture changed (x, y, rw, rh: its pixels in the w x h picture): only it sent again */
+void gl_set_layer_part(int id, const uint8_t* rgba, int w, int h, int x, int y, int rw, int rh) {
+    if (id < 0 || id >= GL_LAYERS || !rgba) return;
+    int i = 2 + id;
+    if (!overlay_tex[i] || overlay_w[i] != w || overlay_h[i] != h) { set_overlay(i, rgba, w, h); return; }
+    if (x < 0) { rw += x; x = 0; } if (y < 0) { rh += y; y = 0; }
+    if (x + rw > w) rw = w - x; if (y + rh > h) rh = h - y;
+    if (rw <= 0 || rh <= 0) return;
+    overlay_on[i] = 1;
+    p_glBindTexture(GL_TEXTURE_2D, overlay_tex[i]);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
+    p_glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, rgba + ((size_t)y * w + x) * 4);
+    p_glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+}
 
 /* The window as shown (for tests): top-down RGB, caller frees. */
 uint8_t* gl_read_window(int w, int h) {
