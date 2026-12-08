@@ -7919,7 +7919,7 @@ static int reg_screen(void) {
  * monster-pictures/<number>.png beside settings.ini: once each, for good. */
 enum { REG_THUMB = 96, REG_THUMB_MAX = 512 };
 static const char* const REG_THUMB_DIR = "monster-pictures";
-static struct { uint8_t state; UiPic p; } g_mthumb[REG_THUMB_MAX];   /* (state: 0 not looked for, 1 have it, 2 none yet) */
+static struct { uint8_t state, tries; UiPic p; } g_mthumb[REG_THUMB_MAX];   /* (state: 0 not looked for, 1 have it, 2 none yet; tries: its page shown, nothing drawn) */
 static const UiPic* reg_thumb(int data) {
     if (data < 1 || data >= REG_THUMB_MAX) return NULL;
     if (!g_mthumb[data].state) {
@@ -7933,10 +7933,11 @@ static const UiPic* reg_thumb(int data) {
 static void reg_thumb_take(int data) {                            /* (the game's page of that monster shown, settled: its picture box) */
     if (data < 1 || data >= REG_THUMB_MAX || reg_thumb(data)) return;
     uint8_t* px = malloc(REG_THUMB * REG_THUMB * 4); if (!px) return;
-    if (!gl_3d_thumb(10, 24, 93, 88, px, REG_THUMB)) { free(px); return; }
+    if (!gl_3d_thumb(10, 24, 93, 88, px, REG_THUMB)) { free(px); if (g_mthumb[data].tries < 255) g_mthumb[data].tries++; return; }
     char f[64]; snprintf(f, sizeof f, "%s/%03d.png", REG_THUMB_DIR, data);
     gl_save_png(REG_THUMB_DIR, f, px, REG_THUMB, REG_THUMB);
     g_mthumb[data].p.px = px; g_mthumb[data].p.w = g_mthumb[data].p.h = REG_THUMB; g_mthumb[data].p.tried = 1; g_mthumb[data].state = 1;
+    {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL; if (dbg) fprintf(stderr, "THUMB %d frame %llu\n", data, (unsigned long long)g_frame); }
 }
 static int reg_mon_data(int i) { int d = 0; if (i >= 0 && i < g_reg.n) romdata_monster(g_reg.keys[i], NULL, &d, NULL, 0); return d; }
 /* where the game's list is taken: the monster chosen; the player not touching anything
@@ -7945,9 +7946,16 @@ static int reg_mon_data(int i) { int d = 0; if (i >= 0 && i < g_reg.n) romdata_m
 static int reg_mon_target(void) {
     if (g_reg.sel >= g_reg.n) return 0;
     int d = reg_mon_data(g_reg.sel), sd = d > 0 && reg_defeats(d, NULL, NULL) > 0 ? d : 0;
-    if (g_frame - g_rd.act > 60 && (!sd || reg_thumb(sd))) {
+    if (g_frame - g_rd.act > 20 && (!sd || reg_thumb(sd))) {    /* (the player still a moment: the pictures missing, the nearest in the game's list first) */
         const int PAGE = reg_cols(RG_MON) * reg_rows(RG_MON), p0 = g_reg.sel / PAGE * PAGE;
-        for (int i = p0; i < p0 + PAGE && i < g_reg.n; i++) { int t = reg_mon_data(i); if (t > 0 && reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t)) return t; }
+        int best = 0, bd = 1 << 30;
+        for (int i = p0; i < p0 + PAGE && i < g_reg.n; i++) {   /* (this page's first) */
+            int t = reg_mon_data(i);
+            if (t > 0 && reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90 && abs(t - 1 - g_rd.pos) < bd) { bd = abs(t - 1 - g_rd.pos); best = t; }
+        }
+        if (!best) for (int t = 1; t < REG_THUMB_MAX && t <= 400; t++)   /* (then any monster met: all of them filled once, for the other kinds) */
+            if (reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90 && abs(t - 1 - g_rd.pos) < bd) { bd = abs(t - 1 - g_rd.pos); best = t; }
+        if (best) return best;
     }
     return sd;
 }
@@ -7987,7 +7995,7 @@ static uint16_t reg_drive(void) {
             fprintf(stderr, "  E0 '%.120s'\n  E1 '%.120s'\n", t0, t1);
             fprintf(stderr, "DRIVE %llu bmode %d bpage %d wait %d eng %d S %d P %d pos %d T %d cur %d,%d text '%s'\n", (unsigned long long)g_frame, g_bmode, g_bpage, g_bm_wait, g_list_eng, S, P, g_rd.pos, reg_mon_target(), g_cur[0], g_cur[1], t); } }
     if (S > 0) g_rd.pos = S - 1;
-    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 45 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
+    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 24 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
     if (g_frame - g_rd.at < (uint64_t)(g_rd.gap ? g_rd.gap : 12)) return 0;   /* (the hand moving; a new page of the list written: waited for) */
     int T = reg_mon_target();
     if (!T || T - 1 == g_rd.pos) return 0;
@@ -8482,10 +8490,12 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         char b[64]; snprintf(b, sizeof b, "%s \xC2\xB7 n\xC2\xB0 %03d \xC2\xB7 %s", KNAME(g_reg.cat), g_reg.sel + 1, GOT[lg]);
         pg_text(RX + 140, 172, 24, LABEL, 0, b);
         pg_box(RX + 10, 210, RW - 20, 1.5f, LINE, 1);
-        reg_wrap(desc, 28, RW - 56, RX + 28, 246, 38, WHITE, 5);
+        reg_wrap(desc, 28, RW - 56, RX + 28, 246, 38, WHITE, 4);
+        float dy = 395;                                           /* (who drops it: under who can wear it) */
         if (g_reg.cat >= 2) {                                     /* (who can wear it: the ROM's vocations; a weapon's, a shield's: not there) */
-            pg_box(RX + 10, 440, RW - 20, 1.5f, LINE, 1);
-            pg_text(RX + 28, 470, 26, LABEL, 0, WHO[lg]);
+            dy = 512;
+            pg_box(RX + 10, 395, RW - 20, 1.5f, LINE, 1);
+            pg_text(RX + 28, 425, 26, LABEL, 0, WHO[lg]);
             uint32_t rec[4], ord[4]; int nrec = 0, used[4] = { 0 }, no = 0;   /* (the party, in the game's order: shop_table()'s) */
             for (int i = 0; i < 4; i++) {
                 uint32_t r = 0x0F3888 + 0x964 * (uint32_t)i, vc; memcpy(&vc, &g_main_ram[(r + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
@@ -8501,9 +8511,33 @@ static int reg_page(GlPresent* v, int ww, int wh) {
                 uint32_t vc; memcpy(&vc, &g_main_ram[(ord[m] + 0x914) & (MAIN_RAM_SIZE - 1)], 4);
                 int ok = vc >= 1 && vc <= 12 && ((jobs >> (vc - 1)) & 1);
                 char nm8[16]; snprintf(nm8, sizeof nm8, "%.12s", (const char*)&g_main_ram[ord[m] & (MAIN_RAM_SIZE - 1)]);
-                float x = RX + 28 + 128 * m, cy = 520;
+                float x = RX + 28 + 128 * m, cy = 473;
                 pg_box(x, cy - 22, 120, 44, ok ? 0x287840 : 0xFFFFFF, ok ? 0.65f : 0.06f);
                 pg_text(x + 60, cy, 24, ok ? WHITE : GREY, 1, nm8);
+            }
+        }
+        {   int dd[12], nd = romdata_item_droppers(key, dd, 12);  /* who drops it, as the item list's (a defeated one: its pop-up) */
+            if (nd) {
+                pg_box(RX + 10, dy, RW - 20, 1.5f, LINE, 1);
+                pg_text(RX + 28, dy + 30, 26, LABEL, 0, DROPBY[lg]);
+                const int rows = dy < 450 ? 3 : 1; float x2 = RX + 28, cy = dy + 77; int row = 0;
+                for (int i = 0; i < nd; i++) {
+                    char t[48] = "???"; int seen = reg_defeats(dd[i], NULL, NULL) > 0;
+                    if (seen) for (int c = 0; c < 14; c++) { int idx[64], n = romdata_monsters(c, idx, 64); for (int j = 0; j < n; j++) { int dt = 0; romdata_monster(idx[j], NULL, &dt, NULL, 0); if (dt == dd[i]) { romdata_monster(idx[j], NULL, NULL, t, sizeof t); c = 14; break; } } }
+                    float w = pg_width(22, t) + 26;
+                    if (x2 + w > RX + RW - 24) {
+                        if (++row >= rows) {                      /* (no room left: how many more) */
+                            char more[16]; snprintf(more, sizeof more, "+%d", nd - i);
+                            float mw = pg_width(22, more) + 20, mx = fminf(x2, RX + RW - 24 - mw);
+                            pg_box(mx, cy - 18, mw, 36, 0xFFFFFF, 0.06f); pg_text(mx + mw / 2, cy, 22, GREY, 1, more);
+                            break;
+                        }
+                        x2 = RX + 28; cy += 46;
+                    }
+                    if (seen) reg_link(RG_MON, dd[i], x2 - 3, cy - 21, w + 6, 42);
+                    pg_box(x2, cy - 18, w, 36, seen ? 0x287840 : 0xFFFFFF, seen ? 0.6f : 0.06f); pg_text(x2 + w / 2, cy, 22, seen ? WHITE : GREY, 1, t);
+                    x2 += w + 8;
+                }
             }
         }
     } else if (has) {
