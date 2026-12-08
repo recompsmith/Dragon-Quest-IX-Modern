@@ -8386,7 +8386,8 @@ static void present_gl(void) {
         if (pg_at == g_frame) out_at = 0;
         else if (pg_at && g_frame - pg_at <= 2 && !out_at) out_at = g_frame;
         static uint64_t xm_seen; if (g_xmenu) xm_seen = g_frame;   /* ...and into it (or another of the X menu's pages): its fade to black, the field instead */
-        int into = fading && xm_seen && g_frame - xm_seen <= 120 && pg_at != g_frame && !party_in_battle();
+        int into = fading && xm_seen && g_frame - xm_seen <= 120 && pg_at != g_frame && !party_in_battle()
+                   && !g_bag;                             /* (the bag's list up: the top screen's card fading in or out, not a page of the menu: the list stays) */
         g_reload_pace = 0;
         if (((out_at && g_frame - out_at <= 150 && (fading || !g_comp_has3d)) || into) && !g_title && v.npiece + 1 <= GL_MAX_PIECES) {
             g_reload_pace = 1;
