@@ -64,71 +64,37 @@ static void find_actors(void) {
 }
 
 /* ---------------------------------------------------------------- the pictures */
-static const uint32_t ELEM[7] = { 0xD9532C, 0x4EA8DC, 0x4FB879, 0xE8932C, 0x9A7046, 0x6A47A3, 0xE1BF3A };   /* fire ice wind blast earth dark light */
 
 typedef struct { char name[32]; uint8_t weak; uint8_t hp, mp; float s; unsigned font; } Look;   /* (bars in 64ths) */
 static struct { Look look; uint8_t* pic; int pw, ph, wu, hu; } g_pic[N];
 
-/* the element's own sign, inside its dot (x, y from -1 to 1, y down): is this point in it? */
-static int elem_sign(int k, float x, float y) {
-    float r = sqrtf(x * x + y * y), t = atan2f(y, x);
-    switch (k) {
-    case 0: {                                                     /* fire: a flame, its heart hollow, its point leaning, a small tongue */
-        if (x * x + (y - 0.34f) * (y - 0.34f) < 0.16f * 0.16f) return 0;
-        if (x * x + (y - 0.22f) * (y - 0.22f) < 0.42f * 0.42f) return 1;
-        if (y <= -0.78f || y >= 0.22f) return 0;
-        float f = (y + 0.78f), cx = 0.18f * (1 - f) * (1 - f);
-        if (fabsf(x - cx) < 0.42f * f) return 1;
-        return y > -0.35f && fabsf(x + 0.36f - 0.1f * (y + 0.2f)) < 0.13f * (y + 0.35f) / 0.57f;
-    }
-    case 1: {                                                     /* ice: a snowflake, three strokes */
-        if (r > 0.72f) return 0;
-        for (int j = 0; j < 3; j++) { float a = j * 1.0472f; if (fabsf(-sinf(a) * x + cosf(a) * y) < 0.11f) return 1; }
-        return 0;
-    }
-    case 2: {                                                     /* wind: three gusts, two curling */
-        if (fabsf(y + 0.4f) < 0.1f && x > -0.65f && x < 0.3f) return 1;
-        if (fabsf(y - 0.05f) < 0.1f && x > -0.65f && x < 0.45f) return 1;
-        if (fabsf(y - 0.45f) < 0.1f && x > -0.35f && x < 0.15f) return 1;
-        float d = sqrtf((x - 0.3f) * (x - 0.3f) + (y + 0.18f) * (y + 0.18f));
-        if (fabsf(d - 0.22f) < 0.1f && (y < -0.18f || x > 0.3f)) return 1;
-        d = sqrtf((x - 0.15f) * (x - 0.15f) + (y - 0.25f) * (y - 0.25f));
-        return fabsf(d - 0.2f) < 0.1f && (y > 0.25f || x > 0.15f) && y > 0.05f;
-    }
-    case 3: {                                                     /* blast: a burst, eight spikes */
-        float c = fabsf(cosf(4 * t)); return r < 0.26f + 0.46f * c * c * c;
-    }
-    case 4:                                                       /* earth: a mountain */
-        return y < 0.48f && y > -0.5f && fabsf(x) < 0.7f * (y + 0.5f) / 0.98f;
-    case 5: {                                                     /* darkness: a crescent moon */
-        float dx = x - 0.3f, dy = y + 0.2f; return r < 0.62f && dx * dx + dy * dy > 0.5f * 0.5f;
-    }
-    default:                                                      /* light: a sparkle, four points */
-        return sqrtf(fabsf(x)) + sqrtf(fabsf(y)) < 0.9f;
-    }
-}
-static void disc(const JournalCanvas* c, float cx, float cy, float r, uint32_t rgb, int k) {   /* a sign: the element's colour, its sign in white, a dark edge */
-    float u = c->u, X = cx * u, Y = cy * u, R = r * u;
-    for (int y = (int)(Y - R - 1); y <= (int)(Y + R + 1); y++)
-        for (int x = (int)(X - R - 1); x <= (int)(X + R + 1); x++) {
+/* a sign as a picture (montag_icons.h, Tsu's set of 08/12): the stone ring as wide as the old dot,
+ * its glow around; scaled with 2x2 samples a pixel from the premultiplied 64x64 picture */
+#include "montag_icons.h"
+static void sign(const JournalCanvas* c, float cx, float cy, float r, int k) {
+    float u = c->u, X = cx * u, Y = cy * u, H = r * u / MONTAG_ICON_RING;      /* (half the picture's side, in pixels) */
+    const unsigned char* s = MONTAG_ICONS[k];
+    for (int y = (int)(Y - H); y <= (int)(Y + H); y++)
+        for (int x = (int)(X - H); x <= (int)(X + H); x++) {
             if (x < 0 || y < 0 || x >= c->pw || y >= c->ph) continue;
-            float d = sqrtf((x + 0.5f - X) * (x + 0.5f - X) + (y + 0.5f - Y) * (y + 0.5f - Y));
-            float a = d < R - 0.5f ? 1 : d < R + 0.5f ? R + 0.5f - d : 0;
-            if (a <= 0) continue;
-            uint32_t col = d > R - 1.2f * u ? 0x101010 : rgb;
-            float r8 = (float)((col >> 16) & 255), g8 = (float)((col >> 8) & 255), b8 = (float)(col & 255);
-            if (d < R - 1.2f * u) {                               /* (its sign: 4x4 samples a pixel, smooth) */
-                int in = 0;
-                for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
-                    float px = (x + (sx + 0.5f) / 4 - X) / (R - 1.2f * u), py = (y + (sy + 0.5f) / 4 - Y) / (R - 1.2f * u);
-                    in += elem_sign(k, px * 1.12f, py * 1.12f);
+            float acc[4] = { 0, 0, 0, 0 };
+            for (int sy = 0; sy < 2; sy++) for (int sx = 0; sx < 2; sx++) {
+                float fx = ((x + (sx + 0.5f) / 2 - X) / (2 * H) + 0.5f) * MONTAG_ICON - 0.5f;
+                float fy = ((y + (sy + 0.5f) / 2 - Y) / (2 * H) + 0.5f) * MONTAG_ICON - 0.5f;
+                int ix = (int)floorf(fx), iy = (int)floorf(fy); float tx = fx - ix, ty = fy - iy;
+                for (int j = 0; j < 4; j++) {
+                    int qx = ix + (j & 1), qy = iy + (j >> 1);
+                    if (qx < 0 || qy < 0 || qx >= MONTAG_ICON || qy >= MONTAG_ICON) continue;
+                    float w = ((j & 1) ? tx : 1 - tx) * ((j >> 1) ? ty : 1 - ty) / 4;
+                    const unsigned char* q = &s[(qy * MONTAG_ICON + qx) * 4];
+                    for (int ch = 0; ch < 4; ch++) acc[ch] += q[ch] * w;
                 }
-                float f = in / 16.0f;
-                r8 = r8 * (1 - f) + 255 * f; g8 = g8 * (1 - f) + 255 * f; b8 = b8 * (1 - f) + 255 * f;
             }
+            if (acc[3] <= 0.5f) continue;
+            float a = acc[3] / 255;
             uint8_t* p = &c->rgba[((size_t)y * c->pw + x) * 4];
-            p[0] = (uint8_t)(r8 * a + p[0] * (1 - a)); p[1] = (uint8_t)(g8 * a + p[1] * (1 - a));
-            p[2] = (uint8_t)(b8 * a + p[2] * (1 - a)); p[3] = (uint8_t)(255 * a + p[3] * (1 - a));
+            for (int ch = 0; ch < 3; ch++) p[ch] = (uint8_t)(acc[ch] + p[ch] * (1 - a) + 0.5f);
+            p[3] = (uint8_t)(acc[3] + p[3] * (1 - a) + 0.5f);
         }
 }
 static void bar(const JournalCanvas* c, int x, int y, int w, int h, int fill64, uint32_t rgb) {
@@ -181,7 +147,7 @@ static void draw(int i, const Look* l) {
         }
     }
     float cx = (float)(x0 + nw + 7) + R;
-    for (int k = 0; k < 7; k++) if ((l->weak >> k) & 1) { disc(&c, cx, 19, R, ELEM[k], k); cx += STEP; }
+    for (int k = 0; k < 7; k++) if ((l->weak >> k) & 1) { sign(&c, cx, 19, R, k); cx += STEP; }
     bar(&c, x0, 40, BW, BH, l->hp, 0x6CCF5A);
     bar(&c, x0, 47, BW, BH, l->mp, 0x4D8EE8);
 }
