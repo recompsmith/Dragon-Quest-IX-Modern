@@ -545,13 +545,30 @@ float gpu3d_track_top(int i) {   /* (the last frame the game drew its 3D in: it 
     if (i < 0 || i >= bt_n || g_frame - bt_frame > 4) return -2;
     return bt_frame == g_frame && bt_top[1][i] > -1.5f ? bt_top[1][i] : bt_top[0][i];
 }
+static float bt_ct[2][GPU3D_TRACK_MAX], bt_cb[2][GPU3D_TRACK_MAX];   /* the target arrow over a monster: its top, its bottom (this frame, the last seen) */
+static uint64_t bt_cat[GPU3D_TRACK_MAX];
+int gpu3d_track_cursor(int i, float* top, float* bot) {          /* the game's target arrow over it lately (drawn flat: its depth 1024) */
+    if (i < 0 || i >= bt_n || g_frame - bt_cat[i] > 6) return 0;
+    *top = bt_ct[0][i]; *bot = bt_cb[0][i];
+    return 1;
+}
 static void track_vertex(const s32* pos) {
     if (bt_frame != g_frame) {                                   /* (a new frame: the last one's kept where it saw something) */
-        for (int i = 0; i < GPU3D_TRACK_MAX; i++) { if (bt_top[1][i] > -1.5f) bt_top[0][i] = bt_top[1][i]; bt_top[1][i] = -2; }
+        for (int i = 0; i < GPU3D_TRACK_MAX; i++) {
+            if (bt_top[1][i] > -1.5f) bt_top[0][i] = bt_top[1][i]; bt_top[1][i] = -2;
+            if (bt_ct[1][i] > -1.5f) { bt_ct[0][i] = bt_ct[1][i]; bt_cb[0][i] = bt_cb[1][i]; bt_cat[i] = g_frame; }
+            bt_ct[1][i] = -2; bt_cb[1][i] = 2;
+        }
         bt_frame = g_frame;
     }
     if (pos[3] <= 0) return;
     float w = pos[3] / 4096.0f, x = (float)pos[0] / (float)pos[3], y = (float)pos[1] / (float)pos[3];
+    if (w > 1000 && w < 1050) {                                   /* (flat, at 1024: the target arrow, a little right of the head it points at) */
+        int best = -1; float bd = 0.25f;
+        for (int i = 0; i < bt_n; i++) { float d = fabsf(x - 0.05f - bt_x[i]); if (d < bd) { bd = d; best = i; } }
+        if (best >= 0) { if (y > bt_ct[1][best]) bt_ct[1][best] = y; if (y < bt_cb[1][best]) bt_cb[1][best] = y; }
+        return;
+    }
     for (int i = 0; i < bt_n; i++)
         if (fabsf(x - bt_x[i]) < 0.07f && fabsf(w - bt_w[i]) < 2.5f && y > bt_top[1][i] && y < 1.2f) bt_top[1][i] = y;   /* (near it on the screen and at its depth: its own polygons) */
 }
