@@ -2511,6 +2511,7 @@ static int g_title;                                               /* 1 the movie
 static float g_title_fade = 1; static int g_title_white;          /* the game's fade over the title: 1 shown, 0 black (or white) */
 static int g_title_n, g_title_box[6][4];                          /* 1: the button's box; 2: each window (its grey line included): x, y, w, h on the touch screen; 3: on the 3D's screen */
 static int g_title_hand[6][4];                                    /* 2: the game's hand at a window's left (x, y, w, h on the touch screen; w 0: none) */
+static int g_title_qhand[6][4], g_title_q2d;                      /* 3: the game's hand by each window (x, y, w, h on the 3D's screen; w 0: none); how many of them are the game's 2D windows (first) */
 static int g_title_dlg[4], g_title_scr;                           /* 3: the dialogue window (x0, y0, x1, y1; none: x1 = 0), the 3D's screen (0 top, 1 bottom) */
 static UiPic g_title_pic;
 
@@ -2634,10 +2635,8 @@ static void title_update(int a_on_top) {
     if (phase == 2 || started) {   /* a question at the title (the quick save's "Load it?", erasing a log...): its words in the 3D's dialogue window, its choices in windows on that screen */
         static int asking;                                        /* (frames since its dialogue window: its choices stay a moment without it) */
         uint32_t dc; memcpy(&dc, &g_io[0], 4);                    /* (engine A's 3D on: its windows are this frame's) */
-        int db[8][4], nd = (dc & 0x108) == 0x108 ? gl_dialog_boxes(db, 8) : 0, side = 0, dlg = -1;
-        gl_wide_shown(&side);                                     /* (their boxes in the widened 3D's columns: on the screen's) */
+        int db[8][4], nd = (dc & 0x108) == 0x108 ? gl_dialog_boxes(db, 8) : 0, dlg = -1;   /* (on the screen's columns: the side of their own frame taken off) */
         for (int i = 0; i < nd; i++) {
-            db[i][0] = db[i][0] - side < 0 ? 0 : db[i][0] - side; db[i][2] = db[i][2] - side > 256 ? 256 : db[i][2] - side;
             if (db[i][2] - db[i][0] > 120 && (dlg < 0 || db[i][3] > db[dlg][3])) dlg = i;   /* (the dialogue: wide, the lowest) */
         }
         int k = n, kb[6][4];
@@ -2645,9 +2644,28 @@ static void title_update(int a_on_top) {
         else memcpy(kb, g_title_box, sizeof kb);
         if (dlg >= 0) asking = 0; else if (asking < 1000) asking++;
         if (dlg >= 0 || (k && asking < 10)) {
+            g_title_q2d = k;
             for (int i = 0; i < nd && k < 6; i++)                 /* the 3D's other windows (Yes / No): with the game's windows, the lowest */
                 if (i != dlg && db[i][2] - db[i][0] >= 16 && db[i][3] - db[i][1] >= 12) { kb[k][0] = db[i][0]; kb[k][1] = db[i][1]; kb[k][2] = db[i][2] - db[i][0]; kb[k][3] = db[i][3] - db[i][1]; k++; }
             memcpy(g_title_box, kb, sizeof kb);
+            {   /* each window's hand: the game's gold over its left edge (b[0] - 12 to b[0] + 12), its browns with it, up to a gap (not the chosen word's gold letters) */
+                const uint32_t* qs = g_engine_out[0];                 /* (the 3D's screen: engine A's) */
+                for (int i = 0; i < k; i++) {
+                    const int* b = kb[i]; int x0 = 999, x1 = -1, y0 = 999, y1 = -1, gilt = 0;
+                    for (int x = b[0] - 12 < 0 ? 0 : b[0] - 12; x < b[0] + 12 && x < 256; x++) {
+                        int col = 0;
+                        for (int y = b[1]; y < b[1] + b[3] && y < 192; y++) {
+                            uint32_t c = qs[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
+                            int gold = r > 180 && g > 110 && bl < 100 && r > g, warm = r > 90 && r > bl + 50 && r >= g;   /* (its gold, and its browns: its cuff) */
+                            if (gold || warm) { col = 1; gilt |= gold; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+                        }
+                        if (col) { if (x < x0) x0 = x; x1 = x; }
+                        else if (x1 >= 0 && x - x1 > 2) break;            /* (its black outline and white between its cuff and its hand: two columns at most) */
+                    }
+                    if (gilt && y1 - y0 < 14 && x0 <= b[0] + 2) { g_title_qhand[i][0] = x0 - 1; g_title_qhand[i][1] = y0 - 1; g_title_qhand[i][2] = x1 - x0 + 3; g_title_qhand[i][3] = y1 - y0 + 3; }
+                    else g_title_qhand[i][2] = 0;
+                }
+            }
             g_title = 3; g_title_n = k; g_title_fade = f; g_title_scr = a_on_top ? 0 : 1; quiet = 0;
             if (dlg >= 0) memcpy(g_title_dlg, db[dlg], sizeof g_title_dlg); else g_title_dlg[2] = 0;
             return;
@@ -2925,7 +2943,7 @@ static void title_question_pieces(GlPresent* v) {
     float x = cw - M - dw * k, y = ch - M - dh * k;
     if (d[2] > d[0]) {
         modern_window(v, x, y, dw * k, dh * k);
-        bestiary_piece(v, e, (float)d[0] + 2, (float)d[1] + 2, dw - 4, dh - 4, 3, x + 2 * k, y + 2 * k, k);
+        bestiary_piece(v, e, (float)d[0] + 2, (float)d[1] + 2, dw - 4, dh - 4, 30, x + 2 * k, y + 2 * k, k);   /* (30: its letters alone, not the sky's light clouds through the game's panel) */
     }
     float right = x + dw * k, wy = y - gap, tot = 0, kw = k;
     for (int i = 0; i < g_title_n; i++) tot += (float)g_title_box[i][3] + gap / k;
@@ -2934,9 +2952,14 @@ static void title_question_pieces(GlPresent* v) {
         const int* b = g_title_box[g_title_n - 1 - i];
         float w = (float)b[2] * kw, h = (float)b[3] * kw, wx = right - w;
         wy -= h;
+        const int* hd = g_title_qhand[g_title_n - 1 - i];
         modern_window(v, wx, wy, w, h);
-        bestiary_piece(v, e, (float)b[0] + 1, (float)b[1] + 1, (float)b[2] - 2, (float)b[3] - 2, 3, wx + kw, wy + kw, kw);
-        if (b[0] >= 12) bestiary_piece(v, e, (float)b[0] - 12, (float)b[1], 13, (float)b[3], 47, wx - 12 * kw, wy, kw);   /* the hand over its left edge (its gold alone) */
+        float lx = (float)b[0] + 1;                                /* its letters: after the hand (never the game's screen at the window's left) */
+        if (hd[2] && (float)(hd[0] + hd[2]) > lx) lx = (float)(hd[0] + hd[2]);
+        if (lx < (float)(b[0] + b[2] - 1))
+            bestiary_piece(v, e, lx, (float)b[1] + 1, (float)(b[0] + b[2] - 1) - lx, (float)b[3] - 2, g_title_n - 1 - i < g_title_q2d ? 3 : 30, wx + (lx - (float)b[0]) * kw, wy + kw, kw);   /* (a 3D window (Yes / No): 30, not the sky through the game's panel) */
+        if (hd[2])                                                 /* the hand whole, its own colours, over our window's left line */
+            bestiary_piece(v, e, (float)hd[0], (float)hd[1], (float)hd[2], (float)hd[3], 27, wx + ((float)hd[0] - (float)b[0]) * kw, wy + ((float)hd[1] - (float)b[1]) * kw, kw);
         wy -= gap;
     }
 }
@@ -7956,10 +7979,8 @@ static void skill_pieces(GlPresent* v, int ww, int wh) {
     {   /* a question over it (Cancel the allocation?, Confirm?): the 3D's dialogue window and its Yes / No
          * windows in front of ours, where the game has them; the chosen answer's row lit gold, as the skills' */
         uint32_t dc; memcpy(&dc, &g_io[0], 4);
-        int db[8][4], nd = (dc & 0x108) == 0x108 ? gl_dialog_boxes(db, 8) : 0, side = 0, dlg = -1;
-        gl_wide_shown(&side);
+        int db[8][4], nd = (dc & 0x108) == 0x108 ? gl_dialog_boxes(db, 8) : 0, dlg = -1;   /* (on the screen's columns) */
         for (int i = 0; i < nd; i++) {
-            db[i][0] = db[i][0] - side < 0 ? 0 : db[i][0] - side; db[i][2] = db[i][2] - side > 256 ? 256 : db[i][2] - side;
             if (db[i][2] - db[i][0] > 120 && (dlg < 0 || db[i][3] > db[dlg][3])) dlg = i;   /* (the dialogue: wide, the lowest) */
         }
         if (dlg >= 0) {
