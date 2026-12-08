@@ -2436,6 +2436,7 @@ static int voc_card_screen(void);
 static void voc_confirm(GlPresent* v, int ww, int wh, int eb);
 static int results_page(GlPresent* v, int ww, int wh, int eng);
 static int rs_hand(int eb);
+static int reg_item_page(uint16_t key);
 static int voc_page(GlPresent* v, int ww, int wh, int e);
 static int reg_page(GlPresent* v, int ww, int wh);
 static void caract_pieces(GlPresent* v) {
@@ -7762,7 +7763,7 @@ static int rs_said(char lines[4][200]) {
 #define REG_MON_DATA  0x020FA9C8u                                 /* the monsters' records: a u32 each by data number - 1 (defeats bits 0..9, drops got 11..17, rare 18..24) */
 #define REG_ALCH_LIST 0x020FAE9Cu                                 /* the Alchimanach: u16 each, its recipe's number << 2 | 1 known | 2 made; 0 the end */
 enum { RG_NONE, RG_MON = 1, RG_WARD = 2, RG_ITEMS = 3, RG_ALCH = 4 };
-enum { REG_MAXK = 300, REG_ICON = 72 };
+enum { REG_MAXK = 300, REG_ICON = 128 };
 static int reg_cols(int kind) { return kind == RG_WARD ? 6 : 5; }
 static int reg_rows(int kind) { return kind == RG_WARD ? 8 : 6; }
 static float reg_cell(int kind) { return kind == RG_WARD ? 88 : 104; }
@@ -7794,8 +7795,17 @@ static struct {
 } g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, 0, 0, { 0 }, -1, -1, 0, -1, -1, 0, { { 0 } } };
 /* a link followed: the page left (Back), the hub's hand taken to its page, A; that page
  * opened at it (reg_screen()) */
-static struct { int kind, key, stage, moves; uint64_t at, a_at, hub0, last; } g_jump;   /* (stage: 1 going back to the hub, 2 opening the page) */
+static struct { int kind, key, stage, moves; uint64_t at, a_at, hub0, last; } g_jump;
+/* a link's pop-up over the page (its mockup: popup-monstre, popup-objet): a monster (key: its
+ * number) or an item (key), from the ROM and the game's memory at once; its own links open the
+ * next one in it; X its page (as the game would take it there), B or a click beside it: gone */
+static struct { int on, mon, key, close, drawing; float r[4]; } g_pop;   /* (stage: 1 going back to the hub, 2 opening the page) */
 static struct { int pos, apulse, step, shown, inlist, gap; uint16_t key; uint64_t at, act; } g_rd;   /* (act: the player's last key or click on our page) */
+static int reg_item_found(uint16_t key, int page) {              /* an item seen once, on its page's list (RG_ITEMS, RG_WARD) */
+    int b = page == RG_ITEMS ? romdata_item_bit(key, NULL) : romdata_wardrobe_bit(key);
+    uint32_t at = page == RG_ITEMS ? REG_ITEM_BITS : REG_WARD_BITS;
+    return b >= 0 && b < 1024 && (g_main_ram[(at + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
+}
 static int reg_found(uint16_t key) {
     if (g_reg.kind == RG_MON) { int d = 0; romdata_monster(key, NULL, &d, NULL, 0); return reg_defeats(d, NULL, NULL) > 0; }
     if (g_reg.kind == RG_ALCH) { int num = 0; romdata_recipe(key, &num, NULL, NULL, NULL); return reg_recipe_flags(num) != 0; }
@@ -7894,7 +7904,7 @@ static int reg_screen(void) {
         && (g_bmode == BM_MENU || g_bmode == BM_COLL || g_bmode == BM_LIST || g_bmode == BM_ALCH || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
         g_reg.kind = g_rs_sel + 1; memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
-        g_jump.stage = 0; g_reg.nl = 0; g_reg.lk = g_reg.click_lk = -1;
+        g_jump.stage = 0; g_reg.nl = 0; g_reg.lk = g_reg.click_lk = -1; g_pop.on = 0;
     }
     return r = g_reg.kind;
 }
@@ -8014,7 +8024,7 @@ static uint16_t reg_trip(void) {
 /* Our keys (the game's none): Up / Down / Left / Right the grid (held: on and on), L / R
  * the kind before or after, B Back (pressed to the game until its hub is back). */
 static int reg_keys(uint16_t* keys) {
-    enum { K_A = 1, K_B = 2, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, K_R = 1 << 8, K_L = 1 << 9 };
+    enum { K_A = 1, K_B = 2, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, K_R = 1 << 8, K_L = 1 << 9, K_X = 1 << 10 };
     static uint16_t was; static int rep;
     if (!g_reg.kind || g_frame - g_reg.at > 2) { was = *keys; return 0; }
     uint16_t now = *keys, pr = now & ~was; was = now;
@@ -8023,14 +8033,32 @@ static int reg_keys(uint16_t* keys) {
         g_reg.exit++; int e = (g_reg.exit - 2) % 30; *keys = g_reg.exit >= 2 && e < 6 ? K_B : 0; return 1; }
     *keys = 0;
     if (g_reg.at0) { g_reg.at0 = 0; return 1; }                   /* (the A that opened it: not ours) */
-    if (g_reg.click_lk >= 0 || (g_reg.lk >= 0 && (pr & K_A))) {  /* a link followed: back to the hub, on to its page */
-        int i = g_reg.click_lk >= 0 ? g_reg.click_lk : g_reg.lk; g_reg.click_lk = -1;
-        if (i < g_reg.nl && g_reg.lnk[i].kind != g_reg.kind) {    /* (its page at once, at it; the game taken there under it: reg_trip()) */
-            g_jump.kind = g_reg.lnk[i].kind; g_jump.key = g_reg.lnk[i].key; g_jump.stage = 1; g_jump.moves = 0; g_jump.at = g_frame; g_jump.hub0 = g_jump.last = 0;
-            g_reg.kind = g_jump.kind; reg_count(); reg_goto(g_jump.key);
-            memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.lk = -1; g_reg.nl = 0; g_reg.click_cat = g_reg.click_sel = -1;
-            *keys = 0; return 1;
+    if (g_pop.on) {                                               /* the pop-up: its links, its page, closed */
+        g_rd.act = g_frame;
+        int i = g_reg.click_lk >= 0 ? g_reg.click_lk : (pr & K_A) && g_reg.lk >= 0 ? g_reg.lk : -1; g_reg.click_lk = -1;
+        if (i >= 0 && i < g_reg.nl) { g_pop.mon = g_reg.lnk[i].kind == RG_MON; g_pop.key = g_reg.lnk[i].key; g_reg.lk = 0; }   /* (the next one in it) */
+        else if (pr & K_X) {                                      /* (its page: at once, the game taken there under it, reg_trip()) */
+            int k = g_pop.mon ? RG_MON : reg_item_page((uint16_t)g_pop.key); g_pop.on = 0;
+            if (k && k != g_reg.kind) {
+                g_jump.kind = k; g_jump.key = g_pop.key; g_jump.stage = 1; g_jump.moves = 0; g_jump.at = g_frame; g_jump.hub0 = g_jump.last = 0;
+                g_reg.kind = k; reg_count(); memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame;
+            }
+            if (k) reg_goto(g_pop.key);
+            g_reg.lk = -1; g_reg.nl = 0; g_reg.click_cat = g_reg.click_sel = -1;
         }
+        else if ((pr & K_B) || g_pop.close) { g_pop.on = 0; g_reg.lk = -1; }
+        else if (g_reg.nl) {
+            if (g_reg.lk < 0) { if (pr & (K_UP | K_DOWN | K_LEFT | K_RIGHT)) g_reg.lk = 0; }
+            else if (pr & (K_UP | K_LEFT)) g_reg.lk = g_reg.lk > 0 ? g_reg.lk - 1 : g_reg.nl - 1;
+            else if (pr & (K_DOWN | K_RIGHT)) g_reg.lk = g_reg.lk + 1 < g_reg.nl ? g_reg.lk + 1 : 0;
+        }
+        g_pop.close = 0; g_reg.click_cat = g_reg.click_sel = -1; g_reg.click_pg = 0;
+        if (g_jump.stage) *keys = reg_trip(); else if (g_reg.kind == RG_MON) *keys = reg_drive();
+        return 1;
+    }
+    if (g_reg.click_lk >= 0 || (g_reg.lk >= 0 && (pr & K_A))) {  /* a link: its pop-up, over the page */
+        int i = g_reg.click_lk >= 0 ? g_reg.click_lk : g_reg.lk; g_reg.click_lk = -1;
+        if (i < g_reg.nl) { g_pop.on = 1; g_pop.mon = g_reg.lnk[i].kind == RG_MON; g_pop.key = g_reg.lnk[i].key; g_pop.close = 0; g_reg.lk = g_reg.click_lk >= 0 ? -1 : 0; g_rd.act = g_frame; *keys = 0; return 1; }
     }
     if (g_reg.lk >= 0) {                                          /* (the keys at the card's links: Up / Down another, B no more) */
         if (pr & K_B) g_reg.lk = -1;
@@ -8076,8 +8104,12 @@ static int reg_mouse(int mx, int my, int press) {
     if (C <= 0 || cw <= 0 || ch <= 0 || ww <= 0 || wh <= 0) return 1;
     float sc = fminf((float)ww / cw, (float)wh / ch), cx = ((float)mx - (ww - cw * sc) / 2) / sc, cy = ((float)my - (wh - ch * sc) / 2) / sc;
     float x = (cx - mid) / C + 966, y = (cy - oy) / C;
-    for (int i = 0; i < g_reg.nl; i++)                            /* (a link of the card) */
+    for (int i = 0; i < g_reg.nl; i++)                            /* (a link of the card, of the pop-up) */
         if (x >= g_reg.lnk[i].x && x < g_reg.lnk[i].x + g_reg.lnk[i].w && y >= g_reg.lnk[i].y && y < g_reg.lnk[i].y + g_reg.lnk[i].h) { g_reg.click_lk = i; return 1; }
+    if (g_pop.on) {                                               /* (the pop-up up: beside it closes it, nothing under it) */
+        if (x < g_pop.r[0] || x >= g_pop.r[0] + g_pop.r[2] || y < g_pop.r[1] || y >= g_pop.r[1] + g_pop.r[3]) g_pop.close = 1;
+        return 1;
+    }
     const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = K == RG_MON ? 54 : K == RG_WARD ? 84 : 100;
     if (x >= 236 && x <= 552 && y >= 222 && y < 222 + NC * RH) g_reg.click_cat = (int)((y - 222) / RH);   /* (a kind's row) */
     if (y >= 950 && y < 1030 && g_reg.n > COLS * ROWS) {          /* (the arrows under the grid) */
@@ -8101,7 +8133,7 @@ static int reg_item_page(uint16_t key) {
 static void reg_link(int kind, int key, float x, float y, float w, float h) {
     if (!kind || g_reg.nl >= 12) return;
     int i = g_reg.nl++; g_reg.lnk[i].kind = kind; g_reg.lnk[i].key = key; g_reg.lnk[i].x = x; g_reg.lnk[i].y = y; g_reg.lnk[i].w = w; g_reg.lnk[i].h = h;
-    if (g_reg.lk == i) {
+    if (g_reg.lk == i && (!g_pop.on || g_pop.drawing)) {
         const uint32_t G = 0xF2C335;
         pg_box(x, y, w, h, G, 0.14f); pg_box(x, y, w, 2.5f, G, 1); pg_box(x, y + h - 2.5f, w, 2.5f, G, 1); pg_box(x, y, 2.5f, h, G, 1); pg_box(x + w - 2.5f, y, 2.5f, h, G, 1);
     }
@@ -8114,6 +8146,7 @@ static const UiPic* reg_icon(uint16_t key) {
     for (int i = 0; i < N; i++) { if (c[i].key == key && c[i].p.px) { k = i; break; } if (c[i].used < c[old].used) old = i; }
     if (k < 0) {
         k = old; c[k].key = key;
+        g_romdata_upscale = gl_xbr;                              /* (its pixels smoothed as the game's 2D, made bigger) */
         if (!romdata_item_icon(key, c[k].px, REG_ICON)) { c[k].p.px = NULL; c[k].used = g_frame; return NULL; }
         c[k].p.px = c[k].px; c[k].p.w = c[k].p.h = REG_ICON; c[k].p.tried = 1;
     }
@@ -8494,6 +8527,143 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         }
         if (got && !k) pg_text(RX + 28, by + 118, 26, GREY, 0, NONE[lg]);
     }
+    if (g_pop.on) {                                               /* a link's pop-up, over the page (its mockups: popup-monstre, popup-objet) */
+        g_reg.nl = 0; g_pop.drawing = 1;                          /* (the page's links not, its own) */
+        static const char* const SEEI[5] = { "See the item", "Voir l'objet", "Gegenstand ansehen", "Vedi l'oggetto", "Ver el objeto" };
+        static const char* const SEEM[5] = { "See the monster", "Voir le monstre", "Monster ansehen", "Vedi il mostro", "Ver el monstruo" };
+        static const char* const OPENP[5] = { "Open its page", "Ouvrir la page", "Seite \xC3\xB6" "ffnen", "Apri la pagina", "Abrir la p\xC3\xA1gina" };
+        static const char* const CLOSE[5] = { "Close", "Fermer", "Schlie\xC3\x9F" "en", "Chiudi", "Cerrar" };
+        static const char* const CHO[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
+        static const char* const ITL[5] = { "Item list", "Liste d'objets", "Gegenst\xC3\xA4nde", "Lista oggetti", "Lista de objetos" };
+        static const char* const WRD[5] = { "Wardrobe", "Armoire", "Kleiderschrank", "Guardaroba", "Armario" };
+        static const char* const CRN[2][5] = { { "common", "courant", "h\xC3\xA4ufig", "comune", "com\xC3\xBAn" }, { "rare", "rare", "selten", "raro", "raro" } };
+        const float X0 = 476, Y0 = 150, PW = 980;
+        float PH = 0, yb;                                         /* (its height: what it holds) */
+        pg_box(0, 0, 1932, 1152 + g_pg_ext, 0x000000, 0.55f);    /* (the page under it, darker; round it, the window's rest the same: gl_render's mode 60) */
+        {   float px0 = mid - 966 * C, px1 = mid + 966 * C, py0 = oy, py1 = oy + (1152 + g_pg_ext) * C;
+            const float E = 4 * (v->cw + v->ch);                  /* (past the canvas too: the field drawn round it, the window's edges) */
+            set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 60, 0, 0, 1), -E, -E, px0 + E, 3 * E);
+            set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 60, 0, 0, 1), px1, -E, E, 3 * E);
+            set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 60, 0, 0, 1), px0, -E, px1 - px0, py0 + E);
+            set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 60, 0, 0, 1), px0, py1, px1 - px0, E);
+        }
+        int nlinks = 0; char b[96];
+        if (g_pop.mon) {
+            int data = g_pop.key, fam = -1, ent = -1;
+            for (int c = 0; c < 14 && ent < 0; c++) { int idx[64], n = romdata_monsters(c, idx, 64); for (int i = 0; i < n; i++) { int d = 0; romdata_monster(idx[i], NULL, &d, NULL, 0); if (d == data) { ent = idx[i]; fam = c; break; } } }
+            int xp = 0, gd = 0, g1 = 0, g2 = 0; uint16_t ck = 0, rk = 0; char mn[40] = "???";
+            if (ent >= 0) { romdata_monster(ent, NULL, NULL, mn, sizeof mn); romdata_monster_stats(ent, &xp, &gd, &ck, &rk); }
+            int dn = reg_defeats(data, &g1, &g2);
+            PH = 760; yb = Y0 + PH;
+            pg_box(X0, Y0, PW, PH, 0x101116, 0.94f);
+            pg_box(X0, Y0, PW, 8, 0xD6AA46, 1); pg_box(X0, Y0 + PH - 3, PW, 3, 0x8A8A8A, 1); pg_box(X0, Y0, 3, PH, 0x8A8A8A, 1); pg_box(X0 + PW - 3, Y0, 3, PH, 0x8A8A8A, 1);
+            pg_box(X0 + 30, Y0 + 40, 240, 240, 0x5A78C8, 0.16f);
+            const UiPic* th = reg_thumb(data); if (th) pg_pic(th, X0 + 40, Y0 + 50, 220, 220);
+            pg_text(X0 + 300, Y0 + 80, 50, WHITE, 0, dn ? mn : "???");
+            snprintf(b, sizeof b, "n\xC2\xB0 %03d \xC2\xB7 %s", data, fam >= 0 ? FAM[fam][lg] : ""); pg_text(X0 + 302, Y0 + 130, 28, LABEL, 0, b);
+            static const char* const XPL2[5] = { "EXP", "Exp.", "EP", "Esp.", "Exp." };
+            static const char* const GDL2[5] = { "Gold", "Or", "Gold", "Oro", "Oro" };
+            const char* lab[3] = { XPL2[lg], GDL2[lg], DEF[lg] }; int val[3] = { xp, gd, dn };
+            for (int i = 0; i < 3; i++) {
+                float bx = X0 + 300 + i * 210;
+                pg_box(bx, Y0 + 170, 190, 100, 0xFFFFFF, 0.07f);
+                pg_text(bx + 95, Y0 + 198, 24, LABEL, 1, lab[i]); snprintf(b, sizeof b, "%d", val[i]); pg_text(bx + 95, Y0 + 240, 36, WHITE, 1, b);
+            }
+            pg_box(X0 + 20, Y0 + 305, PW - 40, 1.5f, LINE, 1);
+            char md[600]; if (dn && romdata_monster_desc(data, md, sizeof md)) reg_wrap(md, 30, PW - 80, X0 + 40, Y0 + 345, 44, WHITE, 3);
+            pg_box(X0 + 20, Y0 + 470, PW - 40, 1.5f, LINE, 1);
+            pg_text(X0 + 40, Y0 + 505, 28, LABEL, 0, LOOT[lg]);
+            uint16_t dk[2] = { ck, rk }; int dc[2] = { g1, g2 };
+            for (int i = 0; i < 2; i++) {
+                float ry = Y0 + 560 + 62 * i;
+                if (!dk[i] || dk[i] == 0xFFFF) continue;
+                int shown = dn && (i == 0 || dc[i] > 0);
+                if (shown) { reg_link(reg_item_page(dk[i]), dk[i], X0 + 28, ry - 28, PW - 56, 56); nlinks++; }
+                const UiPic* ic = shown ? reg_icon(dk[i]) : NULL; if (ic) pg_pic(ic, X0 + 44, ry - 22, 44, 44);
+                const char* inm = shown ? romdata_item_name(dk[i]) : NULL; char i2[64]; snprintf(i2, sizeof i2, "%s", inm ? inm : "???"); if (i2[0] >= 'a' && i2[0] <= 'z') i2[0] -= 32;
+                pg_text(X0 + 104, ry, 30, shown ? WHITE : GREY, 0, i2);
+                snprintf(b, sizeof b, "%s \xC3\x97%d", CRN[i][lg], dc[i]); pg_text(X0 + PW - 44, ry, 26, i ? GOLD : LABEL, 2, b);
+            }
+        } else {
+            uint16_t ik = (uint16_t)g_pop.key; int page = reg_item_page(ik), cat = -1, num = 0;
+            for (int c = 0; c < (page == RG_WARD ? 8 : 6) && cat < 0; c++) {   /* (its kind and number, as its page counts them) */
+                uint16_t kk[REG_MAXK]; int n = page == RG_WARD ? romdata_wardrobe(c, kk, REG_MAXK) : romdata_items(c, kk, REG_MAXK);
+                for (int i = 0; i < n; i++) if (kk[i] == ik) { cat = c; num = i + 1; break; }
+            }
+            int found = page ? reg_item_found(ik, page) : 0;
+            const char* inm = romdata_item_name(ik); char nm[64]; snprintf(nm, sizeof nm, "%s", inm ? inm : "?"); if (nm[0] >= 'a' && nm[0] <= 'z') nm[0] -= 32;
+            char ds[600] = ""; romdata_item_desc(ik, ds, sizeof ds);
+            int16_t st2[EQ_N]; uint16_t jb = 0; int sl = -1; memset(st2, 0, sizeof st2);
+            if (page == RG_WARD) romdata_equip(ik, &sl, st2, &jb);
+            static const int ORD[EQ_N] = { EQ_ATK, EQ_DEF, EQ_MIGHT, EQ_MEND, EQ_AGI, EQ_DEX, EQ_HP, EQ_MP, EQ_BLOCK };
+            int nb = 0; for (int i = 0; i < EQ_N; i++) nb += st2[ORD[i]] != 0;
+            int dd[12], nd = romdata_item_droppers(ik, dd, 12), seenm[12], drows = nd ? 1 : 0; char dn[12][48];
+            {   float x2 = X0 + 40;                               /* (its droppers' names, and how many rows they take) */
+                for (int i = 0; i < nd; i++) {
+                    snprintf(dn[i], sizeof dn[i], "???"); seenm[i] = reg_defeats(dd[i], NULL, NULL) > 0;
+                    if (seenm[i]) for (int c = 0; c < 14; c++) { int idx[64], n = romdata_monsters(c, idx, 64); for (int j = 0; j < n; j++) { int dt = 0; romdata_monster(idx[j], NULL, &dt, NULL, 0); if (dt == dd[i]) { romdata_monster(idx[j], NULL, NULL, dn[i], sizeof dn[i]); c = 14; break; } } }
+                    float w = pg_width(26, dn[i]) + 32;
+                    if (x2 + w > X0 + PW - 40) { x2 = X0 + 40; drows++; }
+                    x2 += w + 12;
+                }
+            }
+            float y = Y0 + 290;                                   /* (under its name and description) */
+            float yBon = y, yDrop = 0, yPrice = 0;
+            if (page == RG_WARD && found) y += 70 + 48 * ((nb + 1) / 2 > 0 ? (nb + 1) / 2 : 1) + 20;
+            if (nd) { yDrop = y; y += 70 + 60 * drows + 10; }
+            int price = 0; if (page == RG_ITEMS) romdata_item_bit(ik, &price);
+            if (price) { yPrice = y; y += 80; }
+            PH = y - Y0 + 100; yb = Y0 + PH;
+            pg_box(X0, Y0, PW, PH, 0x101116, 0.94f);
+            pg_box(X0, Y0, PW, 8, 0xD6AA46, 1); pg_box(X0, Y0 + PH - 3, PW, 3, 0x8A8A8A, 1); pg_box(X0, Y0, 3, PH, 0x8A8A8A, 1); pg_box(X0 + PW - 3, Y0, 3, PH, 0x8A8A8A, 1);
+            pg_box(X0 + 30, Y0 + 40, 200, 200, 0x5A78C8, 0.16f);
+            const UiPic* ic = found ? reg_icon(ik) : NULL; if (ic) pg_pic(ic, X0 + 50, Y0 + 60, 160, 160);
+            float fs = 50; while (fs > 30 && pg_width(fs, found ? nm : "???") > PW - 300) fs -= 2;
+            pg_text(X0 + 260, Y0 + 85, fs, WHITE, 0, found ? nm : "???");
+            snprintf(b, sizeof b, "%s \xC2\xB7 %s \xC2\xB7 n\xC2\xB0 %03d \xC2\xB7 %s", page == RG_WARD ? WRD[lg] : ITL[lg], cat < 0 ? "" : page == RG_WARD ? WKIND[cat][lg] : IKIND[cat][lg], num, found ? GOT[lg] : NOT[lg]);
+            pg_text(X0 + 262, Y0 + 135, 26, LABEL, 0, b);
+            if (found) reg_wrap(ds, 28, PW - 300, X0 + 262, Y0 + 185, 38, WHITE, 3);
+            if (page == RG_WARD && found) {
+                pg_box(X0 + 20, yBon, PW - 40, 1.5f, LINE, 1); pg_text(X0 + 40, yBon + 35, 28, LABEL, 0, BON[lg]);
+                int k = 0;
+                for (int i = 0; i < EQ_N; i++) {
+                    int s2 = ORD[i]; if (!st2[s2]) continue;
+                    if (s2 == EQ_BLOCK) snprintf(b, sizeof b, "%+d %%", st2[s2] / 10); else snprintf(b, sizeof b, "%+d", st2[s2]);
+                    float x = X0 + 40 + (k % 2) * (PW / 2 - 20), yy = yBon + 85 + 48 * (k / 2);
+                    pg_text(x, yy, 28, WHITE, 0, HEAD[s2][lg]); pg_text(x + PW / 2 - 80, yy, 28, st2[s2] > 0 ? GREEN : 0xFF6868, 2, b);
+                    k++;
+                }
+                if (!k) pg_text(X0 + 40, yBon + 85, 28, GREY, 0, NONE[lg]);
+            }
+            if (nd) {
+                pg_box(X0 + 20, yDrop, PW - 40, 1.5f, LINE, 1); pg_text(X0 + 40, yDrop + 35, 28, LABEL, 0, DROPBY[lg]);
+                float x2 = X0 + 40, y2 = yDrop + 90;
+                for (int i = 0; i < nd; i++) {
+                    const char* t = dn[i]; int seen = seenm[i];
+                    float w = pg_width(26, t) + 32;
+                    if (x2 + w > X0 + PW - 40) { x2 = X0 + 40; y2 += 60; }
+                    if (seen) { reg_link(RG_MON, dd[i], x2 - 4, y2 - 26, w + 8, 52); nlinks++; }
+                    pg_box(x2, y2 - 22, w, 44, seen ? 0x287840 : 0xFFFFFF, seen ? 0.65f : 0.06f); pg_text(x2 + w / 2, y2, 26, seen ? WHITE : GREY, 1, t);
+                    x2 += w + 12;
+                }
+            }
+            if (price) { pg_box(X0 + 20, yPrice, PW - 40, 1.5f, LINE, 1); pg_text(X0 + 40, yPrice + 45, 28, LABEL, 0, PRICE[lg]); snprintf(b, sizeof b, "%d G", price); pg_text(X0 + PW - 44, yPrice + 45, 30, GOLD, 2, b); }
+        }
+        g_pop.r[0] = X0; g_pop.r[1] = Y0; g_pop.r[2] = PW; g_pop.r[3] = PH;
+        {   /* its keys, in it (the page's own bar under the dark) */
+            pg_box(X0 + 20, yb - 80, PW - 40, 1.5f, LINE, 1);
+            float x = X0 + 30, cy = yb - 40;
+            int acts[4][2] = { { CA_UP, CA_DOWN }, { CA_A, -1 }, { CA_X, -1 }, { CA_B, -1 } };
+            const char* what[4] = { CHO[lg], g_pop.mon ? SEEI[lg] : SEEM[lg], OPENP[lg], CLOSE[lg] };
+            for (int i = 0; i < 4; i++) {
+                if (i < 2 && !nlinks) continue;
+                for (int j = 0; j < 2 && acts[i][j] >= 0; j++) x += pg_key(x, cy, acts[i][j]) + 6;
+                pg_text(x + 6, cy, 26, WHITE, 0, what[i]); x += pg_width(26, what[i]) + 36;
+            }
+        }
+        if (g_reg.lk >= g_reg.nl) g_reg.lk = g_reg.nl ? 0 : -1;
+        g_pop.drawing = 0;
+    }
     #undef KNAME
     {   static const char* const ch[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
         static const char* const ty[5] = { "Kind", "Type", "Art", "Tipo", "Tipo" };
@@ -8501,7 +8671,8 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         static const char* const sh[5] = { "See", "Voir", "Ansehen", "Vedi", "Ver" };
         static const char* const op[5] = { "Open", "Ouvrir", "Ã" "ffnen", "Apri", "Abrir" };
         static const char* const cl[5] = { "Cancel", "Annuler", "Abbrechen", "Annulla", "Cancelar" };
-        if (g_reg.lk >= 0) { PgKey k[3] = { { { CA_UP, CA_DOWN }, ch[lg] }, { { CA_A, -1 }, op[lg] }, { { CA_B, -1 }, cl[lg] } }; pg_keybar(v, C, mid, oy, 190, 1056, k, 3, 26); }
+        if (g_pop.on) ;
+        else if (g_reg.lk >= 0) { PgKey k[3] = { { { CA_UP, CA_DOWN }, ch[lg] }, { { CA_A, -1 }, op[lg] }, { { CA_B, -1 }, cl[lg] } }; pg_keybar(v, C, mid, oy, 190, 1056, k, 3, 26); }
         else if (g_reg.nl) { PgKey k[4] = { { { CA_UP, CA_DOWN }, ch[lg] }, { { CA_L, CA_R }, ty[lg] }, { { CA_A, -1 }, sh[lg] }, { { CA_B, -1 }, bk[lg] } }; pg_keybar(v, C, mid, oy, 190, 1056, k, 4, 26); }
         else { PgKey k[3] = { { { CA_UP, CA_DOWN }, ch[lg] }, { { CA_L, CA_R }, ty[lg] }, { { CA_B, -1 }, bk[lg] } }; pg_keybar(v, C, mid, oy, 190, 1056, k, 3, 26); }
     }

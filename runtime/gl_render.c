@@ -627,6 +627,7 @@ static const char* FS_COPY =
     "    float hand = max(smoothstep(0.36, 0.44, sat), step(0.9, r.r) * step(0.85, r.g) * step(r.b, 0.75));\n"   /* (its golds and browns are strong colours, its shine a pale yellow: not a beige or pink behind it (the title's), nor a greyish one) */
     "    float a = smoothstep(0.08, 0.13, r.r - r.b) * step(r.b, r.g + 0.02) * step(r.g, r.r + 0.02) * smoothstep(0.1, 0.16, r.r) * hand * c.a; o_color = vec4(r * a, a); return; }\n"
     "  if (u_mode == 21) { o_color = vec4(0.98, 0.78, 0.16, 1.0) * 0.16; return; }\n"   /* (a chosen line lit, gold, faint) */
+    "  if (u_mode == 60) { o_color = vec4(0.0, 0.0, 0.0, 0.55); return; }\n"   /* (a pop-up's veil over the rest of the window: dark, see-through) */
     "  if (u_mode == 22) { o_color = vec4(0.0); return; }\n"   /* (nothing: a touchable place only) */
     "  if (u_mode == 20) { vec3 r = c.rgb / max(c.a, 0.001);\n"   /* (signs on a book's brown panel (73, 56, 24 to 93, 73, 44): the panel see-through) */
     "    float p = step(r.b, r.g) * step(r.g, r.r) * smoothstep(0.24, 0.26, r.r) * smoothstep(0.41, 0.39, r.r) * smoothstep(0.15, 0.17, r.g) * smoothstep(0.32, 0.3, r.g) * smoothstep(0.2, 0.18, r.b) * smoothstep(0.06, 0.08, r.r - r.b) * smoothstep(0.03, 0.05, r.b);\n"   /* (the panel has some blue: a sign's own dark brown (89, 56, 0) kept) */
@@ -1089,6 +1090,9 @@ static void xbr_upscale(const uint8_t* src, int w, int h, int f, uint8_t* dst, i
         }
 #undef XP
 }
+
+/* a small picture made bigger the same way (its sides its own texels): our pages' item icons */
+void gl_xbr(const uint8_t* src, int w, int h, int f, uint8_t* dst) { xbr_upscale(src, w, h, f, dst, 1); }
 
 /* ---------------------------------------------------------------- HD texture packs
  * Each texture the game uses is known by a name made from what it looks like

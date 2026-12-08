@@ -2251,6 +2251,7 @@ static uint16_t g_shop_sel_key;
 uint16_t mapmarks_shop_key(void) { return g_shop_sel_key; }
 /* An item's icon, size x size, its pixels as they are (each the icon's under it), straight
  * RGBA (0 see-through): 1 drawn. For our pages' pictures (pg_pic). */
+void (*g_romdata_upscale)(const uint8_t* src, int w, int h, int f, uint8_t* dst);   /* (the OpenGL front end's xBR, gl_xbr; none: pixels as they are) */
 int romdata_item_icon(uint16_t key, uint8_t* rgba, int size) {
     char c, path[32]; int num;
     memset(rgba, 0, (size_t)size * size * 4);
@@ -2279,15 +2280,50 @@ int romdata_item_icon(uint16_t key, uint8_t* rgba, int size) {
     if (ncol > 16) ncol = 16;
     if (p + ncol * 2 > n) return 0;
     int M = W > H ? W : H, ox = (M - W) / 2, oy = (M - H) / 2;   /* (square, centred) */
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++) {
-            int u = x * M / size - ox, v = y * M / size - oy;
-            if (u < 0 || v < 0 || u >= W || v >= H) continue;
+    static uint8_t nat[64 * 64 * 4];                              /* its own pixels, square */
+    memset(nat, 0, sizeof nat);
+    for (int v = 0; v < H; v++)
+        for (int u = 0; u < W; u++) {
             int i = idx[v * 64 + u];
             if (!i || (uint32_t)i >= ncol) continue;
-            uint16_t col = le16(b + p + 2 * i); uint8_t* o = &rgba[(y * size + x) * 4];
+            uint16_t col = le16(b + p + 2 * i); uint8_t* o = &nat[((v + oy) * M + u + ox) * 4];
             o[0] = (uint8_t)((col & 31) * 255 / 31); o[1] = (uint8_t)(((col >> 5) & 31) * 255 / 31); o[2] = (uint8_t)(((col >> 10) & 31) * 255 / 31); o[3] = 255;
         }
+    if (size < 2 * M) {                                           /* (small: its pixels as they are) */
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) memcpy(&rgba[(y * size + x) * 4], &nat[((y * M / size) * M + x * M / size) * 4], 4);
+        return 1;
+    }
+    /* bigger: smoothed as the game's 2D (xBR's corner rule, gl_xbr), its see-through edges
+     * taking the colours beside them first (no dark rim), then brought to its size */
+    for (int k = 0; k < M * M; k++) {
+        uint8_t* o = &nat[k * 4]; if (o[3]) continue;
+        int x = k % M, y = k / M, r = 0, g = 0, bl = 0, n2 = 0;
+        for (int d = 0; d < 4; d++) {
+            int xx = x + (d == 0) - (d == 1), yy = y + (d == 2) - (d == 3);
+            if (xx < 0 || yy < 0 || xx >= M || yy >= M) continue;
+            const uint8_t* q = &nat[(yy * M + xx) * 4]; if (q[3] != 255) continue;
+            r += q[0]; g += q[1]; bl += q[2]; n2++;
+        }
+        if (n2) { o[0] = (uint8_t)(r / n2); o[1] = (uint8_t)(g / n2); o[2] = (uint8_t)(bl / n2); }
+    }
+    int f = (size + M - 1) / M; if (f > 8) f = 8;
+    int B = M * f;
+    uint8_t* big = malloc((size_t)B * B * 4); if (!big) return 0;
+    if (g_romdata_upscale) g_romdata_upscale(nat, M, M, f, big);
+    else for (int k = 0; k < B * B; k++) memcpy(&big[k * 4], &nat[(((k / B) / f) * M + (k % B) / f) * 4], 4);
+    for (int y = 0; y < size; y++)                                /* (each pixel the average of its part, by alpha) */
+        for (int x = 0; x < size; x++) {
+            int x0 = x * B / size, x1 = (x + 1) * B / size, y0 = y * B / size, y1 = (y + 1) * B / size;
+            if (x1 <= x0) x1 = x0 + 1; if (y1 <= y0) y1 = y0 + 1;
+            float r = 0, g = 0, bl = 0, a = 0; int cnt = 0;
+            for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++) {
+                const uint8_t* q = &big[((size_t)yy * B + xx) * 4]; float al = q[3] / 255.0f;
+                r += q[0] * al; g += q[1] * al; bl += q[2] * al; a += al; cnt++;
+            }
+            uint8_t* o = &rgba[(y * size + x) * 4];
+            if (a > 0) { o[0] = (uint8_t)(r / a); o[1] = (uint8_t)(g / a); o[2] = (uint8_t)(bl / a); o[3] = (uint8_t)(a / cnt * 255 + 0.5f); }
+        }
+    free(big);
     return 1;
 }
 
