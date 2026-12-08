@@ -250,7 +250,6 @@ static int g_xm_info[4], g_xm_isep[4], g_xm_nisep;               /* a window rig
 static int g_xm_hold;                                             /* ...kept between two windows (xmenu_update()): their lines inside it not drawn */
 static int g_xm_msg[4];                                           /* ...a message under it: its words' box, x, y, w, h (w 0: none) */
 static int g_xm_msg_top;                                          /* ...its window's top line (the kept window's lines and band stop above it) */
-static int g_xm_msg_x[2];                                         /* ...its window's left and right lines (its width: the message's box, not its words as they type out) */
 static int g_xm_word[4][4], g_xm_nword;                           /* ...the path: the menus' names before, and its own */
 static int g_xm_free, g_xm_nf, g_xm_fwin[8][5], g_xm_fsep[8][3];  /* windows round it (a spell's cost, its help...): all where the game has them (x0 y0 x1 y1 greyed; its lines inside) */
 static float g_xm_rect[4];                                        /* ...where it was put this frame (canvas), w 0: not drawn */
@@ -6117,7 +6116,7 @@ static void xmenu_update(int a_on_top) {
             bag_word(px, x0 + 2, y0 + 2, x1 - 1, y1, box);         /* (its words) */
             if (!box[2] && g_hdtext_on) hd_word(g_hdtext_mask[0], x0 + 2, y0 + 2, x1 - 1, y1, box);   /* (the HD text on: its words in its mask) */
             if (!box[2]) { empty = 1; continue; }                  /* (opened, its words not out yet) */
-            g_xm_msg_top = y0; g_xm_msg_x[0] = x0; g_xm_msg_x[1] = x1;
+            g_xm_msg_top = y0;
             g_xm_msg[0] = box[0]; g_xm_msg[1] = box[1]; g_xm_msg[2] = box[2]; g_xm_msg[3] = box[3];
         }
         #undef MGREY
@@ -8068,12 +8067,11 @@ static void xmenu_pieces(GlPresent* v) {
     }
     if (g_xm_msg[2]) {                                           /* the message: a window of the style under it, as wide as its words */
         const int* m = g_xm_msg;
-        float mw = fminf((float)(g_xm_msg_x[1] - g_xm_msg_x[0] + 1), v->cw - 8), mh = m[3] + 10.0f, mx = floorf((v->cw - mw) / 2), my = fmaxf(wy + hw + 6, (float)m[1] - 6);   /* (as wide as its window on the DS, its words from its left: not growing as they type out) */
-        if (mw < m[2] + 16.0f) mw = m[2] + 16.0f;
+        float mw = m[2] + 16.0f, mh = m[3] + 10.0f, mx = floorf((v->cw - mw) / 2), my = fmaxf(wy + h + 6, (float)m[1] - 6);
         if (g_xm_info[2]) my = fmaxf(my, g_xm_info[3] + oy + 1 + 4);   /* (under the window under it too: who, their HP) */
         if (my + mh > 190) my = 190 - mh;
         XM_WIN(mx, my, mw, mh);
-        bestiary_piece(v, 3, m[0], m[1], m[2], m[3], 3, mx + 8 + (float)(m[0] - g_xm_msg_x[0] - 8 > 0 ? m[0] - g_xm_msg_x[0] - 8 : 0), my + 5, 1);
+        bestiary_piece(v, 3, m[0], m[1], m[2], m[3], 3, mx + 8, my + 5, 1);
     }
     if (!g_xm_free && !xm_asked()) path_pieces(v);               /* (the X menu's path; not over someone's list, Patty's) */
     #undef XM_WIN
