@@ -174,6 +174,7 @@ int montag_frame(float s, MontagTag* out) {
         if (!g_pic[i].pic) continue;
         float top = gpu3d_track_top(t);
         float head = top > -1.5f ? top : sy[t] + 0.45f;                               /* (its head not seen yet: a little above where it stands) */
+        {   float ct, cb; if (gpu3d_track_cursor(t, &ct, &cb) && ct > head) head = ct + 0.02f; }   /* (the target arrow over it: the tag over the arrow, not under it) */
         static float hs[N]; static uint64_t hs_at[N];                                  /* (smoothed: arms waving, a breath, the tag stays put) */
         if (g_frame - hs_at[i] > 10) hs[i] = head; else hs[i] += (head - hs[i]) * 0.12f;
         hs_at[i] = g_frame; head = hs[i];
