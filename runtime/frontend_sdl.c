@@ -6192,8 +6192,12 @@ static void menu_icons_update(void) {
         float x0 = bag_x0(cw), wy = BAG_WY1 + 5;
         path_set(x0 + 1, 13, (const int (*)[4])g_bag_word, 3);
         for (int i = 0; i < g_path_n; i++) { chev[2 * i] = g_path_chev[2 * i] - X0; chev[2 * i + 1] = g_path_chev[2 * i + 1]; }
+        char desc[600]; desc[0] = 0;                                 /* (the game's card not there yet (fading in): the item's description from the ROM) */
+        if (g_bag_ink[1] < g_bag_ink[0] && g_bag_sel >= 0 && g_bag_sel < g_bag_keys_n && g_bag_keys[g_bag_sel] != 0xFFFF && !g_bag_hold)
+            romdata_item_desc(g_bag_keys[g_bag_sel], desc, sizeof desc);
+        mapmarks_bag_desc(desc, x0 - X0 + 6 + BAG_BIG + 6, wy + BAG_DH / 2, 68.0f, 9.0f);   /* (the card's width and letters: its 110 pixels at 0.6) */
         changed = mapmarks_bag(g_bag_keys, g_bag_keys_n, x0 - X0 + 7, bag_my(BAG_LY) + (BAG_DY * BAG_K - BAG_IC) / 2 + 0.5f, BAG_DY * BAG_K, BAG_IC, g_bag_sel,
-                               x0 - X0 + 6, wy + (BAG_DH - BAG_BIG) / 2, g_bag_ink[1] >= g_bag_ink[0] ? BAG_BIG : 0,
+                               x0 - X0 + 6, wy + (BAG_DH - BAG_BIG) / 2, g_bag_ink[1] >= g_bag_ink[0] || desc[0] ? BAG_BIG : 0,
                                T("Menu"), g_path_x[0] - X0, g_path_y, PATH_H, chev, g_path_n, 5.0f, &rgba);
     } else if (g_ca_at && g_frame - g_ca_at <= 2) {               /* Attributes: the equipment's icons (the character shown's) */
         uint16_t keys[8];
@@ -6206,6 +6210,7 @@ static void menu_icons_update(void) {
             int any = 0; for (int i = 0; i < 8; i++) any += keys[i] != 0xFFFF;
             if (any) { memcpy(good, keys, sizeof good); have = 1; } else if (have) memcpy(keys, good, sizeof keys);
         }
+        mapmarks_bag_desc(NULL, 0, 0, 0, 0);
         changed = mapmarks_bag(keys, 8, g_ca_ic[0], g_ca_ic[1], g_ca_ic[2], g_ca_ic[3], -1, 0, 0, 0, "", 0, 0, 0, chev, 0, 0, &rgba);
         if (g_frame % 6 == 0) changed = 1;                         /* (sent again ten times a second: never lost to another screen's clearing them) */
     } else if (g_xmenu && !g_xm_free && !xm_asked()) {           /* (its windows all where they are: no path, the menus behind shown; someone's list (Patty's): none either) */
