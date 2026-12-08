@@ -32,6 +32,18 @@ uint64_t time_cycles(void) {
     return (g_frame * LINES_PER_FRAME + g_vcount) * (uint64_t)CYCLES_PER_LINE + g_subline;
 }
 
+/* The ARM7's own time: the ARM9's, less the time it was held (arm7_hold());
+ * still while held. Its timers count by it, so its sound comes out at its
+ * own pace while the ARM9 runs ahead. */
+static uint64_t g_arm7_lag, g_arm7_stop;
+static uint64_t core_time(const Core* k) { return k->id == 0 ? time_cycles() : g_arm7_hold ? g_arm7_stop : time_cycles() - g_arm7_lag; }
+void arm7_hold(int h) {
+    h = h != 0;
+    if (h == g_arm7_hold) return;
+    if (h) g_arm7_stop = time_cycles() - g_arm7_lag; else g_arm7_lag = time_cycles() - g_arm7_stop;
+    g_arm7_hold = h;
+}
+
 void irq_raise(Core* k, int bit) { k->iflags |= 1u << bit; }
 
 /* ---------------------------------------------------------------- timers */
@@ -62,7 +74,7 @@ static void timer_check(Core* k, int n, uint64_t now) {
 }
 
 uint16_t timer_read(Core* k, int n) {
-    uint64_t now = time_cycles();
+    uint64_t now = core_time(k);
     timer_check(k, n, now);
     uint16_t v; timer_overflows(k, n, now, &v); return v;
 }
@@ -72,15 +84,15 @@ void timer_write(Core* k, int n, uint32_t off, uint32_t val, int size) {
     static int tlog = -1; if (tlog < 0) tlog = getenv("DQIX_TLOG") != NULL;
     if (tlog && k->id == 0 && n == 1)
         LOG_WARN("tm1 write off %u val %08x size %d (ctl %04x reload %04x, now %llu, if %08x ie %08x ime %u)\n", off, val, size, t->ctl, t->reload,
-                 (unsigned long long)time_cycles(), k->iflags, k->ie, k->ime);
-    timer_check(k, n, time_cycles());
-    for (int m = n + 1; m < 4 && (k->timer[m].ctl & 4); m++) timer_check(k, m, time_cycles());
+                 (unsigned long long)core_time(k), k->iflags, k->ie, k->ime);
+    timer_check(k, n, core_time(k));
+    for (int m = n + 1; m < 4 && (k->timer[m].ctl & 4); m++) timer_check(k, m, core_time(k));
     if (off == 0) {
         uint16_t nr = (uint16_t)val;
         if ((t->ctl & 0x80) && !((t->ctl & 4) && n > 0) && nr != t->reload) {
             /* running: keep the current count, continue with the new period
              * (hardware applies the reload at the next overflow) */
-            uint64_t now = time_cycles();
+            uint64_t now = core_time(k);
             uint16_t c; timer_overflows(k, n, now, &c);
             uint64_t into = c >= nr ? (uint64_t)(c - nr) : 0;
             t->reload = nr;
@@ -92,7 +104,7 @@ void timer_write(Core* k, int n, uint32_t off, uint32_t val, int size) {
     if (off == 2) ctl = (uint16_t)val;
     else if (size == 4) ctl = (uint16_t)(val >> 16);
     else return;
-    uint64_t now = time_cycles();
+    uint64_t now = core_time(k);
     if (!(t->ctl & 0x80) && (ctl & 0x80)) {
         t->ctl = ctl;
         t->start = ((ctl & 4) && n > 0) ? timer_overflows(k, n - 1, now, NULL) : now;
@@ -105,7 +117,7 @@ void timer_write(Core* k, int n, uint32_t off, uint32_t val, int size) {
 }
 
 static void timers_update(Core* k) {
-    uint64_t now = time_cycles();
+    uint64_t now = core_time(k);
     for (int n = 0; n < 4; n++) {
         if (!(k->timer[n].ctl & 0x80)) continue;
         uint64_t o = timer_overflows(k, n, now, NULL);
@@ -191,10 +203,9 @@ void time_advance_lines(uint32_t lines) {
         else if (g_vcount == 192) { gpu_frame_done(); gpu3d_vblank(); frontend_frame(); input_update(); }
         else if (g_vcount == 215) gpu3d_render_start();
         line_events(&g_c9);
-        line_events(&g_c7);
+        if (!g_arm7_hold) line_events(&g_c7);   /* (held: the ARM7's time, its sound with it, doesn't go on) */
         timers_update(&g_c9);
-        timers_update(&g_c7);
-        sound_advance(CYCLES_PER_LINE);
+        if (!g_arm7_hold) { timers_update(&g_c7); sound_advance(CYCLES_PER_LINE); }
         wifi_advance(CYCLES_PER_LINE);
         arm7_run();
     }

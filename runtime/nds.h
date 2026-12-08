@@ -202,6 +202,8 @@ uint32_t ipc_fifo_recv(Core* k);
 /* ---- the ARM7 as a second CPU ---- */
 void arm7_boot(void);
 void arm7_run(void);                     /* ARM9 side: let the ARM7 run until it waits */
+extern int g_arm7_hold;                  /* the ARM7 (its time, its timers, its sound) held: the ARM9 running ahead, the music at its own pace */
+void arm7_hold(int h);                   /* the frontend: hold it (or let it go on) from now */
 void arm7_yield(void);                   /* ARM7 side: give control back to the ARM9 */
 int  arm7_is_running(void);
 

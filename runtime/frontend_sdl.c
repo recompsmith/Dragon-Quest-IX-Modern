@@ -8038,6 +8038,18 @@ static uint16_t reg_drive(void) {
     g_rd.key = k; g_rd.step = 6; g_rd.gap = ni / 16 != i / 16 ? 26 : 12; g_rd.pos = ni; g_rd.at = g_frame;
     return 0;
 }
+/* The game under our page on its way somewhere (its list moving to the monster
+ * chosen, or round the pictures missing; a link's trip): it may run ahead, its
+ * picture unseen meanwhile. Not once the monster chosen is there, its 3D shown. */
+static int reg_busy(void) {
+    if (!reg_screen()) return 0;
+    if (g_jump.stage) return 1;
+    if (g_reg.kind != RG_MON) return 0;
+    if (!g_rd.inlist) return g_rd.apulse < 5;
+    if (g_bm_wait || g_frame - g_rd.at <= 10) return 1;
+    int sd = reg_mon_data(g_reg.sel), T = reg_mon_target();
+    return T && (T != sd || T - 1 != g_rd.pos);
+}
 /* A link's page up at once; the game, under it, taken there: Back until its hub (Sandy's
  * page), its hand to that page's button, A (reg_screen(): in) */
 static uint16_t reg_trip(void) {
@@ -8108,7 +8120,7 @@ static int reg_keys(uint16_t* keys) {
     int d = 0;
     uint16_t dirs = K_UP | K_DOWN | K_LEFT | K_RIGHT;
     if (pr & dirs) { rep = 0; d = pr & dirs; }
-    else if (now & dirs) { if (++rep >= 20 && rep % 5 == 0) d = now & dirs; }
+    else if (now & dirs) { if (++rep >= 20 * g_battle_pace && rep % (5 * g_battle_pace) == 0) d = now & dirs; }   /* (held: as fast whatever the game's pace) */
     else rep = 0;
     const int NC = reg_ncat(g_reg.kind), COLS = reg_cols(g_reg.kind);
     if (pr || d || g_reg.click_cat >= 0 || g_reg.click_sel >= 0 || g_reg.click_pg) g_rd.act = g_frame;
@@ -11226,7 +11238,23 @@ void frontend_frame(void) {
     }
     int speed = battle && g_battle_speed > 1 && !g_fast && !session_requested() ? g_battle_speed : 1;   /* Modern > Battle speed */
     if (g_reload_pace && !g_fast && !session_requested() && speed < 4) speed = 4;   /* (Attributes' reload: as faster battles, its sound kept) */
-    sound_set_speed(speed);
+    {   /* the Registres' game under our page on its way: 4 times faster, its ARM7 (the music) held 3 frames in 4, so the music goes on at its own pace, whole */
+        static int off = -1; if (off < 0) off = getenv("DQIX_REG_NOTURBO") != NULL;   /* (tests) */
+        static int test = -1; if (test < 0) test = getenv("DQIX_TEST_REGHOLD") != NULL;   /* (tests: held 3 frames in 4, whatever the clock) */
+        int ahead = !off && speed == 1 && (!g_fast || test) && !session_requested() && !battle && reg_busy();
+        static int was; static uint64_t t0, n7;
+        if (ahead && !was) { t0 = now; n7 = 0; }
+        was = ahead;
+        int run7 = 1;                                             /* (the ARM7 one frame for each 1/60 s gone by: on a PC slower than 4 times, as often as it takes, the sound never short) */
+        if (ahead) {
+            speed = 4;
+            if (test) run7 = (g_frame + 1) % 4 == 0;
+            else if (n7 >= (now - t0) / period + 1 && (!g_audio || sound_buffered() >= AUDIO_TARGET / 2)) run7 = 0;
+            n7 += run7;
+        }
+        arm7_hold(!run7);
+        sound_set_speed(ahead ? 1 : speed);
+    }
     g_battle_pace = speed;
     if (g_fast) {
         sound_discard();

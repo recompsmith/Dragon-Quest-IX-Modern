@@ -281,8 +281,9 @@ void threads_start_arm7(uint32_t entry) {
     coro_create(&g_ts7.cur->co, arm7_main, THREAD_STACK);
 }
 
+int g_arm7_hold;
 void arm7_run(void) {
-    if (g_in_arm7 || !g_ts7.cur) return;
+    if (g_in_arm7 || !g_ts7.cur || g_arm7_hold) return;
     g_in_arm7 = 1;
     g_arm9_resume = &g_ts9.cur->co;
     coro_switch(g_arm9_resume, &g_ts7.cur->co);
