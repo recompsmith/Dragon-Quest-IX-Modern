@@ -56,3 +56,6 @@ int romdata_recipe_count(void);
 int romdata_recipe(int i, int* num, uint16_t* result, uint16_t ing[3], int qty[3]);
 /* A monster's experience, gold, common and rare drops (by its entry in the list) */
 int romdata_monster_stats(int entry, int* exp, int* gold, uint16_t* common, uint16_t* rare);
+
+/* how romdata_item_icon makes an icon bigger (gl_xbr with OpenGL); NULL: its pixels as they are */
+extern void (*g_romdata_upscale)(const uint8_t* src, int w, int h, int f, uint8_t* dst);
