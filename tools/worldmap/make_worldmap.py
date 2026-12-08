@@ -31,7 +31,12 @@ T0 = time.time()
 
 
 def log(*a):
-    import resource; print('   [%4ds]' % (time.time() - T0), *a, '(%d MB)' % (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024), flush=True)
+    mb = ''
+    try:                                                     # (Linux, macOS: the memory used so far; not on Windows)
+        import resource; mb = '(%d MB)' % (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)
+    except ImportError:
+        pass
+    print('   [%4ds]' % (time.time() - T0), *a, mb, flush=True)
 
 
 K = {"<'e>": 'é', "<'E>": 'É', "<`e>": 'è', "<`E>": 'È', "<^e>": 'ê', "<`a>": 'à', "<^a>": 'â', "<^o>": 'ô', "<^i>": 'î', "<^I>": 'Î',
@@ -694,4 +699,16 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception:                                       # (what went wrong, kept for the report: game/worldmap/error.txt)
+        import traceback, platform
+        err = traceback.format_exc()
+        print(err, file=sys.stderr)
+        try:
+            os.makedirs(sys.argv[2], exist_ok=True)
+            with open(os.path.join(sys.argv[2], 'error.txt'), 'w', encoding='utf-8') as f:
+                f.write('Python %s, numpy %s, %s\n\n%s' % (platform.python_version(), np.__version__, platform.platform(), err))
+        except Exception:
+            pass
+        sys.exit(1)
