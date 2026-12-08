@@ -2600,6 +2600,53 @@ int mapmarks_menu(const char* first, float fx, float fy, float fh, const float* 
     return 1;
 }
 
+static struct { char s[600]; float x, y, w, h; } g_bd;            /* the bag's description from the ROM (mapmarks_bag_desc()) */
+void mapmarks_bag_desc(const char* desc, float x, float y, float w, float h) {
+    snprintf(g_bd.s, sizeof g_bd.s, "%s", desc ? desc : "");
+    g_bd.x = x; g_bd.y = y; g_bd.w = w; g_bd.h = h;
+}
+static void bag_desc_draw(void) {                                  /* its lines (the text's own, each wrapped at its words to w), light, middle at y */
+    const float R = MAPMARKS_R;
+    static uint32_t t[MAPMARKS_W * 48];
+    char lines[8][160]; int nl = 0;
+    const char* p = g_bd.s;
+    while (*p && nl < 8) {                                         /* (the text's lines: wrapped where too wide) */
+        const char* e = strchr(p, '\n'); size_t len = e ? (size_t)(e - p) : strlen(p);
+        char ln[400]; snprintf(ln, sizeof ln, "%.*s", (int)len, p);
+        char* q = ln;
+        while (*q == ' ') q++;
+        while (*q && nl < 8) {
+            size_t fit = strlen(q);
+            while (fit > 0 && mapmarks_text_w((snprintf(lines[nl], sizeof lines[nl], "%.*s", (int)fit, q), lines[nl]), g_bd.h) > g_bd.w) {
+                size_t k = fit; while (k > 0 && q[k - 1] != ' ') k--;
+                fit = k > 1 ? k - 1 : fit - 1;
+            }
+            if (!fit) break;
+            snprintf(lines[nl++], sizeof lines[0], "%.*s", (int)fit, q);
+            q += fit; while (*q == ' ') q++;
+        }
+        p = e ? e + 1 : p + len;
+    }
+    float lh = g_bd.h * 0.82f, top = g_bd.y - nl * lh / 2 - g_bd.h * 0.12f;   /* (as the card's lines) */
+    int h = (int)(g_bd.h * R * 1.4f); if (h > 48) h = 48;
+    for (int i = 0; i < nl; i++) {
+        memset(t, 0, sizeof t);
+        int w = text_draw(t, MAPMARKS_W, h, 0, 0, g_bd.h * R, 0xFFFFFF, lines[i]);
+        if (w > MAPMARKS_W) w = MAPMARKS_W;
+        int X0 = (int)lroundf(g_bd.x * R), Y0 = (int)lroundf((top + i * lh) * R);
+        for (int yy = 0; yy < h; yy++)
+            for (int xx = 0; xx < w; xx++) {
+                int X = X0 + xx, Y = Y0 + yy;
+                if (X < 0 || Y < 0 || X >= MAPMARKS_W || Y >= MAPMARKS_H) continue;
+                float a = (float)((t[yy * MAPMARKS_W + xx] >> 16) & 255) / 255.0f;
+                if (a <= 0) continue;
+                uint8_t* d = &g_icons[(Y * MAPMARKS_W + X) * 4];
+                for (int k = 0; k < 3; k++) d[k] = (uint8_t)(a * 250 + d[k] * (1 - a));
+                d[3] = (uint8_t)(a * 255 + d[3] * (1 - a));
+            }
+    }
+}
+
 /* The bag's list, laid out again by the front end (bag_pieces()): each
  * line's item's icon (n lines from y0, dy apart, size s at x), the chosen
  * one's big in the description's window (bx, by, bs; bs 0: none), and its
@@ -2613,11 +2660,14 @@ int mapmarks_bag(const uint16_t* keys, int n, float x, float y0, float dy, float
     for (int i = 0; i < 7; i++) key = (key ^ (uint32_t)lroundf(v[i] * 8)) * 16777619u;
     key = (key ^ (uint32_t)sel) * 16777619u; key = (key ^ (uint32_t)n) * 16777619u;
     key = path_key(key, first, fx, fy, fh, chev, nchev, ch);
+    for (const char* c = g_bd.s; *c; c++) key = (key ^ (uint8_t)*c) * 16777619u;
+    if (g_bd.s[0]) { float b[4] = { g_bd.x, g_bd.y, g_bd.w, g_bd.h }; for (int i = 0; i < 4; i++) key = (key ^ (uint32_t)lroundf(b[i] * 8)) * 16777619u; }
     if (!key) key = 1;
     if (key == g_menu_key) return 0;
     g_menu_key = key;
     memset(g_icons, 0, sizeof g_icons);
     const float R = MAPMARKS_R;
+    if (g_bd.s[0] && text_ready()) bag_desc_draw();
     for (int i = 0; i < n; i++)
         if (keys[i] != 0xFFFF) draw_icon(keys[i], (int)lroundf(x * R), (int)lroundf((y0 + dy * i) * R), (int)lroundf(s * R));
     if (bs > 0 && sel >= 0 && sel < n && keys[sel] != 0xFFFF) draw_icon(keys[sel], (int)lroundf(bx * R), (int)lroundf(by * R), (int)lroundf(bs * R));
