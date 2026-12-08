@@ -67,6 +67,7 @@ static SDL_Gamepad* first_gamepad(void) {
 #include "hdtext.h"
 #include "multiuse.h"
 #include "partyhud.h"
+#include "montag.h"
 #include "keybar.h"
 #include "hdmovie.h"
 #include "hdpack.h"
@@ -139,6 +140,7 @@ static int key_from_pad(Uint64 t) {
 static int g_minimap = 1;                                         /* widescreen: the map small in a corner of the one window (no second window), not in battles */
 static int g_map_shown = 1;                                       /* ...shown (Modern > Map in the top right corner) */
 static int g_round_map = 1;                                       /* ...round, centred on the hero, a silver ring round it (Modern > Round map) */
+static int g_montag_on;                                           /* Modern > Battles: each monster's name, weaknesses, HP and MP over it (montag.c) */
 static int g_party_on = 1;                                        /* Modern > the party's HP and MP in a panel at the bottom left (partyhud.c) */
 static int g_party_mode;                                          /* ...this frame: 0 not shown, 1 on foot (small), 2 the menu open (larger) */
 static int g_party_msg;                                           /* ...a message box on the 3D screen (frames left to keep it hidden): not over it */
@@ -302,6 +304,9 @@ static int g_reload_pace;       /* into or out of Attributes, the game reloading
 static int g_gpu_cap = GL_MAX_SCALE;                          /* 3D resolution Auto: the most this graphics card draws fast enough (gpu_budget) */
 static float g_gpu_load = -1;                                     /* ...the share of the time its GPU was busy, the last second (-1: not measured) */
 static int g_battle_speed = 1;  /* Modern > Battle speed: 1 to 4 times as fast (not in a session) */
+static int g_text_speed = 0;    /* Modern > Text speed: 0 as on a DS, 1 fast, 2 instant (while a message types out; textspeed.c) */
+static int g_text_hold_b = 0;   /* ...B held: the whole text at once */
+int textspeed_typing(void);
 static int g_battle_turn_only;  /* ...only while the turn plays out: choosing the commands at the usual pace */
 static int g_skip_intro = BOOTSKIP_LOGOS;   /* Modern > Start: skip the logos (1), and the opening movie (2) */
 static int g_all_options;       /* every option in the menus and on the keys (settings.ini all_options), else only the project's own setup */
@@ -4003,7 +4008,10 @@ static void settings_load(void) {
         else if (!strcmp(key, "trophy_sound")) trophies_sound_enable(atoi(val) != 0);
         else if (!strcmp(key, "battle_speed")) { int v = atoi(val); if (v >= 1 && v <= 4) g_battle_speed = v; }
         else if (!strcmp(key, "battle_speed_turn_only")) g_battle_turn_only = atoi(val) != 0;
+        else if (!strcmp(key, "text_speed")) { int v = atoi(val); if (v >= 0 && v <= 2) g_text_speed = v; }
+        else if (!strcmp(key, "text_hold_b")) g_text_hold_b = atoi(val) != 0;
         else if (!strcmp(key, "battle_victory_auto")) g_battle_auto_victory = atoi(val) != 0;
+        else if (!strcmp(key, "monster_info")) g_montag_on = atoi(val) != 0;
         else if (!strcmp(key, "save_backups")) g_save_backups = atoi(val) != 0;
         else if (!strcmp(key, "autosave")) g_autosave = atoi(val) != 0;
         else if (!strcmp(key, "cheats")) cheats_from_list(val);
@@ -4128,7 +4136,11 @@ static void settings_save(void) {
     fprintf(f, "# victory_auto 1: after a win, the messages turn their page by themselves (not after a level up): 0 or 1\n");
     fprintf(f, "battle_speed = %d\n", g_battle_speed);
     fprintf(f, "battle_speed_turn_only = %d\n", g_battle_turn_only);
+    fprintf(f, "text_speed = %d\n", g_text_speed);
+    fprintf(f, "text_hold_b = %d\n", g_text_hold_b);
     fprintf(f, "battle_victory_auto = %d\n", g_battle_auto_victory);
+    fprintf(f, "# Modern > Battles: each monster's name, weaknesses, HP and MP over it: 0 or 1\n");
+    fprintf(f, "monster_info = %d\n", g_montag_on);
     fprintf(f, "# Modern > Save by itself every 10 minutes (on the field, while free to walk; not while playing with friends): 0 or 1\n");
     fprintf(f, "autosave = %d\n", g_autosave);
     fprintf(f, "# Game > Keep a copy of every save: the save as it was before each new one, in save-backups (the last 20): 0 or 1\n");
@@ -4998,6 +5010,10 @@ static void wide_update(int a_on_top) {
  * grey line (0x515151) between them; the one whose turn it is is taller and
  * holds the commands. Anything else there (no such lines) keeps the usual
  * small screen. In the field, keep the map for the map window. */
+static int hud_choosing(void) {                                   /* a member choosing what to do: the tall panel, its commands (the others' panels stay through the turn) */
+    for (int i = 0; i < g_hud_n; i++) if (g_hud_band[i][1] - g_hud_band[i][0] >= 50) return 1;
+    return 0;
+}
 static void hud_update(int a_on_top) {
     g_hud_n = 0; g_hud_win[2] = 0; g_hud_list = 0;
     if (!WIDE_GL || !g_hud || !g_wide || g_side_by_side || (g_two && !g_single)) return;
@@ -9178,6 +9194,25 @@ static void present_gl(void) {
             shown = 1;
         } else if (shown) { gl_set_layer(GL_LAYER_PARTY, NULL, 0, 0); shown = 0; }
     }
+    {   /* battles: each monster's name, weaknesses, HP and MP over it (montag.c), on the 3D */
+        static int shown[MONTAG_MAX];
+        MontagTag tg[MONTAG_MAX]; int n = 0, side = 0;
+        int which = g_gl ? gl_wide_shown(&side) : -1;
+        if (g_montag_on && g_gl && !g_movie2 && !g_title && !g_peek && v.top[2] > 0 && v.topx[1] > 0 && (which == 0 || which < 0) && hud_choosing())   /* (a member choosing: not in the opening, nor while the turn plays out, the monsters moving) */
+            n = montag_frame(v.sc * v.top[2] / v.topx[1], tg);
+        int on[MONTAG_MAX] = { 0 };
+        for (int k = 0; k < n; k++) {
+            int i = tg[k].slot; float* q = v.layer[GL_LAYER_MON0 + i];
+            if (tg[k].changed || !shown[i]) gl_set_layer(GL_LAYER_MON0 + i, tg[k].pic, tg[k].pw, tg[k].ph);
+            float kx = v.top[2] / v.topx[1], ky = v.top[3] / 192.0f;   /* (canvas units to a DS pixel) */
+            float cx = v.top[0] + (tg[k].x + (float)side - v.topx[0]) * kx, cy = v.top[1] + tg[k].y * ky;
+            q[2] = tg[k].wu / 4.0f * kx; q[3] = tg[k].hu / 4.0f * kx;
+            q[0] = cx - q[2] / 2; q[1] = cy - q[3] - 3 * ky;
+            if (q[1] < v.top[1] + 2) q[1] = v.top[1] + 2;
+            shown[i] = on[i] = 1;
+        }
+        for (int i = 0; i < MONTAG_MAX; i++) if (shown[i] && !on[i]) { gl_set_layer(GL_LAYER_MON0 + i, NULL, 0, 0); shown[i] = 0; }
+    }
     hint_update(&v);
     hdbar_update(&v);
     mapmarks_hover(-1, -1);
@@ -9331,8 +9366,11 @@ static void menu_sync(void) {
     menu_check(MI_CONFIRM_BOTTOM, g_ctl_pad[CA_A] == SDL_GAMEPAD_BUTTON_SOUTH);
     for (int i = 0; i < 3; i++) menu_check(MI_SKIP0 + i, g_skip_intro == i);
     for (int i = 0; i < 4; i++) { int id = i < 3 ? MI_BSPEED1 + i : MI_BSPEED4; menu_check(id, g_battle_speed == i + 1); menu_enable(id, !session_requested()); }
+    for (int i = 0; i < 3; i++) { menu_check(MI_TSPEED0 + i, g_text_speed == i); menu_enable(MI_TSPEED0 + i, !session_requested()); }
+    menu_check(MI_TSPEED_HOLDB, g_text_hold_b); menu_enable(MI_TSPEED_HOLDB, !session_requested());
     menu_check(MI_BSPEED_TURN, g_battle_turn_only); menu_enable(MI_BSPEED_TURN, !session_requested() && g_battle_speed > 1);
     menu_check(MI_BVICTORY, g_battle_auto_victory); menu_enable(MI_BVICTORY, !session_requested());
+    menu_check(MI_MONINFO, g_montag_on);
     menu_check(MI_SAVEBAK, g_save_backups);
     menu_check(MI_AUTOSAVE, g_autosave); menu_enable(MI_AUTOSAVE, !session_requested());
     for (int i = 0; i < cheats_count(); i++) {
@@ -10119,8 +10157,11 @@ static void do_action(int id) {
     case MI_SKIP0: case MI_SKIP0 + 1: case MI_SKIP0 + 2: g_skip_intro = id - MI_SKIP0; break;
     case MI_BSPEED1: case MI_BSPEED1 + 1: case MI_BSPEED1 + 2: g_battle_speed = id - MI_BSPEED1 + 1; break;
     case MI_BSPEED4: g_battle_speed = 4; break;
+    case MI_TSPEED0: case MI_TSPEED0 + 1: case MI_TSPEED0 + 2: g_text_speed = id - MI_TSPEED0; break;
+    case MI_TSPEED_HOLDB: g_text_hold_b = !g_text_hold_b; break;
     case MI_BSPEED_TURN: g_battle_turn_only = !g_battle_turn_only; break;
     case MI_BVICTORY: g_battle_auto_victory = !g_battle_auto_victory; break;
+    case MI_MONINFO: g_montag_on = !g_montag_on; break;
     case MI_SAVEBAK: g_save_backups = !g_save_backups; break;
     case MI_AUTOSAVE: g_autosave = !g_autosave; break;
     case MI_FULL2: second_window_fullscreen(); break;
@@ -10945,9 +10986,19 @@ void frontend_frame(void) {
     }
     int speed = battle && g_battle_speed > 1 && !g_fast && !session_requested() ? g_battle_speed : 1;   /* Modern > Battle speed */
     if (g_reload_pace && !g_fast && !session_requested() && speed < 4) speed = 4;   /* (Attributes' reload: as faster battles, its sound kept) */
+    /* Modern > Text speed: while a message types out letter by letter, the game 3 times as fast
+     * (fast), or as fast as it goes (instant, or B held): the page whole at once, then the usual
+     * pace (the game waits for A as ever). Not in a session (its PCs keep the same pace). */
+    int text_rush = 0;
+    { static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_TSDBG") != NULL; if (dbg && textspeed_typing()) fprintf(stderr, "typing f%llu t%llu\n", (unsigned long long)g_frame, (unsigned long long)SDL_GetTicks()); }   /* (tests) */
+    if ((g_text_speed || g_text_hold_b) && !g_fast && !session_requested() && textspeed_typing()) {
+        int b_held = g_text_hold_b && (g_fe_keys & (1u << g_ctl[CA_B].ds_bit));
+        if (g_text_speed == 2 || b_held) text_rush = 1;
+        else if (speed < 3) speed = 3;
+    }
     sound_set_speed(speed);
     g_battle_pace = speed;
-    if (g_fast) {
+    if (g_fast || text_rush) {
         sound_discard();
         g_next_frame = now;
     } else {

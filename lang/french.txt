@@ -396,6 +396,21 @@ fr = Passer les logos et le &film d'introduction
 en = &Battle speed
 fr = Vitesse des &combats
 
+en = &Text speed
+fr = Vitesse du &texte
+
+en = &Normal (as on a DS)
+fr = &Normale (comme sur DS)
+
+en = &Fast
+fr = &Rapide
+
+en = &Instant
+fr = &Instantanée
+
+en = Hold &B: the whole text at once
+fr = Maintenir &B : tout le texte d'un coup
+
 en = &Normal
 fr = &Normale
 
@@ -413,6 +428,9 @@ fr = Seulement pendant le &tour (commandes au rythme habituel)
 
 en = &Victory messages go by themselves (not after a level up)
 fr = Messages de &victoire automatiques (sauf montée de niveau)
+
+en = Battles: each &monster's name, weaknesses, HP and MP over it
+fr = Combats : le &nom, les faiblesses, les PV et PM de chaque monstre au-dessus de lui
 
 en = Sa&ve by itself every 10 minutes (on the field, as at a church)
 fr = Sauvegarde &automatique toutes les 10 minutes (sur le terrain, comme à l'église)
