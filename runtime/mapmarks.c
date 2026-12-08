@@ -2576,6 +2576,50 @@ int mapmarks_whereabouts(char* code, int n, float* x, float* z) {
     *x = (float)(int32_t)rd32(a + 0x44) / 4096.0f; *z = (float)(int32_t)rd32(a + 0x4C) / 4096.0f;
     return 2;
 }
+/* The field's gathering spots, for the world map (worldmap.c): see the
+ * minimap's (above) for what the words say. */
+int mapmarks_gather_list(MapGather* out, int max, char* code, int ncode) {
+    if (rd32(FIELD_PTR) == 0) return 0;
+    load_places();
+    int fi = place_index(rd16(MAP_NUM));
+    if (fi < 0 || !g_places[fi].code[0] || strncmp((const char*)&g_main_ram[GATHER], g_places[fi].code, 4)) return 0;
+    snprintf(code, (size_t)ncode, "%s", g_places[fi].code);
+    uint8_t made[GATHER_MAX];
+    memset(made, 0, sizeof made);
+    {   uint32_t q = rd32(SPARKLES + 0x0C);
+        for (int i = 0; i < 128 && q >= 0x02000000 && q < 0x02400000; i++, q = rd32(q + 0x14)) {
+            uint32_t v = rd32(q);
+            if ((v >> 3) < GATHER_MAX) made[v >> 3] |= (uint8_t)(1u << (v & 7));
+        }
+    }
+    int n = 0; uint32_t p = rd32(GATHER + 4);
+    for (int k = 0; k < GATHER_MAX && n < max && p >= 0x02000000 && p < 0x02400000; k++, p = rd32(p + 0x6C)) {
+        uint32_t w0 = rd32(p), w1 = rd32(p + 4), sv = rd32(p + 8);
+        int np = (int)((w1 >> 17) & 15);
+        if (sv < 0x02000000 || sv >= 0x02400000 || np < 1 || np > 8) continue;
+        MapGather* g = &out[n++];
+        g->item = (int)(w0 & 0xFFFF); g->n = np; g->save = sv; g->now = (int)(((w1 >> 21) & 0xFF) & made[k]);
+        for (int i = 0; i < np; i++) { g->x[i] = (float)(int32_t)rd32(p + 0x0C + 12u * (uint32_t)i) / 4096.0f; g->z[i] = (float)(int32_t)rd32(p + 0x14 + 12u * (uint32_t)i) / 4096.0f; }
+    }
+    return n;
+}
+
+int mapmarks_gather_state(uint32_t save, int n) {
+    if (save < 0x02000000 || save >= 0x02400000 || n < 1 || n > 8) return -1;
+    uint32_t st = rd32(save), wait = (st >> 29) & 3, due = (st >> 17) & 0xFF & ((1u << n) - 1);
+    if (!(st >> 31)) return -1;                                   /* (off: not yet in the story) */
+    if (!due && ((wait == 2 && !flag_set(0x798)) || (wait == 3 && !flag_set(0x796)))) return 0;
+    return (int)due;
+}
+
+int mapmarks_tmap(int* field, float* x, float* z, int* found) {
+    if (!g_main_ram[TMAP]) return 0;
+    uint32_t f = rd32(0x02000000u + TMAP + 0xC);
+    *field = (int)(f & 0xFFFF);
+    *x = (float)(int32_t)rd32(0x02000000u + TMAP + 0x10) / 4096.0f; *z = (float)(int32_t)rd32(0x02000000u + TMAP + 0x18) / 4096.0f;
+    *found = (g_main_ram[TMAP + 0x6C] & 7) >= 2;
+    return 1;
+}
 uint8_t* romdata_gpc_file(const uint8_t* d, uint32_t n, const char* name, uint32_t* size) { return gpc_file(d, n, name, size); }
 int romdata_rec_next(const uint8_t* b, uint32_t end, uint32_t* p, Rec* r) { return rec_next(b, end, p, r); }
 void romdata_clean_name(const char* s, char* out, size_t cap) { clean_name(s, out, cap); }

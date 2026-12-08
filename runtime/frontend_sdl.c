@@ -7283,8 +7283,9 @@ static int tmap_page(GlPresent* v, int ww, int wh) {
         static const char* const K3[5] = { "Page", "Page", "Seite", "Pagina", "P\xC3\xA1gina" };
         static const char* const K4[5] = { "Sort", "Trier", "Sortieren", "Ordina", "Ordenar" };
         static const char* const K5[5] = { "Back", "Retour", "Zur\xC3\xBC" "ck", "Indietro", "Volver" };
-        PgKey k[5] = { { { CA_UP, CA_DOWN }, K1[lg] }, { { CA_A, -1 }, K2[lg] }, { { CA_L, CA_R }, K3[lg] }, { { CA_SELECT, -1 }, K4[lg] }, { { CA_B, -1 }, K5[lg] } };
-        pg_keybar(v, C, mid, oy, 50, 956, k, 5, 26);
+        static const char* const K6[5] = { "World map", "Carte du monde", "Weltkarte", "Mappa del mondo", "Mapa del mundo" };
+        PgKey k[6] = { { { CA_UP, CA_DOWN }, K1[lg] }, { { CA_A, -1 }, K2[lg] }, { { CA_L, CA_R }, K3[lg] }, { { CA_SELECT, -1 }, K4[lg] }, { { CA_B, -1 }, K5[lg] }, { { CA_WORLDMAP, -1 }, K6[lg] } };
+        pg_keybar(v, C, mid, oy, 50, 956, k, worldmap_available() ? 6 : 5, 26);   /* (the world map: where the map followed falls) */
     }
     (void)GREY;
     pg_show(v, ww, wh, C, mid, oy);
@@ -10126,6 +10127,7 @@ static void worldmap_ui_toggle(void) {
         if (journal_open()) journal_input(JK_CLOSE);
     }
     worldmap_toggle();
+    if (worldmap_open() && tmap_screen()) worldmap_show_tmap();    /* (from the treasure maps: where the one followed falls) */
     g_fe_keys = 0;
 }
 static float wm_scale(void) {                                     /* window points -> its pixels (the picture's) */
