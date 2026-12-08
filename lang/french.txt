@@ -396,6 +396,21 @@ fr = Passer les logos et le &film d'introduction
 en = &Battle speed
 fr = Vitesse des &combats
 
+en = &Text speed
+fr = Vitesse du &texte
+
+en = &Normal (as on a DS)
+fr = &Normale (comme sur DS)
+
+en = &Fast
+fr = &Rapide
+
+en = &Instant
+fr = &Instantanée
+
+en = Hold &B: the whole text at once
+fr = Maintenir &B : tout le texte d'un coup
+
 en = &Normal
 fr = &Normale
 
