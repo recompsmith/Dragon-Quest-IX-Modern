@@ -193,6 +193,11 @@ class World:
         S = np.stack([s.height(xm + dx, zm + dz) for dx in np.linspace(-r, r, n) for dz in np.linspace(-r, r, n) if dx * dx + dz * dz <= r * r * 1.01], -1)
         return S.min(-1) if how in ('min', 'low') else np.median(S, -1)
 
+    def m2px_y(s, xm, zm, ym):
+        c, sn = math.cos(math.radians(TILT)), math.sin(math.radians(TILT))
+        xm, zm, ym = (np.atleast_1d(np.asarray(v, float)) for v in (xm, zm, ym))
+        return (xm - s.org[0]) * s.ppu, (zm * c - ym * sn - s.org[2]) * s.ppu
+
     def m2px(s, xm, zm, how='med'):
         xm = np.atleast_1d(np.asarray(xm, float)); zm = np.atleast_1d(np.asarray(zm, float)); y = s.height_n(xm, zm, how)
         c, sn = math.cos(math.radians(TILT)), math.sin(math.radians(TILT))
@@ -524,6 +529,21 @@ def main():
         fmask[F] = Part(y0=y0, x0=x0, a=U.fill_polys(y1 - y0, x1 - x0, tri - [x0, y0]))
         if len(fmask) % 15 == 0: log('fields\' ground: %d...' % len(fmask))
     log('fields\' ground: %d' % len(fmask))
+    # a field's heights on the model: y / 6 + its own offset (its flat ground's against the model's)
+    YS = 1 / 6.0; yoff = {}
+    for F in off:
+        t = col2(F)
+        if not len(t): continue
+        nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); t = t[np.abs(nrm[:, 1]) / (np.linalg.norm(nrm, axis=1) + 1e-9) > 0.9]
+        if not len(t): continue
+        cc = t.mean(1); ox, oz = off[F][:2]; r = np.c_[cc[:, 0] + ox, cc[:, 2] + oz, np.ones(len(cc))] @ XE
+        yoff[F] = float(np.median(Wd.height_n(r[:, 0], r[:, 1], 'med') - YS * cc[:, 1]))
+
+    def w2px_y(F, x, y, z):
+        """a field's x, y, z -> the map, at that height (not the model's ground there: a cliff's top or foot)"""
+        if F not in yoff: return w2px(F, x, z)
+        ox, oz = off[F][:2]; P = np.c_[np.atleast_1d(x) + ox, np.atleast_1d(z) + oz, np.ones(np.size(x))]
+        r = P @ XE; return Wd.m2px_y(r[:, 0], r[:, 1], YS * np.atleast_1d(np.asarray(y, float)) + yoff[F])
 
     # places
     places = []; seen = set()
@@ -573,13 +593,13 @@ def main():
         F = m.group(1)
         for t, v in rom.recs(rom.unds(b)):
             if t != 0x66: continue
-            pl = [(rom.s32(v[8 + 3 * i]), rom.s32(v[10 + 3 * i])) for i in range(8) if 10 + 3 * i < len(v) and (v[8 + 3 * i], v[10 + 3 * i]) != (0, 0)]
+            pl = [(rom.s32(v[8 + 3 * i]), rom.s32(v[9 + 3 * i]), rom.s32(v[10 + 3 * i])) for i in range(8) if 10 + 3 * i < len(v) and (v[8 + 3 * i], v[10 + 3 * i]) != (0, 0)]
             if not pl: continue
             item = v[1]
             if item not in icons:
                 ic = item_icon(item); icons[item] = ic is not None
                 if ic is not None: U.write_png(os.path.join(outd, 'icons', '%d.png' % item), ic)
-            px, py = w2px(F, [q[0] for q in pl], [q[1] for q in pl])
+            px, py = w2px_y(F, [q[0] for q in pl], [q[1] for q in pl], [q[2] for q in pl])
             spots.append(dict(num=v[0], i=item, z=F, al=[[int(a), int(b_)] for a, b_ in zip(px, py)]))
     log('gathering spots:', len(spots))
 
@@ -591,7 +611,7 @@ def main():
         x, y, z = [struct.unpack_from('<i', tb, i + 12 + 4 * j)[0] / 4096 for j in range(3)]
         F = 'F%02d' % (fid - 20000)
         if F in off:
-            px, py = w2px(F, x, z, 'low'); grottos.append(dict(id=gid, z=F, x=int(px[0]), y=int(py[0])))
+            px, py = w2px_y(F, x, y, z); grottos.append(dict(id=gid, z=F, x=int(px[0]), y=int(py[0])))
         i += 28
     log('grottos:', len(grottos))
 
@@ -599,12 +619,7 @@ def main():
     # caves at the foot of a cliff
     def within(F):
         return fmask[F].dilate(3) if F in fmask else None
-    for s in spots:
-        wf = within(s['z'])
-        for a in s['al']:
-            r = G.near(G.gin, a[0], a[1], 40, wf) or G.near(G.ground, a[0], a[1], 40)
-            if r: a[0], a[1] = r
-        s['x'], s['y'] = s['al'][0]
+    # (the stars: at their own height, right already; checked below, after the caves)
     for gr in grottos:
         r = G.drop(gr['x'], gr['y']) or G.near(G.foot, gr['x'], gr['y'], 30) or G.near(G.ground, gr['x'], gr['y'], 30)
         if r: gr['x'], gr['y'] = r
@@ -613,17 +628,20 @@ def main():
             r = G.drop(p['x'], p['y']) or G.near(G.foot, p['x'], p['y'], 40) or G.near(G.ground, p['x'], p['y'], 30)
             if r: p['x'], p['y'] = r
     mouths(img, K, places)
-    # a star under another mark: moved aside (still on its field's ground)
-    M = np.array([[g_['x'], g_['y']] for g_ in grottos] + [[p['x'], p['y']] for p in places])
-    for s in spots:
-        if np.hypot(M[:, 0] - s['x'], M[:, 1] - s['y']).min() >= 24: continue
-        R = 120; x, y = s['x'], s['y']; y0, x0 = max(y - R, 0), max(x - R, 0)
-        v = G.wide[y0:y + R, x0:x + R]
-        if s['z'] in fmask: v = v & fmask[s['z']].dilate(4)[y0:y + R, x0:x + R]
-        yy, xx = np.nonzero(v); xx = xx + x0; yy = yy + y0
-        far = np.hypot(M[:, 0][None] - xx[:, None], M[:, 1][None] - yy[:, None]).min(1) >= 24
-        if far.any():
-            xx, yy = xx[far], yy[far]; j = np.hypot(xx - x, yy - y).argmin(); s['x'], s['y'] = int(xx[j]), int(yy[j]); s['al'][0] = [s['x'], s['y']]
+    # (a star under another mark stays where it is: the stars are drawn over the marks in the game)
+    # every star checked: on land, on walkable ground of its own field, not on a cliff's face; else the nearest such
+    moved = 0
+    for s_ in spots:
+        F = s_['z']
+        for a_ in s_['al']:
+            x, y = min(max(a_[0], 0), W - 1), min(max(a_[1], 0), H - 1)
+            inf = F not in fmask or fmask[F][y:y + 1, x:x + 1][0, 0]
+            swamp = K[y, x] == 6 and img[y, x, 0] > img[y, x, 2] - 20       # (water: a swamp's (poison, mud) yes, the sea's or a river's no)
+            if land[y, x] and (K[y, x] in (1, 3) or swamp) and inf: continue
+            r = G.near(G.wide, x, y, 30, fmask[F].dilate(2) if F in fmask else None) or G.near(G.ground, x, y, 60, fmask[F].dilate(2) if F in fmask else None) or G.near(G.ground, x, y, 60)
+            if r: a_[0], a_[1] = r; moved += 1
+        s_['x'], s_['y'] = s_['al'][0]
+    log('stars put back on their ground: %d' % moved)
 
     # regions: each field's ground, the variants (F41...) with the field of the same name
     zname = {}
