@@ -12,12 +12,12 @@ FRONTEND ?= none
 OUT ?= dqix
 
 RT = $(wildcard runtime/*.c)
-RT := $(filter-out runtime/stub_runtime.c runtime/frontend_%.c runtime/gl_render.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c runtime/exe_main.c,$(RT)) runtime/frontend_$(FRONTEND).c
+RT := $(filter-out runtime/stub_runtime.c runtime/frontend_%.c runtime/gl_render.c runtime/worldmap.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c runtime/exe_main.c,$(RT)) runtime/frontend_$(FRONTEND).c
 
 ifeq ($(FRONTEND),sdl)
 SDL_CFLAGS ?= $(shell pkg-config --cflags sdl3)
 SDL_LIBS ?= $(shell pkg-config --libs sdl3)
-RT += runtime/gl_render.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c
+RT += runtime/gl_render.c runtime/worldmap.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c
 endif
 
 # libslirp (user-mode network stack for the wireless emulation, BSD licence)
@@ -42,7 +42,7 @@ $(OUT): $(GENOBJ) $(GEN7OBJ) $(RTOBJ) $(SLIRPOBJ) $(OBJ)/rt/exe_main.o $(RES)
 # The game as a library (CORE=dqixcore.dll / dqixcore.so): in a session the
 # other players' DSes run from copies of it on one thread (hosting.c). Same
 # objects, without the window; on Linux everything needs PIC=-fPIC.
-CORE_RTOBJ = $(patsubst runtime/%.c,$(OBJ)/rt/%.o,$(filter-out runtime/frontend_%.c runtime/gl_render.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c,$(RT)) runtime/frontend_none.c)
+CORE_RTOBJ = $(patsubst runtime/%.c,$(OBJ)/rt/%.o,$(filter-out runtime/frontend_%.c runtime/gl_render.c runtime/worldmap.c runtime/menu_win32.c runtime/gamemenu.c runtime/controls.c,$(RT)) runtime/frontend_none.c)
 ifeq ($(OS),Windows_NT)
 CORE_LDFLAGS ?= -static-libgcc
 else

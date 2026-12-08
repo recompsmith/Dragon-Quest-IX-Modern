@@ -349,6 +349,7 @@ static Place* g_places; static int g_nplaces;
 static const uint8_t* g_tbox; static uint32_t g_tbox_n;           /* treasure.nsarc */
 
 static void load_places(void) {
+    if (g_places) return;                                         /* (once: the world map may have read them first) */
     uint32_t n = 0;
     const uint8_t* b = rom_file("data/map/maplist9.bin", &n);
     if (!b || n < 8) return;
@@ -2561,6 +2562,20 @@ int mapmarks_species(const uint8_t** rgba, int* w, int* h) {
 }
 
 const uint8_t* romdata_file(const char* path, uint32_t* size) { return rom_file(path, size); }
+
+int mapmarks_whereabouts(char* code, int n, float* x, float* z) {
+    static int loaded;
+    if (rd32(FIELD_PTR) == 0) return 0;
+    if (!loaded) { loaded = 1; load_places(); }
+    int pi = place_index(rd16(MAP_NUM));
+    if (pi < 0 || !g_places[pi].code[0]) return 0;
+    snprintf(code, (size_t)n, "%s", g_places[pi].code);
+    uint32_t a = rd32(FIELD_PTR);
+    int field = rd16(MAP_NUM) >= 20000 && rd16(MAP_NUM) < 30000;
+    if (!field || a < 0x02000000 || a >= 0x02400000) return 1;
+    *x = (float)(int32_t)rd32(a + 0x44) / 4096.0f; *z = (float)(int32_t)rd32(a + 0x4C) / 4096.0f;
+    return 2;
+}
 uint8_t* romdata_gpc_file(const uint8_t* d, uint32_t n, const char* name, uint32_t* size) { return gpc_file(d, n, name, size); }
 int romdata_rec_next(const uint8_t* b, uint32_t end, uint32_t* p, Rec* r) { return rec_next(b, end, p, r); }
 void romdata_clean_name(const char* s, char* out, size_t cap) { clean_name(s, out, cap); }
