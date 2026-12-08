@@ -396,6 +396,21 @@ es = Saltar los logotipos y el &vídeo de introducción
 en = &Battle speed
 es = Velocidad de los &combates
 
+en = &Text speed
+es = Velocidad del &texto
+
+en = &Normal (as on a DS)
+es = &Normal (como en DS)
+
+en = &Fast
+es = &Rápida
+
+en = &Instant
+es = &Instantánea
+
+en = Hold &B: the whole text at once
+es = Mantener &B: todo el texto de golpe
+
 en = &Normal
 es = &Normal
 
