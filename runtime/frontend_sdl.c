@@ -1171,8 +1171,10 @@ static void bestiary_update(int a_on_top) {
     if (m) g_rec_at = g_frame;
 }
 static float g_p3d_now;                                           /* the 3D drawn bigger by a modern screen (Equip's character...): its window pixels to a DS pixel (auto_scale) */
+static int g_scr_swap;                                             /* (a page drawn with the screens swapped, as after a battle: its pieces' top and bottom screens the other way round) */
 static float* bestiary_piece(GlPresent* v, int screen, float sx, float sy, float sw, float sh, int mode, float x, float y, float k) {
     static float spare[10];
+    if (g_scr_swap && screen < 4) screen ^= 1;
     if (screen == 4 && mode == 11 && k * v->sc > g_p3d_now) g_p3d_now = k * v->sc;
     if (v->npiece >= GL_MAX_PIECES) return spare;
     float* q = v->piece[v->npiece++];
@@ -6217,7 +6219,8 @@ static int sk_ok(uint32_t a) {                                     /* its fields
 }
 static void skill_update(int a_on_top) {
     g_skill = 0;
-    if (a_on_top || g_classic || g_winstyle != 2 || !in_adventure() || party_in_battle()) return;
+    (void)a_on_top;                                               /* (after a battle won with a level gained, the screens swapped: its 3D on top; the page the same, its engine A's) */
+    if (g_classic || g_winstyle != 2 || !in_adventure()) return;
     const uint32_t* px = g_engine_out[0];
     #define SK_PX(x, y) (px[(y) * 256 + (x)] & 0xFFFFFF)
     for (int i = 0; i < 3; i++) {                                 /* its title's window across the screen, the line between the skills and their numbers */
@@ -7833,6 +7836,7 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
     return 1;
 }
 static void skill_pieces(GlPresent* v, int ww, int wh) {
+    {   uint16_t pw; memcpy(&pw, &g_io[0x304], 2); g_scr_swap = (pw >> 15) & 1; }   /* (after a battle won with a level gained: engine A on top) */
     /* in the mockup's units (maquette-repartition-points-v7: 1932 x 1152), as Equip's: the game's letters as big as its list's */
     const uint32_t a = g_sk_at, *bp = g_engine_out[0];
     const uint8_t* hm = g_hdtext_on ? g_hdtext_mask[0] : NULL;   /* (the HD text on: the letters not in the screen's picture, in its mask) */
@@ -7996,6 +8000,7 @@ static void skill_pieces(GlPresent* v, int ww, int wh) {
 #undef SX
 #undef SY
     v->round[2] = 0;                                              /* (the minimap: not the skill's table in it) */
+    g_scr_swap = 0;
 #undef SK_INK
 }
 
@@ -8254,6 +8259,8 @@ static void present_gl(void) {
         if (lg && g_frame % 60 == 0) g_box_tests = g_box_in = g_box_widened = 0;
     }
     g_movie2 = !g_classic && hdmovie_two_screens();
+    {   static long sw = -2; if (sw == -2) { const char* e = getenv("DQIX_TEST_SWAP"); sw = e ? atol(e) : -1; }   /* (tests: the screens swapped from that frame, as in battles) */
+        if (sw >= 0 && g_frame >= (uint64_t)sw) g_io[0x305] |= 0x80; }
     uint16_t pow; memcpy(&pow, &g_io[0x304], 2);
     hud_update((pow >> 15) & 1);                                 /* (before composing: the minimal style cuts the cards out for it) */
     gl_set_hud_cut(g_winstyle && (g_hud_n > 0 || g_hud_win[2]));
