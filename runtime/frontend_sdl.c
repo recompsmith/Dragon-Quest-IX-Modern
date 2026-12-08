@@ -8026,6 +8026,11 @@ static uint16_t reg_drive(void) {
     if (g_frame - g_rd.at < (uint64_t)(g_rd.gap ? g_rd.gap : 12)) return 0;   /* (the hand moving; a new page of the list written: waited for) */
     int T = reg_mon_target();
     if (!T || T - 1 == g_rd.pos) return 0;
+    {   /* (a picture the game's list never gets to: that monster not in its list, as ours thought: given up) */
+        static int tgt, presses;
+        if (T != tgt) { tgt = T; presses = 0; }
+        if (++presses > 40 && T != reg_mon_data(g_reg.sel)) { g_mthumb[T].tries = 255; tgt = 0; return 0; }
+    }
     int i = g_rd.pos, j = T - 1, pi = i / 16, pj = j / 16, ri = (i % 16) / 2, rj = (j % 16) / 2, ci = i % 2, cj = j % 2;
     uint16_t k; int ni;
     if (pi != pj) {
