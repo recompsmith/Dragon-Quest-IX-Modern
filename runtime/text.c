@@ -149,6 +149,42 @@ static int measure(float px, const char* s, const char* end) {
     return (int)(x + 0.5f);
 }
 
+/* the letters as drawn (stb_truetype's bitmaps), kept: a page draws the same letters at the
+ * same sizes again and again (each change of it); by font, letter, size and a quarter of a
+ * pixel across */
+typedef struct { const unsigned char* font; unsigned gen; int c, sub; float scale; int bw, bh, bx, by; unsigned char* bm; } TextGlyph;
+#define TG_N 4096
+static TextGlyph g_tg[TG_N];
+static const unsigned char* glyph_bitmap(float scale, float x, int c, int* bw, int* bh, int* bx, int* by) {
+    int sub = (int)((x - floorf(x)) * 4.0f) & 3;
+    uint32_t bits; memcpy(&bits, &scale, 4);
+    uint32_t h = (uint32_t)(uintptr_t)g_font.data * 2654435761u ^ (uint32_t)c * 40503u ^ bits * 2246822519u ^ (uint32_t)sub * 97u ^ g_gen * 31u;
+    h ^= h >> 15; h %= TG_N;
+    TextGlyph* slot = NULL;
+    for (int i = 0; i < 8; i++) {
+        TextGlyph* t = &g_tg[(h + (uint32_t)i) % TG_N];
+        if (t->bm && t->font == g_font.data && t->gen == g_gen && t->c == c && t->sub == sub && t->scale == scale) { *bw = t->bw; *bh = t->bh; *bx = t->bx; *by = t->by; return t->bm; }
+        if (!t->bm && !slot) slot = t;
+    }
+    if (!slot) { slot = &g_tg[h]; free(slot->bm); slot->bm = NULL; }   /* (full there: the first one's place) */
+    int w = 0, hh = 0, ox = 0, oy = 0;
+    unsigned char* bm = stbtt_GetCodepointBitmapSubpixel(&g_font, scale, scale, (float)sub / 4.0f, 0, c, &w, &hh, &ox, &oy);
+    size_t n = (size_t)w * hh;
+    unsigned char* keep = malloc(n ? n : 1);
+    if (keep && bm && n) memcpy(keep, bm, n);
+    stbtt_FreeBitmap(bm, NULL);
+    if (!keep) { *bw = *bh = 0; return NULL; }
+    slot->font = g_font.data; slot->gen = g_gen; slot->c = c; slot->sub = sub; slot->scale = scale;
+    slot->bw = w; slot->bh = hh; slot->bx = ox; slot->by = oy; slot->bm = keep;
+    *bw = w; *bh = hh; *bx = ox; *by = oy;
+    return keep;
+}
+
+int text_width(float px, const char* s) {                          /* drawn at that size, how wide (nothing drawn) */
+    if (!s || !*s || !load()) return 0;
+    return measure(px, s, s + strlen(s));
+}
+
 static void blend(uint32_t* buf, int w, int h, int X, int Y, uint32_t color, unsigned a) {
     if (X < 0 || Y < 0 || X >= w || Y >= h || !a) return;
     if (a > 255) a = 255;
@@ -204,9 +240,11 @@ static int draw_n(uint32_t* buf, int w, int h, int x0, int y0, float px, uint32_
         if (prev && !prev_game) x += scale * (float)stbtt_GetCodepointKernAdvance(&g_font, prev, c);
         int adv, lsb; stbtt_GetCodepointHMetrics(&g_font, c, &adv, &lsb);
         int bw = 0, bh = 0, bx = 0, by = 0;
-        unsigned char* bm = stbtt_GetCodepointBitmapSubpixel(&g_font, scale, scale, x - (float)(int)x, 0, c, &bw, &bh, &bx, &by);
-        for (int j = 0; j < bh; j++) for (int i = 0; i < bw; i++) blend(buf, w, h, (int)x + bx + i, base + by + j, color, bm[j * bw + i]);
-        stbtt_FreeBitmap(bm, NULL);
+        const unsigned char* bm = glyph_bitmap(scale, x, c, &bw, &bh, &bx, &by);
+        if (bm) for (int j = 0; j < bh; j++) {
+            int Y = base + by + j; if (Y < 0 || Y >= h) continue;
+            for (int i = 0; i < bw; i++) { unsigned a = bm[j * bw + i]; if (a) blend(buf, w, h, (int)x + bx + i, Y, color, a); }
+        }
         x += scale * (float)adv; prev = c; prev_game = 0;
     }
     return (int)(x + 0.5f) - x0;

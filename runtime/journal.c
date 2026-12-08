@@ -103,8 +103,10 @@ void journal_box(const JournalCanvas* c, int x, int y, int w, int h, uint32_t rg
     float x0 = c->ox + x * c->u, y0 = c->oy + y * c->u, x1 = x0 + w * c->u, y1 = y0 + h * c->u, r = 4 * c->u;
     if (r > (x1 - x0) / 2) r = (x1 - x0) / 2;
     if (r > (y1 - y0) / 2) r = (y1 - y0) / 2;
-    for (int py = (int)floorf(y0); py < (int)ceilf(y1); py++)
-        for (int px = (int)floorf(x0); px < (int)ceilf(x1); px++) {
+    int ya = (int)floorf(y0), yb = (int)ceilf(y1), xa = (int)floorf(x0), xb = (int)ceilf(x1);
+    if (ya < 0) ya = 0; if (xa < 0) xa = 0; if (yb > c->ph) yb = c->ph; if (xb > c->pw) xb = c->pw;   /* (only its pixels on the picture) */
+    for (int py = ya; py < yb; py++)
+        for (int px = xa; px < xb; px++) {
             float cx = px + 0.5f, cy = py + 0.5f;
             float dx = fmaxf(fmaxf(x0 + r - cx, cx - (x1 - r)), 0), dy = fmaxf(fmaxf(y0 + r - cy, cy - (y1 - r)), 0);
             float d = sqrtf(dx * dx + dy * dy) - r;                 /* < 0 inside the rounded corners */
@@ -134,10 +136,8 @@ void journal_bar(const JournalCanvas* c, int x, int y, int w, int h, float part,
 
 int journal_text_width(float px, const char* s) {
     if (!text_ready() || !s || !*s) return 0;
-    /* measured at a fixed size (text.c draws, it doesn't measure): scale the width */
-    static uint32_t probe[2048 * 64];
-    int w = text_draw(probe, 2048, 1, 0, -1000, 64, 0, s);      /* nothing lands in the buffer (y off it) */
-    return (int)lroundf(w * px / 64.0f);
+    /* measured at a fixed size (its letters' advances, none drawn): scale the width */
+    return (int)lroundf(text_width(64, s) * px / 64.0f);
 }
 
 int journal_text(const JournalCanvas* c, int x, int y, float px, uint32_t rgb, const char* s) {
@@ -146,21 +146,21 @@ int journal_text(const JournalCanvas* c, int x, int y, float px, uint32_t rgb, c
     float size = px * c->u;
     int lh = (int)ceilf(size * 1.4f) + 2;
     static int scratch_w;                                       /* (the scratch line is as wide as the picture drawn on) */
-    if (lh > g_scratch_h || g_tw != scratch_w) {
-        free(g_scratch); g_scratch = malloc(sizeof(uint32_t) * (size_t)g_tw * lh);
+    if (lh > g_scratch_h || g_tw != scratch_w) {                /* (kept all zero between words: each word clears only what it drew) */
+        free(g_scratch); g_scratch = calloc((size_t)g_tw * lh, sizeof(uint32_t));
         g_scratch_h = g_scratch ? lh : 0; scratch_w = g_scratch ? g_tw : 0;
     }
     if (!g_scratch) return 0;
     int X = (int)lroundf(c->ox + x * c->u), Y = (int)lroundf(c->oy + y * c->u);
-    memset(g_scratch, 0, sizeof(uint32_t) * (size_t)g_tw * lh);
     int w = text_draw(g_scratch, g_tw, lh, X < 0 ? 0 : X, 0, size, 0xFFFFFF, s);
     int x0 = X < 0 ? 0 : X, x1 = x0 + w + (int)size;
     if (x1 > g_tw) x1 = g_tw;
-    for (int j = 0; j < lh; j++)
-        for (int i = x0; i < x1; i++) {
-            uint32_t t = g_scratch[(size_t)j * g_tw + i];
-            if (t) put(i, Y + j, rgb, (float)((t >> 16) & 255) / 255.0f);
-        }
+    for (int j = 0; j < lh; j++) {
+        uint32_t* row = &g_scratch[(size_t)j * g_tw];
+        if (Y + j >= 0 && Y + j < g_th)
+            for (int i = x0; i < x1; i++) { uint32_t t = row[i]; if (t) put(i, Y + j, rgb, (float)((t >> 16) & 255) / 255.0f); }
+        if (x1 > x0) memset(&row[x0], 0, sizeof(uint32_t) * (size_t)(x1 - x0));
+    }
     return (int)lroundf(w / c->u);
 }
 

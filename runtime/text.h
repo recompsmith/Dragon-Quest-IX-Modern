@@ -16,3 +16,5 @@ unsigned text_font_gen(void);
 /* a page's own font (its mockup's: a .ttf in fonts/, the game's letters first or not): text_page(1) uses it, text_page(0) the player's again */
 void text_page_font(const char* ttf, int game_letters);
 int text_page(int on);
+/* how wide that text is drawn at px (nothing drawn) */
+int text_width(float px, const char* s);

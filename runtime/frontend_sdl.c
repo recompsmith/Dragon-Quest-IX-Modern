@@ -2386,7 +2386,7 @@ static uint64_t g_ca_at; static float g_ca_ic[4]; static int g_ca_job = -1; stat
 static int g_rs_parch;                                            /* (the parchment of numbers there this frame: else its window left empty) */
 static int g_rs_cer;                                              /* (a title given over it: the curtain on the top screen; its plate and words in a window over the page) */
 static uint64_t g_rs_seen;                                        /* (the frame Sandy's page was last seen: the field's picture kept, not her page's) */
-static struct { uint64_t at; float row[6][4]; } g_rsp;                    /* (Sandy's page: its records' lines on the canvas, for the mouse) */
+static struct { uint64_t at, touch_at; float row[6][4]; } g_rsp;                    /* (Sandy's page: its records' lines on the canvas, for the mouse) */
 static int results_hub(void) {                                    /* (the touch screen Sandy's pink, the other the parchment of numbers; by their hues: fading in or out too) */
     #define RH_RGB(c_) int r = ((c_) >> 16) & 255, g = ((c_) >> 8) & 255, b = (c_) & 255
     static int last; static uint64_t seen;
@@ -2435,6 +2435,7 @@ static int g_rs_sel = -1;                                         /* (the record
 static int voc_card_screen(void);
 static void voc_confirm(GlPresent* v, int ww, int wh, int eb);
 static int results_page(GlPresent* v, int ww, int wh, int eng);
+static int rs_hand(int eb);
 static int voc_page(GlPresent* v, int ww, int wh, int e);
 static int reg_page(GlPresent* v, int ww, int wh);
 static void caract_pieces(GlPresent* v) {
@@ -3631,7 +3632,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         } else if (page == 1 && g_bag && !second && v->npiece + 22 <= GL_MAX_PIECES) {
             small[0] = small[1] = small[2] = small[3] = 0;           /* (the card: its description under the list) */
             bag_pieces(v);
-        } else if (!g_xmenu && !g_bag && !second && (hub = results_hub()) && v->npiece + 64 <= GL_MAX_PIECES) {
+        } else if (!g_xmenu && !g_bag && !second && !reg_screen() && (hub = results_hub()) && v->npiece + 64 <= GL_MAX_PIECES) {
             /* the battle records' first page (Sandy's), modern: our page (results_page()) */
             small[0] = small[1] = small[2] = small[3] = 0;
             big[0] = big[1] = big[2] = big[3] = 0;
@@ -4646,6 +4647,7 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
             for (int i = 0; i < 6; i++) { const float* r = g_rsp.row[i]; if (lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) row = i; }
         }
         if (row < 0) return 0;
+        if (!clamp && row <= 3) { g_rs_sel = row; g_rsp.touch_at = g_frame; }   /* (the button touched opens its menu, the hand where it was: reg_screen() goes by this one) */
         *tx = 84; *ty = 16 + 16 * row;                                /* (its middle: the game's buttons at y 9 + 16 i, 14 high) */
         return 1;
     }
@@ -6368,37 +6370,110 @@ static void pg_draw_tri(const JournalCanvas* c, const PgOp* o) {   /* (align: 0 
         }
 }
 /* the picture: drawn again if its words, lines or size changed; placed over the canvas */
+/* each op's place on the page (units), with a margin: what a change of it touches */
+static void pg_op_box(const PgOp* o, float* x0, float* y0, float* x1, float* y1) {
+    const float M = 4;
+    if (o->op == PG_TEXT) {
+        int n = 0; for (const char* q = o->s; *q; q++) n += ((unsigned char)*q & 0xC0) != 0x80;   /* (letters, not bytes) */
+        float w = n * o->px * 0.8f + o->px, x = o->x;            /* (wider than any of its letters can make it) */
+        if (o->align == 1) x -= w / 2; else if (o->align == 2) x -= w;
+        float top = o->y - o->px * g_pg_yk;
+        *x0 = x - M; *x1 = x + w + M; *y0 = top - M; *y1 = top + o->px * 1.45f + M;
+    } else if (o->op == PG_TRI) { *x0 = o->x - o->h - M; *x1 = o->x + o->h * 1.5f + M; *y0 = o->y - o->h - M; *y1 = o->y + o->h + M; }
+    else if (o->op == PG_CIRC) { *x0 = o->x - o->w - M; *x1 = o->x + o->w + M; *y0 = o->y - o->w - M; *y1 = o->y + o->w + M; }
+    else { *x0 = o->x - M; *y0 = o->y - M; *x1 = o->x + fmaxf(o->w, 1) + M; *y1 = o->y + fmaxf(o->h, 1) + M; }
+}
+/* the page's ops drawn on c (its (0, 0) where c->ox, c->oy say), only those over [cx0, cx1) x [cy0, cy1) (units) */
+static void pg_draw_ops(JournalCanvas* c, float cx0, float cy0, float cx1, float cy1) {
+    for (int i = 0; i < g_pgn; i++) {
+        const PgOp* o = &g_pg[i];
+        float x0, y0, x1, y1; pg_op_box(o, &x0, &y0, &x1, &y1);
+        if (x1 <= cx0 || x0 >= cx1 || y1 <= cy0 || y0 >= cy1) continue;
+        if (o->op == PG_BOX) journal_box(c, (int)lroundf(o->x), (int)lroundf(o->y), (int)lroundf(o->w) < 1 ? 1 : (int)lroundf(o->w), (int)lroundf(o->h) < 1 ? 1 : (int)lroundf(o->h), o->rgb, o->a);
+        else if (o->op == PG_TRI) pg_draw_tri(c, o);
+        else if (o->op == PG_CIRC) pg_draw_circ(c, o);
+        else if (o->op == PG_PIC) ui_draw(c->rgba, c->pw, c->ph, (const UiPic*)o->pic, 0, 0, (float)((const UiPic*)o->pic)->w, (float)((const UiPic*)o->pic)->h, c->ox + o->x * c->u, c->oy + o->y * c->u, o->w * c->u, o->h * c->u, o->a);
+        else {
+            float x = o->x, w = o->align ? (float)journal_text_width(o->px, o->s) : 0;
+            if (o->align == 1) x -= w / 2; else if (o->align == 2) x -= w;
+            for (int b2 = 0; b2 < (o->px >= 58 ? 2 : 1); b2++)      /* (a title twice, a hair apart: the mockups' bold) */
+                journal_text(c, (int)lroundf(x) + b2, (int)lroundf(o->y - o->px * g_pg_yk), o->px, o->rgb, o->s);
+        }
+    }
+}
+/* The page's picture: drawn again where its words, lines or pictures changed (in tiles:
+ * a choice moved redraws the tiles it touches, not the whole page), placed over the canvas */
+enum { PGT_X = 12, PGT_Y = 8 };
 static void pg_show(GlPresent* v, int ww, int wh, float C, float mid, float oy) {
-    static uint8_t* pic; static int pw, ph; static uint32_t shown_key; static int up;
+    static uint8_t* pic; static uint8_t* tmp; static size_t tmp_n; static int pw, ph; static uint32_t shown_key, tile[PGT_Y][PGT_X]; static int up;
     float s = fminf(g_lay_s > 0 ? g_lay_s : 5.625f, 11.25f), u = C * s;
-    uint32_t key = 2166136261u;
-    const uint8_t* b = (const uint8_t*)g_pg;
-    for (size_t i = 0; i < sizeof(PgOp) * (size_t)g_pgn; i++) key = (key ^ b[i]) * 16777619u;
     float H = 1152 + g_pg_ext;
+    uint32_t key = 2166136261u;                                   /* (the picture's size and font: all drawn again if they change) */
     key = (key ^ (uint32_t)(u * 1000)) * 16777619u; key = (key ^ text_font_gen()) * 16777619u; key = (key ^ (uint32_t)(H * 10)) * 16777619u;
-    if (ww > 1 && wh > 1 && (key != shown_key || !up)) {
+    uint32_t th[PGT_Y][PGT_X];                                    /* each tile: the ops over it, in order */
+    for (int ty = 0; ty < PGT_Y; ty++) for (int tx = 0; tx < PGT_X; tx++) th[ty][tx] = 2166136261u;
+    const float TW = 1932.0f / PGT_X, TH = H / PGT_Y;
+    for (int i = 0; i < g_pgn; i++) {
+        const uint8_t* b = (const uint8_t*)&g_pg[i]; uint32_t oh = 2166136261u;
+        for (size_t k = 0; k < sizeof(PgOp); k++) oh = (oh ^ b[k]) * 16777619u;
+        float x0, y0, x1, y1; pg_op_box(&g_pg[i], &x0, &y0, &x1, &y1);
+        int a0 = (int)floorf(x0 / TW), a1 = (int)floorf(x1 / TW), b0 = (int)floorf(y0 / TH), b1 = (int)floorf(y1 / TH);
+        if (a0 < 0) a0 = 0; if (b0 < 0) b0 = 0; if (a1 >= PGT_X) a1 = PGT_X - 1; if (b1 >= PGT_Y) b1 = PGT_Y - 1;
+        for (int ty = b0; ty <= b1; ty++) for (int tx = a0; tx <= a1; tx++) th[ty][tx] = (th[ty][tx] ^ oh) * 16777619u;
+    }
+    if (ww > 1 && wh > 1) {
+        uint64_t t0 = SDL_GetPerformanceCounter(); int drawn = 0;
         int w = (int)(1932 * u + 0.5f), h = (int)(H * u + 0.5f);
         text_page(1);
-        uint8_t* n = w > 0 && h > 0 ? (uint8_t*)realloc(pic, (size_t)w * h * 4) : NULL;
-        if (n) {
-            pic = n; pw = w; ph = h; shown_key = key; up = 1;
-            memset(pic, 0, (size_t)w * h * 4);
-            JournalCanvas c = { pic, w, h, u, 0, 0, 0, 0, 1932, (int)H, 0 };
-            for (int i = 0; i < g_pgn; i++) {
-                const PgOp* o = &g_pg[i];
-                if (o->op == PG_BOX) journal_box(&c, (int)lroundf(o->x), (int)lroundf(o->y), (int)lroundf(o->w) < 1 ? 1 : (int)lroundf(o->w), (int)lroundf(o->h) < 1 ? 1 : (int)lroundf(o->h), o->rgb, o->a);
-                else if (o->op == PG_TRI) pg_draw_tri(&c, o);
-                else if (o->op == PG_CIRC) pg_draw_circ(&c, o);
-                else if (o->op == PG_PIC) ui_draw(c.rgba, c.pw, c.ph, (const UiPic*)o->pic, 0, 0, (float)((const UiPic*)o->pic)->w, (float)((const UiPic*)o->pic)->h, o->x * u, o->y * u, o->w * u, o->h * u, o->a);
-                else {
-                    float x = o->x, w = o->align ? (float)journal_text_width(o->px, o->s) : 0;
-                    if (o->align == 1) x -= w / 2; else if (o->align == 2) x -= w;
-                    for (int b2 = 0; b2 < (o->px >= 58 ? 2 : 1); b2++)      /* (a title twice, a hair apart: the mockups' bold) */
-                        journal_text(&c, (int)lroundf(x) + b2, (int)lroundf(o->y - o->px * g_pg_yk), o->px, o->rgb, o->s);
-                }
+        if (key != shown_key || !up || w != pw || h != ph) {      /* all of it */
+            uint8_t* n = w > 0 && h > 0 ? (uint8_t*)realloc(pic, (size_t)w * h * 4) : NULL;
+            if (n) {
+                pic = n; pw = w; ph = h; shown_key = key; up = 1;
+                memset(pic, 0, (size_t)w * h * 4);
+                JournalCanvas c = { pic, w, h, u, 0, 0, 0, 0, 1932, (int)H, 0 };
+                pg_draw_ops(&c, -1e9f, -1e9f, 1e9f, 1e9f);
+                gl_set_layer(GL_LAYER_PAGE, pic, pw, ph);
+                memcpy(tile, th, sizeof tile); drawn = -1;
             }
-            gl_set_layer(GL_LAYER_PAGE, pic, pw, ph);
+        } else {
+            int dirty = 0;
+            for (int ty = 0; ty < PGT_Y; ty++) for (int tx = 0; tx < PGT_X; tx++) dirty += th[ty][tx] != tile[ty][tx];
+            if (dirty > PGT_X * PGT_Y / 3) {                      /* (most of it: all of it at once, cheaper) */
+                memset(pic, 0, (size_t)pw * ph * 4);
+                JournalCanvas c = { pic, pw, ph, u, 0, 0, 0, 0, 1932, (int)H, 0 };
+                pg_draw_ops(&c, -1e9f, -1e9f, 1e9f, 1e9f);
+                gl_set_layer(GL_LAYER_PAGE, pic, pw, ph);
+                memcpy(tile, th, sizeof tile); drawn = -1;
+            } else for (int ty = 0; ty < PGT_Y; ty++) for (int tx = 0; tx < PGT_X; tx++) {
+                if (th[ty][tx] == tile[ty][tx]) continue;
+                int te = tx; while (te + 1 < PGT_X && th[ty][te + 1] != tile[ty][te + 1]) te++;   /* (the changed tiles side by side on that row: one piece) */
+                for (int k = tx; k <= te; k++) tile[ty][k] = th[ty][k];
+                drawn += te - tx + 1;
+                int px0 = (int)floorf(tx * TW * u), py0 = (int)floorf(ty * TH * u), px1 = te + 1 == PGT_X ? pw : (int)floorf((te + 1) * TW * u), py1 = ty + 1 == PGT_Y ? ph : (int)floorf((ty + 1) * TH * u);
+                if (px1 > pw) px1 = pw; if (py1 > ph) py1 = ph;
+                const float ux0 = tx * TW, ux1 = (te + 1) * TW;
+                tx = te;
+                if (px1 <= px0 || py1 <= py0) continue;
+                /* drawn apart, from as far left as a word over it starts (a word is drawn from its start), then its own pixels kept */
+                float lx = ux0;
+                for (int i = 0; i < g_pgn; i++) {
+                    const PgOp* o = &g_pg[i]; if (o->op != PG_TEXT) continue;
+                    float x0, y0, x1, y1; pg_op_box(o, &x0, &y0, &x1, &y1);
+                    if (x1 > ux0 && x0 < ux1 && y1 > ty * TH && y0 < (ty + 1) * TH && x0 < lx) lx = x0;
+                }
+                int cx0 = (int)floorf(fmaxf(lx, 0) * u); if (cx0 > px0) cx0 = px0;
+                int cw = px1 - cx0, chh = py1 - py0;
+                size_t need = (size_t)cw * chh * 4;
+                if (need > tmp_n) { uint8_t* n = realloc(tmp, need); if (!n) continue; tmp = n; tmp_n = need; }
+                memset(tmp, 0, need);
+                JournalCanvas c = { tmp, cw, chh, u, -(float)cx0, -(float)py0, 0, 0, 1932, (int)H, 0 };
+                pg_draw_ops(&c, (float)cx0 / u, (float)py0 / u, (float)px1 / u, (float)py1 / u);
+                for (int y = 0; y < chh; y++) memcpy(&pic[((size_t)(py0 + y) * pw + px0) * 4], &tmp[((size_t)y * cw + (px0 - cx0)) * 4], (size_t)(px1 - px0) * 4);
+                gl_set_layer_part(GL_LAYER_PAGE, pic, pw, ph, px0, py0, px1 - px0, py1 - py0);
+            }
         }
+        if (drawn) {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_PGLOG") != NULL;   /* (tests: each page drawn again, how long) */
+            if (lg) fprintf(stderr, "PG %llu %dx%d ops %d tiles %d %.1f ms\n", (unsigned long long)g_frame, pw, ph, g_pgn, drawn, (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency()); }
     }
     text_page(0);                                                 /* (the player's font again: the page's own only for its words) */
     if (up) { float* q = v->layer[GL_LAYER_PAGE]; q[0] = mid - 966 * C; q[1] = oy; q[2] = 1932 * C; q[3] = H * C; }
@@ -7714,13 +7789,13 @@ static struct {
     int found[14], total[14], pf, pt;                             /* (pf / pt: the page's share, as the game counts it) */
     float geo[5];                                                 /* (C, mid, oy, the canvas' width, height: reg_mouse()) */
     int click_cat, click_sel;
-    int nl, lk, click_lk;                                         /* (the card's links this frame; the one the keys are at, -1 none; one clicked) */
+    int nl, lk, click_lk, click_pg;                               /* (click_pg: the grid's arrows clicked, -1 / +1 a page) */                                         /* (the card's links this frame; the one the keys are at, -1 none; one clicked) */
     struct { int kind, key; float x, y, w, h; } lnk[12];          /* (kind: the page it opens (RG_*); key: an item's key, a monster's number) */
-} g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, 0, 0, { 0 }, -1, -1, 0, -1, -1, { { 0 } } };
+} g_reg = { 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, { 0 }, { 0 }, 0, 0, { 0 }, -1, -1, 0, -1, -1, 0, { { 0 } } };
 /* a link followed: the page left (Back), the hub's hand taken to its page, A; that page
  * opened at it (reg_screen()) */
-static struct { int kind, key, stage, moves; uint64_t at; } g_jump;   /* (stage: 1 going back to the hub, 2 opening the page) */
-static struct { int pos, apulse, step, shown, inlist; uint16_t key; uint64_t at, act; } g_rd;   /* (act: the player's last key or click on our page) */
+static struct { int kind, key, stage, moves; uint64_t at, a_at, hub0, last; } g_jump;   /* (stage: 1 going back to the hub, 2 opening the page) */
+static struct { int pos, apulse, step, shown, inlist, gap; uint16_t key; uint64_t at, act; } g_rd;   /* (act: the player's last key or click on our page) */
 static int reg_found(uint16_t key) {
     if (g_reg.kind == RG_MON) { int d = 0; romdata_monster(key, NULL, &d, NULL, 0); return reg_defeats(d, NULL, NULL) > 0; }
     if (g_reg.kind == RG_ALCH) { int num = 0; romdata_recipe(key, &num, NULL, NULL, NULL); return reg_recipe_flags(num) != 0; }
@@ -7740,6 +7815,16 @@ static int reg_list(int cat, uint16_t* keys, int max) {        /* a kind's entri
 static void reg_load(int cat) {
     g_reg.cat = cat; g_reg.n = reg_list(cat, g_reg.keys, REG_MAXK);
     if (g_reg.sel >= g_reg.n) g_reg.sel = g_reg.n ? g_reg.n - 1 : 0;
+}
+static void reg_goto(int key) {                                   /* the kind and place of an item (its key) or a monster (its number) on this page */
+    for (int c = 0; c < reg_ncat(g_reg.kind); c++) {
+        reg_load(c);
+        for (int i = 0; i < g_reg.n; i++) {
+            int k = g_reg.keys[i]; if (g_reg.kind == RG_MON) romdata_monster(k, NULL, &k, NULL, 0);
+            if (k == key) { g_reg.sel = i; return; }
+        }
+    }
+    g_reg.sel = 0; reg_load(0);
 }
 static int reg_have(uint16_t key, int per[5]) {                   /* how many: per[0] the bag's, per[1..4] each companion's (the menu's order); all */
     int all = 0;
@@ -7794,6 +7879,13 @@ static int reg_screen(void) {
         int rr = g_rec2d_at && g_frame - g_rec2d_at <= 2;
         if (dbg && (hub != lh || g_rs_sel != ls || g_bmode != lb || rr != lr)) { fprintf(stderr, "REG %llu hub %d sel %d bmode %d rec2d %d kind %d\n", (unsigned long long)g_frame, hub, g_rs_sel, g_bmode, rr, g_reg.kind); lh = hub; ls = g_rs_sel; lb = g_bmode; lr = rr; }
     }
+    if (g_reg.kind && g_jump.stage) {                             /* (a link followed: its page up at once; under it the game back to the hub, its hand on, in) */
+        if (g_jump.stage == 2 && !hub && g_frame - g_jump.a_at > 20 && (g_bmode == BM_MENU || g_bmode == BM_COLL || g_bmode == BM_LIST || g_bmode == BM_ALCH || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
+            g_jump.stage = 0; memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.at0 = 0;   /* (in: the game's menu that page's) */
+        }
+        if (g_frame - g_jump.at > 900 || g_frame - g_reg.at > 6) { g_jump.stage = 0; g_reg.kind = RG_NONE; }   /* (never there; our page not drawn a while) */
+        return r = g_reg.kind;
+    }
     if (g_reg.kind) {
         if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 300)) g_reg.kind = RG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
         return r = g_reg.kind;
@@ -7802,17 +7894,6 @@ static int reg_screen(void) {
         && (g_bmode == BM_MENU || g_bmode == BM_COLL || g_bmode == BM_LIST || g_bmode == BM_ALCH || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
         g_reg.kind = g_rs_sel + 1; memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
-        if (g_jump.stage && g_jump.kind == g_reg.kind) {          /* (a link followed: its kind and place) */
-            for (int c = 0; c < reg_ncat(g_reg.kind); c++) {
-                reg_load(c); int at = -1;
-                for (int i = 0; i < g_reg.n && at < 0; i++) {
-                    int k = g_reg.keys[i]; if (g_reg.kind == RG_MON) romdata_monster(k, NULL, &k, NULL, 0);
-                    if (k == g_jump.key) at = i;
-                }
-                if (at >= 0) { g_reg.sel = at; break; }
-                if (c == reg_ncat(g_reg.kind) - 1) { g_reg.sel = 0; reg_load(0); }
-            }
-        }
         g_jump.stage = 0; g_reg.nl = 0; g_reg.lk = g_reg.click_lk = -1;
     }
     return r = g_reg.kind;
@@ -7879,15 +7960,15 @@ static int reg_mon_pos(void) {                                    /* where the g
 }
 static uint16_t reg_drive(void) {
     enum { K_A = 1, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7 };
-    if (g_rd.step) { g_rd.step--; return g_rd.step >= 7 ? g_rd.key : 0; }
+    if (g_rd.step) { g_rd.step--; return g_rd.step >= 3 ? g_rd.key : 0; }   /* (pressed 3 frames) */
     if (g_bmode == BM_LIST) g_rd.inlist = 1;                      /* (in it once: in it until Back, whatever the page of a monster not met yet looks like) */
     if (!g_rd.inlist) {                                           /* (not in the list yet: A, through its first words and "All monsters") */
         g_rd.pos = 0;
-        if (g_bmode == BM_MENU && g_rd.apulse < 5 && g_frame - g_rd.at > 50) { g_rd.at = g_frame; g_rd.apulse++; g_rd.key = K_A; g_rd.step = 12; }
+        if (g_bmode == BM_MENU && g_rd.apulse < 5 && g_frame - g_rd.at > 30) { g_rd.at = g_frame; g_rd.apulse++; g_rd.key = K_A; g_rd.step = 6; }
         return 0;
     }
     int S = reg_mon_shown(), P = reg_mon_pos();
-    if (P >= 0 && g_frame - g_rd.at > 20) g_rd.pos = P;          /* (where the hand is, once it has moved) */
+    if (P >= 0 && g_frame - g_rd.at > (uint64_t)(g_rd.gap ? g_rd.gap : 12) - 1) g_rd.pos = P;   /* (where the hand is, once it has moved: its page written again after a page turn) */
     {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL;
         if (dbg && g_frame % 60 == 0) { char t[96] = "", t0[200] = "", t1[200] = ""; if (g_list_eng >= 0) hdtext_text(!g_list_eng, 2, 3, 80, 14, t, sizeof t, NULL, NULL, NULL, 0);
             hdtext_text(0, 0, 0, 256, 192, t0, sizeof t0, NULL, NULL, NULL, 0); hdtext_text(1, 0, 0, 256, 192, t1, sizeof t1, NULL, NULL, NULL, 0);
@@ -7897,7 +7978,7 @@ static uint16_t reg_drive(void) {
             fprintf(stderr, "DRIVE %llu bmode %d bpage %d wait %d eng %d S %d P %d pos %d T %d cur %d,%d text '%s'\n", (unsigned long long)g_frame, g_bmode, g_bpage, g_bm_wait, g_list_eng, S, P, g_rd.pos, reg_mon_target(), g_cur[0], g_cur[1], t); } }
     if (S > 0) g_rd.pos = S - 1;
     if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 45 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
-    if (g_frame - g_rd.at < 24) return 0;                         /* (the hand moving, its page loading: waited for) */
+    if (g_frame - g_rd.at < (uint64_t)(g_rd.gap ? g_rd.gap : 12)) return 0;   /* (the hand moving; a new page of the list written: waited for) */
     int T = reg_mon_target();
     if (!T || T - 1 == g_rd.pos) return 0;
     int i = g_rd.pos, j = T - 1, pi = i / 16, pj = j / 16, ri = (i % 16) / 2, rj = (j % 16) / 2, ci = i % 2, cj = j % 2;
@@ -7909,45 +7990,54 @@ static uint16_t reg_drive(void) {
     else { k = cj > ci ? K_RIGHT : K_LEFT; ni = cj > ci ? i + 1 : i - 1; }
     {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL;
         if (dbg) fprintf(stderr, "PRESS %llu key %d from %d (P %d) to %d T %d\n", (unsigned long long)g_frame, k, i, P, ni, T); }
-    g_rd.key = k; g_rd.step = 12; g_rd.pos = ni; g_rd.at = g_frame;
+    g_rd.key = k; g_rd.step = 6; g_rd.gap = ni / 16 != i / 16 ? 26 : 12; g_rd.pos = ni; g_rd.at = g_frame;
     return 0;
+}
+/* A link's page up at once; the game, under it, taken there: Back until its hub (Sandy's
+ * page), its hand to that page's button, A (reg_screen(): in) */
+static uint16_t reg_trip(void) {
+    enum { K_A = 1, K_B = 2, K_UP = 1 << 6, K_DOWN = 1 << 7 };
+    int hub = results_hub();
+    if (g_jump.stage == 1 && !hub) {                              /* (still in the menu left: Back, a few frames, every 30) */
+        int e = (int)((g_frame - g_jump.at) % 30); return e < 6 ? K_B : 0; }
+    if (!hub) return 0;                                           /* (A taken: its menu coming) */
+    int sel = rs_hand(hub - 1);
+    if (g_frame - g_jump.last > 3) g_jump.hub0 = g_frame;
+    g_jump.last = g_frame;
+    if (g_frame - g_jump.hub0 < 20 || sel < 0) return 0;          /* (the hub settled) */
+    int t = g_jump.kind - 1, ph = (int)((g_frame - g_jump.hub0) % 12);
+    if (sel != t) { if (g_jump.moves < 12 && ph < 4) { if (ph == 3) g_jump.moves++; return sel < t ? K_DOWN : K_UP; } return 0; }
+    if (g_jump.stage == 1) { g_jump.stage = 2; g_jump.a_at = g_frame; }
+    uint64_t e = g_frame - g_jump.a_at; if (e >= 90) g_jump.a_at = g_frame, e = 0;   /* (again a moment later if the hub is still there) */
+    return e < 5 ? K_A : 0;
 }
 /* Our keys (the game's none): Up / Down / Left / Right the grid (held: on and on), L / R
  * the kind before or after, B Back (pressed to the game until its hub is back). */
 static int reg_keys(uint16_t* keys) {
     enum { K_A = 1, K_B = 2, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, K_R = 1 << 8, K_L = 1 << 9 };
     static uint16_t was; static int rep;
-    if (g_jump.stage && !g_reg.kind) {                            /* (a link followed: on the hub, its hand to the page, then A) */
-        if (g_frame - g_jump.at > 900 || !in_adventure()) { g_jump.stage = 0; return 0; }
-        *keys = 0; was = 0x3FFF;
-        if (!results_hub() || g_rs_sel < 0) return 1;
-        static uint64_t hub0, last; if (g_frame - last > 3) hub0 = g_frame; last = g_frame;
-        if (g_frame - hub0 < 30) return 1;                        /* (the hub settled) */
-        int t = g_jump.kind - 1, ph = (int)((g_frame - hub0) % 16);
-        if (g_jump.stage == 1 && g_rs_sel != t) { if (ph < 4 && g_jump.moves < 12) *keys = g_rs_sel < t ? K_DOWN : K_UP; if (ph == 3) g_jump.moves++; }
-        else if (g_rs_sel == t) {                                 /* (A a few frames; again only if the hub is still there a second later) */
-            static uint64_t a_at; if (g_jump.stage == 1) { g_jump.stage = 2; a_at = g_frame; }
-            uint64_t e = g_frame - a_at; if (e >= 90) a_at = g_frame, e = 0;
-            if (e < 5) *keys = K_A;
-        }
-        return 1;
-    }
     if (!g_reg.kind || g_frame - g_reg.at > 2) { was = *keys; return 0; }
     uint16_t now = *keys, pr = now & ~was; was = now;
+    if (g_jump.stage && (pr & K_B)) { g_jump.stage = 0; g_reg.exit = 1; }   /* (Back while a link's page comes: back to the hub) */
     if (g_reg.exit) {                                             /* (B pressed a few frames, let go; again every 30 frames until the hub is back: the monster list is two menus deep) */
         g_reg.exit++; int e = (g_reg.exit - 2) % 30; *keys = g_reg.exit >= 2 && e < 6 ? K_B : 0; return 1; }
     *keys = 0;
     if (g_reg.at0) { g_reg.at0 = 0; return 1; }                   /* (the A that opened it: not ours) */
     if (g_reg.click_lk >= 0 || (g_reg.lk >= 0 && (pr & K_A))) {  /* a link followed: back to the hub, on to its page */
         int i = g_reg.click_lk >= 0 ? g_reg.click_lk : g_reg.lk; g_reg.click_lk = -1;
-        if (i < g_reg.nl) { g_jump.kind = g_reg.lnk[i].kind; g_jump.key = g_reg.lnk[i].key; g_jump.stage = 1; g_jump.moves = 0; g_jump.at = g_frame; g_reg.lk = -1; g_reg.exit = 1; return 1; }
+        if (i < g_reg.nl && g_reg.lnk[i].kind != g_reg.kind) {    /* (its page at once, at it; the game taken there under it: reg_trip()) */
+            g_jump.kind = g_reg.lnk[i].kind; g_jump.key = g_reg.lnk[i].key; g_jump.stage = 1; g_jump.moves = 0; g_jump.at = g_frame; g_jump.hub0 = g_jump.last = 0;
+            g_reg.kind = g_jump.kind; reg_count(); reg_goto(g_jump.key);
+            memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.lk = -1; g_reg.nl = 0; g_reg.click_cat = g_reg.click_sel = -1;
+            *keys = 0; return 1;
+        }
     }
     if (g_reg.lk >= 0) {                                          /* (the keys at the card's links: Up / Down another, B no more) */
         if (pr & K_B) g_reg.lk = -1;
         else if (pr & (K_UP | K_LEFT)) g_reg.lk = g_reg.lk > 0 ? g_reg.lk - 1 : g_reg.nl - 1;
         else if (pr & (K_DOWN | K_RIGHT)) g_reg.lk = g_reg.lk + 1 < g_reg.nl ? g_reg.lk + 1 : 0;
         if (g_reg.lk >= g_reg.nl) g_reg.lk = g_reg.nl ? 0 : -1;
-        if (g_reg.kind == RG_MON) *keys = reg_drive();
+        if (g_jump.stage) *keys = reg_trip(); else if (g_reg.kind == RG_MON) *keys = reg_drive();
         return 1;
     }
     if ((pr & K_A) && g_reg.nl) { g_reg.lk = 0; return 1; }      /* (A: to the card's links) */
@@ -7958,17 +8048,24 @@ static int reg_keys(uint16_t* keys) {
     else if (now & dirs) { if (++rep >= 20 && rep % 5 == 0) d = now & dirs; }
     else rep = 0;
     const int NC = reg_ncat(g_reg.kind), COLS = reg_cols(g_reg.kind);
-    if (pr || d || g_reg.click_cat >= 0 || g_reg.click_sel >= 0) g_rd.act = g_frame;
+    if (pr || d || g_reg.click_cat >= 0 || g_reg.click_sel >= 0 || g_reg.click_pg) g_rd.act = g_frame;
     if (pr & (K_L | K_R)) { int c = (g_reg.cat + (pr & K_R ? 1 : NC - 1)) % NC; g_reg.sel = 0; reg_load(c); }
     if (g_reg.click_cat >= 0) { if (g_reg.click_cat != g_reg.cat) { g_reg.sel = 0; reg_load(g_reg.click_cat); } g_reg.click_cat = -1; }
     if (g_reg.click_sel >= 0) { if (g_reg.click_sel < g_reg.n) g_reg.sel = g_reg.click_sel; g_reg.click_sel = -1; }
+    if (g_reg.click_pg) {                                         /* (an arrow under the grid: the page before or after, the same place on it) */
+        const int PAGE = COLS * reg_rows(g_reg.kind); int t = g_reg.sel + g_reg.click_pg * PAGE;
+        if (t < 0) t = 0; if (t >= g_reg.n) t = g_reg.n - 1;
+        if (t >= 0 && t / PAGE != g_reg.sel / PAGE) g_reg.sel = t;
+        g_reg.click_pg = 0;
+    }
     int s = g_reg.sel, n = g_reg.n;
     if (d & K_RIGHT) s = s + 1 < n ? s + 1 : s;
     if (d & K_LEFT) s = s > 0 ? s - 1 : s;
     if (d & K_DOWN) s = s + COLS < n ? s + COLS : (s / COLS < (n - 1) / COLS ? n - 1 : s);
     if (d & K_UP) s = s >= COLS ? s - COLS : s;
     g_reg.sel = s;
-    if (g_reg.kind == RG_MON) *keys = reg_drive();                /* (the game's own list taken to the monster chosen: its 3D, its page) */
+    if (g_jump.stage) *keys = reg_trip();                         /* (a link's page: the game on its way there) */
+    else if (g_reg.kind == RG_MON) *keys = reg_drive();           /* (the game's own list taken to the monster chosen: its 3D, its page) */
     return 1;
 }
 static int reg_mouse(int mx, int my, int press) {
@@ -7983,6 +8080,10 @@ static int reg_mouse(int mx, int my, int press) {
         if (x >= g_reg.lnk[i].x && x < g_reg.lnk[i].x + g_reg.lnk[i].w && y >= g_reg.lnk[i].y && y < g_reg.lnk[i].y + g_reg.lnk[i].h) { g_reg.click_lk = i; return 1; }
     const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = K == RG_MON ? 54 : K == RG_WARD ? 84 : 100;
     if (x >= 236 && x <= 552 && y >= 222 && y < 222 + NC * RH) g_reg.click_cat = (int)((y - 222) / RH);   /* (a kind's row) */
+    if (y >= 950 && y < 1030 && g_reg.n > COLS * ROWS) {          /* (the arrows under the grid) */
+        if (x >= 600 && x < 700) { g_reg.click_pg = -1; return 1; }
+        if (x >= 1046 && x < 1146) { g_reg.click_pg = 1; return 1; }
+    }
     const float gx0 = 604 + (556 - COLS * CELL) / 2.0f, gy0 = 196;
     if (x >= gx0 && x < gx0 + COLS * CELL && y >= gy0 && y < gy0 + ROWS * CELL) {
         int i = (g_reg.sel / (COLS * ROWS)) * (COLS * ROWS) + (int)((y - gy0) / CELL) * COLS + (int)((x - gx0) / CELL);
@@ -8033,9 +8134,9 @@ static void reg_wrap(const char* s, float px, float w, float x, float y, float l
 }
 static int reg_page(GlPresent* v, int ww, int wh) {
     g_reg.at = g_frame;
-    if (!(g_reg.kind == RG_MON && g_bmode == BM_LIST)) {          /* (the monster list's 3D: its monster, drawn in its card) */
-        float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);   /* (the field behind, its 3D alone) */
-        bestiary_piece(v, 4, -(float)wide_side_target(), 0, fw, 192, 11, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
+    set_rect(bestiary_piece(v, 1, 0, 0, 1, 1, 7, 0, 0, 1), 0, 0, v->cw, v->ch);   /* the backdrop: dark... */
+    {   float fw = 256 + 2 * (float)wide_side_target(), k = fmaxf(v->cw / fw, v->ch / 192.0f);   /* ...and the field as last seen (the game lets it go for its lists' 3D) */
+        bestiary_piece(v, 5, -(float)wide_side_target(), 0, fw, 192, 52, (v->cw - fw * k) / 2, (v->ch - 192 * k) / 2, k);
     }
     text_page_font("Nunito.ttf", !g_hdtext_on); text_page(1); PG_K = 1.52f; g_pg_yk = 0.60f;
     const float C = fminf(v->ch / 1152.0f, v->cw / 1932.0f), mid = v->cw / 2, oy = (v->ch - 1152 * C) / 2;
@@ -8216,7 +8317,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         pg_text(RX + 26, 120, 36, WHITE, 0, mn);
         char b[64]; snprintf(b, sizeof b, "n\xC2\xB0 %03d \xC2\xB7 %s", data, KNAME(g_reg.cat)); pg_text(RX + 26, 162, 24, LABEL, 0, b);
         pg_box(RX + 10, 196, RW - 20, 1.5f, LINE, 1);
-        int live = g_bmode == BM_LIST && g_bpage && !g_bm_wait && reg_mon_pos() == data - 1 && g_frame - g_rd.at > 30;
+        int live = g_bmode == BM_LIST && g_bpage && !g_bm_wait && reg_mon_pos() == data - 1 && g_frame - g_rd.at > 10;
         if (live) {                                               /* (its 3D, as big as its place allows) */
             float mk = fminf((RW - 40) / 93.0f, 270 / 88.0f) * C;
             bestiary_piece(v, 4, 10, 24, 93, 88, 11, SX(RX + RW / 2) - 46.5f * mk, SY(206 + 135) - 44 * mk, mk);
@@ -8410,6 +8511,14 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     return 1;
 }
 
+static int rs_hand(int eb) {                                      /* Sandy's page (its buttons on engine eb): the button its hand (yellow) is at; -1 none */
+    const uint32_t* bp = g_engine_out[eb];
+    for (int y = 4; y < 110; y++) for (int x = 0; x < 20; x++) {
+        uint32_t c = bp[y * 256 + x];
+        if (((c >> 16) & 255) > 180 && ((c >> 8) & 255) > 140 && (c & 255) < 100) return (y - 4) / 16;
+    }
+    return -1;
+}
 static int results_page(GlPresent* v, int ww, int wh, int eng) {
     const int eb = eng, et = !eng;                                /* (the pink page with the buttons; the parchment of numbers) */
     char title[160], times[300], counts[800], fills[600];        /* (the pink page's buttons and Sandy's words: sprites and 3D, not the HD text's letters: the game's pixels, moved) */
@@ -8458,14 +8567,8 @@ static int results_page(GlPresent* v, int ww, int wh, int eng) {
         pg_show(v, ww, wh, C, mid, oy);
         return 1;
     }
-    int sel = -1;                                                 /* the hand (yellow) left of the buttons: the chosen one */
-    {   const uint32_t* bp = g_engine_out[eb];
-        for (int y = 4; y < 110 && sel < 0; y++) for (int x = 0; x < 20 && sel < 0; x++) {
-            uint32_t c = bp[y * 256 + x];
-            if (((c >> 16) & 255) > 180 && ((c >> 8) & 255) > 140 && (c & 255) < 100) sel = (y - 4) / 16;
-        }
-    }
-    if (sel >= 0) g_rs_sel = sel;                                 /* (reg_screen(): the menu it opens) */
+    int sel = rs_hand(eb);                                        /* the hand (yellow) left of the buttons: the chosen one */
+    if (sel >= 0 && !(g_rsp.touch_at && g_frame - g_rsp.touch_at < 120)) g_rs_sel = sel;   /* (reg_screen(): the menu it opens; a button just touched: that one) */
     /* Sandy: her glow, her 3D (before the windows' words: they are the page's picture, over all the pieces) */
     set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 53, 0, 0, 1), SX(626), SY(60), 680 * C, 740 * C);   /* (her glow: gl_render's mode 53) */
     {   float k = 600.0f * C / 116.0f;                            /* (her wings whole: wider than her body; her words, 3D too, under y 118 left out) */
