@@ -3967,6 +3967,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "map_markers")) g_mapmarks = atoi(val) != 0;
         else if (!strcmp(key, "worldmap_fog")) g_worldmap_fog = atoi(val) != 0;
         else if (!strcmp(key, "worldmap_grottos")) g_worldmap_grottos = atoi(val) != 0;
+        else if (!strcmp(key, "worldmap_show")) g_worldmap_show = atoi(val) & 0x7F;
         else if (!strcmp(key, "npc_3d")) g_npc3d = atoi(val) != 0;
         else if (!strcmp(key, "map_markers_opened")) g_mapmarks_opened = atoi(val) != 0;
         else if (!strcmp(key, "smooth_textures")) g_smooth = atoi(val) != 0;
@@ -4093,6 +4094,7 @@ static void settings_save(void) {
     fprintf(f, "map_markers = %d\n", g_mapmarks);
     fprintf(f, "# the world map (M): the parts not seen yet under a fog; the treasure maps' grottos shown: 0 or 1\n");
     fprintf(f, "worldmap_fog = %d\nworldmap_grottos = %d\n", g_worldmap_fog, g_worldmap_grottos);
+    fprintf(f, "# the world map's panel: the places' kinds and the gathering spots shown (bits: towns 1, castles 2, dungeons 4, places 8, caves 16, houses 32, spots 64)\nworldmap_show = %d\n", g_worldmap_show);
     fprintf(f, "# enhanced: townspeople as 3D models where the npc3d folder has one (tools/npc3d.py): 0 or 1\n");
     fprintf(f, "npc_3d = %d\n", g_npc3d);
     fprintf(f, "# ...also the ones already emptied (greyed): 0 or 1\n");
@@ -4781,6 +4783,8 @@ static void test_actions_hook(void) {
     static uint64_t done = (uint64_t)-1;                      /* once a frame (the journal stops the frames: drawn again, not toggled again) */
     if (g_frame == done) return;
     done = g_frame;
+    {   const char* w = getenv("DQIX_TEST_WORLDMAP_OPEN");      /* (tests: the world map opened at that frame) */
+        if (w && g_frame == (uint64_t)atoll(w)) worldmap_ui_toggle(); }
     for (const char* c = e; c && *c; ) {
         unsigned long long f = strtoull(c, NULL, 10); const char* a = strchr(c, ':');
         if (a && f == g_frame) {
@@ -10135,20 +10139,31 @@ static float wm_scale(void) {                                     /* window poin
     int ww, wh, dw, dh; SDL_GetWindowSize(g_win, &ww, &wh); SDL_GetWindowSizeInPixels(g_win, &dw, &dh);
     return ww > 0 ? (float)dw / ww : 1;
 }
-/* An event while the world map is open: 1 if it took it. */
+/* An event while the world map is open: 1 if it took it. Keys: Esc / the world
+ * map's key close it; B (Backspace): back (out of the panel, out to the whole
+ * world, then closed); A (Enter): a region (or a panel's row); C / Y: the panel;
+ * X (Home): the hero; arrows: move (the panel's rows when it has them);
+ * PgUp/PgDn, LB/RB, the triggers: zoom; H the fog, G the grottos. */
+static float g_wm_down_x, g_wm_down_y; static int g_wm_down;
 static int worldmap_event(const SDL_Event* e) {
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: {
         if (g_cap_action >= 0) return 0;
         SDL_Scancode k = e->key.scancode;
         int a = controls_key_action(k, e->key.mod);
-        if (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_KP_PLUS) worldmap_input(WM_ZOOM_IN);
-        else if (k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_KP_MINUS) worldmap_input(WM_ZOOM_OUT);
+        g_hint_pad = 0;
+        {   static int logged; if (logged++ < 40) fprintf(stderr, "worldmap: key %s (%d), action %d\n", SDL_GetScancodeName(k), (int)k, a); }   /* (a report says which keys reached it) */
+        if (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_KP_PLUS || a == CA_R) worldmap_input(WM_ZOOM_IN);
+        else if (k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_KP_MINUS || a == CA_L) worldmap_input(WM_ZOOM_OUT);
+        else if ((k == SDL_SCANCODE_UP || a == CA_UP) && worldmap_input(WM_UP)) {}
+        else if ((k == SDL_SCANCODE_DOWN || a == CA_DOWN) && worldmap_input(WM_DOWN)) {}
         else if (e->key.repeat) break;
-        else if (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_BACKSPACE || a == CA_B || a == CA_WORLDMAP) worldmap_input(WM_CLOSE);
+        else if (k == SDL_SCANCODE_ESCAPE || a == CA_WORLDMAP) worldmap_input(WM_CLOSE);
+        else if (k == SDL_SCANCODE_BACKSPACE || a == CA_B) worldmap_input(WM_BACK);
         else if (k == SDL_SCANCODE_HOME || a == CA_X) worldmap_input(WM_HERO);
-        else if (k == SDL_SCANCODE_H || a == CA_Y) worldmap_input(WM_FOG);
-        else if (k == SDL_SCANCODE_G || a == CA_L) worldmap_input(WM_GROTTOS);
+        else if (k == SDL_SCANCODE_C || a == CA_Y) worldmap_input(WM_FILTERS);
+        else if (k == SDL_SCANCODE_H) worldmap_input(WM_FOG);
+        else if (k == SDL_SCANCODE_G) worldmap_input(WM_GROTTOS);
         else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE || a == CA_A) {
             if (k == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT)) do_action(MI_FULL);
             else worldmap_input(WM_OK);
@@ -10159,27 +10174,89 @@ static int worldmap_event(const SDL_Event* e) {
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         if (g_cap_action >= 0) return 0;
         int b = e->gbutton.button;
-        if (b == g_ctl_pad[CA_B] || b == g_ctl_pad[CA_WORLDMAP] || b == SDL_GAMEPAD_BUTTON_START) worldmap_input(WM_CLOSE);
+        g_hint_pad = 1;
+        {   static int logged; if (logged++ < 40) fprintf(stderr, "worldmap: button %d\n", b); }
+        if (b == g_ctl_pad[CA_WORLDMAP] || b == SDL_GAMEPAD_BUTTON_START) worldmap_input(WM_CLOSE);
+        else if (b == g_ctl_pad[CA_B]) worldmap_input(WM_BACK);
         else if (b == g_ctl_pad[CA_A]) worldmap_input(WM_OK);
         else if (b == g_ctl_pad[CA_X]) worldmap_input(WM_HERO);
-        else if (b == g_ctl_pad[CA_Y]) worldmap_input(WM_FOG);
-        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == g_ctl_pad[CA_L]) worldmap_input(WM_GROTTOS);
-        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || b == g_ctl_pad[CA_R]) worldmap_input(WM_HERO);
+        else if (b == g_ctl_pad[CA_Y]) worldmap_input(WM_FILTERS);
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_UP) worldmap_input(WM_UP);
+        else if (b == SDL_GAMEPAD_BUTTON_DPAD_DOWN) worldmap_input(WM_DOWN);
+        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) worldmap_input(WM_ZOOM_OUT);
+        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) worldmap_input(WM_ZOOM_IN);
         else if (b == g_ctl_pad[CA_MENU] || b == SDL_GAMEPAD_BUTTON_GUIDE) { worldmap_input(WM_CLOSE); game_menu_toggle(); }
         g_pad_resync = 1;
         break;
     }
-    case SDL_EVENT_MOUSE_MOTION: { float k = wm_scale(); worldmap_mouse(e->motion.x * k, e->motion.y * k, (e->motion.state & SDL_BUTTON_LMASK) != 0); break; }
+    case SDL_EVENT_MOUSE_MOTION: { float k = wm_scale(); g_hint_pad = 0; worldmap_mouse(e->motion.x * k, e->motion.y * k, (e->motion.state & SDL_BUTTON_LMASK) != 0); break; }
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-        float k = wm_scale();
-        if (e->button.button == SDL_BUTTON_RIGHT && e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) worldmap_input(WM_CLOSE);
-        else if (e->button.button == SDL_BUTTON_LEFT) worldmap_mouse(e->button.x * k, e->button.y * k, e->type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        float k = wm_scale(), x = e->button.x * k, y = e->button.y * k;
+        g_hint_pad = 0;
+        if (e->button.button == SDL_BUTTON_RIGHT) { if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) worldmap_click(x, y, 3); }
+        else if (e->button.button == SDL_BUTTON_LEFT) {
+            int down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            if (down) { g_wm_down = 1; g_wm_down_x = x; g_wm_down_y = y; }
+            worldmap_mouse(x, y, down);
+            if (!down && g_wm_down && fabsf(x - g_wm_down_x) + fabsf(y - g_wm_down_y) < 6) worldmap_click(x, y, 1);   /* (a click: not dragged) */
+            if (!down) g_wm_down = 0;
+        }
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: { float k = wm_scale(); worldmap_wheel(e->wheel.mouse_x * k, e->wheel.mouse_y * k, e->wheel.y); break; }
     default: return 0;
     }
     return 1;
+}
+/* the keys' bar under the map: the player's own keys (keybar.c), as on our other screens */
+static void worldmap_keys(int h) {
+    static const char* const MOVE[5] = { "Move", "D\xC3\xA9placer", "Bewegen", "Muovi", "Mover" };
+    static const char* const ZOOM[5] = { "Zoom", "Zoom", "Zoom", "Zoom", "Zoom" };
+    static const char* const CHOOSE[5] = { "Region", "Zone", "Region", "Zona", "Zona" };
+    static const char* const FILT[5] = { "Filters", "Filtres", "Filter", "Filtri", "Filtros" };
+    static const char* const HERO[5] = { "Hero", "H\xC3\xA9ros", "Held", "Eroe", "H\xC3\xA9roe" };
+    static const char* const BACK[5] = { "Back", "Retour", "Zur\xC3\xBC""ck", "Indietro", "Volver" };
+    static const char* const CLOSE[5] = { "Close", "Fermer", "Schlie\xC3\x9F""en", "Chiudi", "Cerrar" };
+    int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
+    int pad = g_hint_pad < 0 ? g_pad != NULL : g_hint_pad && g_pad;
+    KeybarEntry e[12]; int m = 0; memset(e, 0, sizeof e);
+    #define ACT(a, w) do { KeybarEntry* q_ = &e[m++]; if (!action_sign(a, 0, &q_->style, &q_->face, q_->key, sizeof q_->key)) q_->key[0] = 0; q_->what = (w); } while (0)
+    if (pad) {
+        KeybarEntry* q = &e[m++]; q->style = HINT_GENERIC; q->face = HINT_OTHER; snprintf(q->key, sizeof q->key, "L"); q->what = MOVE[lg];
+        q = &e[m++]; q->style = HINT_GENERIC; q->face = HINT_OTHER; snprintf(q->key, sizeof q->key, "LB"); q->what = "";
+        q = &e[m++]; q->style = HINT_GENERIC; q->face = HINT_OTHER; snprintf(q->key, sizeof q->key, "RB"); q->what = ZOOM[lg];
+    } else {
+        ACT(CA_UP, ""); ACT(CA_LEFT, ""); ACT(CA_DOWN, ""); ACT(CA_RIGHT, MOVE[lg]);
+        ACT(CA_L, ""); ACT(CA_R, ZOOM[lg]);
+    }
+    ACT(CA_A, CHOOSE[lg]);
+    if (pad) ACT(CA_Y, FILT[lg]); else { KeybarEntry* q = &e[m++]; q->style = HINT_KEYBOARD; q->face = HINT_OTHER; snprintf(q->key, sizeof q->key, "C"); q->what = FILT[lg]; }
+    ACT(CA_X, HERO[lg]); ACT(CA_B, BACK[lg]); ACT(CA_WORLDMAP, CLOSE[lg]);
+    #undef ACT
+    int pw, ph, ch; float wu, hu;
+    g_keybar_bare = 1;                                            /* (our bar round it) */
+    const uint8_t* pic = keybar_picture(e, m, h / 1080.0f, &pw, &ph, &wu, &hu, &ch);
+    g_keybar_bare = 0;
+    worldmap_set_keybar(pic, pic ? pw : 0, pic ? ph : 0, pad, ch);
+}
+/* tests: DQIX_TEST_WORLDMAP="n:scancode;n:scancode..." a key pressed at the map loop's
+ * n-th turn; DQIX_TEST_WORLDMAP_SHOT=n: a screenshot then */
+static void worldmap_test_keys(int it) {
+    static const char* e = (const char*)-1; if (e == (const char*)-1) e = getenv("DQIX_TEST_WORLDMAP");
+    const char* sh = getenv("DQIX_TEST_WORLDMAP_SHOT");
+    for (const char* q = sh; q && *q; ) {                         /* "n,n...": the window as shown, then (wm-n.ppm) */
+        if (atoi(q) == it) snprintf(g_shot_next, sizeof g_shot_next, "wm-%d.ppm", it);
+        q = strchr(q, ','); if (q) q++;
+    }
+    for (const char* c = e; c && *c; ) {
+        int n = atoi(c); const char* a = strchr(c, ':');
+        if (a && n == it) {
+            SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_EVENT_KEY_DOWN; ev.key.scancode = (SDL_Scancode)atoi(a + 1); ev.key.down = true;
+            SDL_PushEvent(&ev);
+            fprintf(stderr, "worldmap test: key %d at %d\n", atoi(a + 1), it);
+        }
+        c = strchr(c, ';'); if (c) c++;
+    }
 }
 /* what is held (keys, sticks, triggers) moves the view, dt seconds */
 static void worldmap_held(float dt) {
@@ -10205,6 +10282,7 @@ static void worldmap_held(float dt) {
     }
     if (dx > 1) dx = 1; if (dx < -1) dx = -1; if (dy > 1) dy = 1; if (dy < -1) dy = -1;
     worldmap_move(dx, dy, z, dt);
+    { int ww, wh; SDL_GetWindowSizeInPixels(g_win, &ww, &wh); worldmap_keys(wh); }
 }
 
 /* ---------------------------------------------------------------- hotkeys (Game > Controls) */
@@ -10538,7 +10616,9 @@ void frontend_frame(void) {
             }
             if (worldmap_open()) {                                /* the world map: the game waits */
                 Uint64 t0 = SDL_GetTicksNS();
+                int it = 0;
                 while (worldmap_open()) {
+                    worldmap_test_keys(it++);                     /* (tests: DQIX_TEST_WORLDMAP) */
                     handle_events(); capture_poll();
                     Uint64 t1 = SDL_GetTicksNS(); worldmap_held((float)((t1 - t0) / 1e9)); t0 = t1;
                     present(); SDL_Delay(8);
