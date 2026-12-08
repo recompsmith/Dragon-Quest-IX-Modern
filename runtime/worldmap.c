@@ -54,6 +54,14 @@ static float* g_soft; static int g_soft_dirty = 1;              /* the fog's edg
 static uint8_t* g_seen; static int g_slot = 1, g_seen_slot = -1, g_seen_dirty; static uint64_t g_seen_saved_at;
 int g_worldmap_fog = 0, g_worldmap_grottos = 0;                  /* settings.ini worldmap_fog, worldmap_grottos (off by default) */
 
+/* the gathering spots' states, from the save: where it keeps each (learnt on
+ * their fields, saves/worldmap-spots.txt; the others from those, when their
+ * places line up), and the field's now */
+static uint32_t* g_spot_addr; static int g_spots_learnt_dirty;
+static char g_now_field[8]; static int* g_spot_now;                /* (the field the hero is on: its spots' sparkles now, -1 unknown) */
+/* the treasure map followed */
+static int g_tm_on, g_tm_found; static float g_tm_x, g_tm_y;
+
 /* the hero */
 static int g_hero_ok; static float g_hero_x, g_hero_y; static float g_last_rx = -1e9f, g_last_ry = -1e9f;
 
@@ -271,6 +279,77 @@ static void reveal(float mx, float my, float r) {                /* the picture'
     if (any) { g_seen_dirty = 1; g_dirty = 1; g_soft_dirty = 1; }
 }
 
+/* ---------------------------------------------------------------- the spots' states */
+static void spots_load(void) {
+    g_spot_addr = calloc((size_t)(g_nspots ? g_nspots : 1), sizeof *g_spot_addr);
+    g_spot_now = malloc(sizeof(int) * (size_t)(g_nspots ? g_nspots : 1));
+    if (g_spot_now) for (int i = 0; i < g_nspots; i++) g_spot_now[i] = -1;
+    char* d = slurp("saves/worldmap-spots.txt", NULL);
+    for (char* l = d; l && *l; ) {
+        char* nl = strchr(l, '\n'); if (nl) *nl = 0;
+        char f[8]; int num, item; unsigned addr;
+        if (g_spot_addr && sscanf(l, "%7s %d %d %x", f, &num, &item, &addr) == 4)
+            for (int i = 0; i < g_nspots; i++) if (g_spots[i].num == num && g_spots[i].item == item && !strcmp(g_spots[i].field, f)) g_spot_addr[i] = addr;
+        l = nl ? nl + 1 : NULL;
+    }
+    free(d);
+}
+
+static void spots_save(void) {
+    if (!g_spots_learnt_dirty || !g_spot_addr) return;
+    FILE* o = fopen("saves/worldmap-spots.txt", "w"); if (!o) return;
+    fprintf(o, "# the world map: where the save keeps each gathering spot's state (field, number, item, address); learnt in play\n");
+    for (int i = 0; i < g_nspots; i++) if (g_spot_addr[i]) fprintf(o, "%s %d %d %08x\n", g_spots[i].field, g_spots[i].num, g_spots[i].item, g_spot_addr[i]);
+    fclose(o);
+    g_spots_learnt_dirty = 0;
+}
+
+static int field_to_map(const char* code, float x, float z, float* px, float* py);
+
+/* the hero's field: its spots, as the game has them now */
+static void spots_learn(void) {
+    MapGather G[32]; char code[16];
+    int n = mapmarks_gather_list(G, 32, code, sizeof code);
+    if (n <= 0 || !g_spot_addr || !g_spot_now) return;
+    if (strncmp(g_now_field, code, 3)) { snprintf(g_now_field, sizeof g_now_field, "%.3s", code); for (int i = 0; i < g_nspots; i++) g_spot_now[i] = -1; g_dirty = 1; }
+    for (int k = 0; k < n; k++) {
+        float gx, gy;
+        if (!field_to_map(code, G[k].x[0], G[k].z[0], &gx, &gy)) continue;
+        int best = -1; float bd = 90;
+        for (int i = 0; i < g_nspots; i++) {
+            Spot* s = &g_spots[i];
+            if (s->item != G[k].item || strncmp(s->field, code, 3)) continue;
+            for (int j = 0; j < s->n; j++) { float d = hypotf(s->x[j] - gx, s->y[j] - gy); if (d < bd) { bd = d; best = i; } }
+        }
+        if (best < 0) continue;
+        if (g_spot_addr[best] != G[k].save) { g_spot_addr[best] = G[k].save; g_spots_learnt_dirty = 1; }
+        if (g_spot_now[best] != G[k].now) { g_spot_now[best] = G[k].now; g_dirty = 1; }
+    }
+    /* the others, when the learnt ones line up: the save keeps them in their numbers' order */
+    int na = 0, i0 = -1, i1 = -1;
+    for (int i = 0; i < g_nspots; i++) if (g_spot_addr[i]) { na++; if (i0 < 0 || g_spots[i].num < g_spots[i0].num) i0 = i; if (i1 < 0 || g_spots[i].num > g_spots[i1].num) i1 = i; }
+    if (na >= 3 && g_spots[i1].num > g_spots[i0].num) {
+        long dn = g_spots[i1].num - g_spots[i0].num, da = (long)g_spot_addr[i1] - (long)g_spot_addr[i0];
+        if (da % dn == 0 && da / dn > 0 && da / dn <= 64) {
+            long S = da / dn, A = (long)g_spot_addr[i0] - S * g_spots[i0].num; int all = 1;
+            for (int i = 0; i < g_nspots && all; i++) if (g_spot_addr[i] && (long)g_spot_addr[i] != A + S * g_spots[i].num) all = 0;
+            if (all) for (int i = 0; i < g_nspots; i++) if (!g_spot_addr[i]) { g_spot_addr[i] = (uint32_t)(A + S * g_spots[i].num); g_dirty = 1; }
+        }
+    }
+    if (g_spots_learnt_dirty) spots_save();
+}
+
+/* a spot's places to show: bits (all its places when its state is unknown); 0: none (gathered, or not yet in the story) */
+static int spot_mask(int i, int* known) {
+    Spot* s = &g_spots[i]; int all = (1 << s->n) - 1;
+    *known = 0;
+    if (g_spot_now && g_spot_now[i] >= 0 && !strncmp(s->field, g_now_field, 3)) { *known = 1; return g_spot_now[i] & all; }
+    if (!g_spot_addr || !g_spot_addr[i]) return all;
+    int st = mapmarks_gather_state(g_spot_addr[i], s->n);
+    *known = 1;
+    return st < 0 ? 0 : st & all;
+}
+
 /* ---------------------------------------------------------------- the hero */
 void worldmap_tick(void) {
     g_ticks++;
@@ -289,6 +368,15 @@ void worldmap_tick(void) {
     if (ok != g_hero_ok || (ok && (fabsf(hx - g_hero_x) > 0.5f || fabsf(hy - g_hero_y) > 0.5f))) g_dirty = 1;
     g_hero_ok = ok; g_hero_x = hx; g_hero_y = hy;
     if (ok && (fabsf(hx - g_last_rx) > 12 || fabsf(hy - g_last_ry) > 12)) { reveal(hx, hy, r); g_last_rx = hx; g_last_ry = hy; }
+    if (!g_spot_addr) spots_load();
+    if (w == 2 && (g_open || !(g_ticks & 31))) spots_learn();
+    if (w != 2 && g_now_field[0]) { g_now_field[0] = 0; g_dirty = 1; }
+    {   int f, found; float tx, tz, px = 0, py = 0; char F[8];
+        int on = mapmarks_tmap(&f, &tx, &tz, &found) && f > 20000 && f < 20100;
+        if (on) { snprintf(F, sizeof F, "F%02d", f - 20000); on = field_to_map(F, tx, tz, &px, &py); }
+        if (on != g_tm_on || (on && (found != g_tm_found || fabsf(px - g_tm_x) > 1 || fabsf(py - g_tm_y) > 1))) g_dirty = 1;
+        g_tm_on = on; g_tm_found = found; g_tm_x = px; g_tm_y = py;
+    }
     if (g_seen_dirty && g_ticks - g_seen_saved_at > 60 * 30) seen_save();   /* (every half minute at most) */
 }
 
@@ -318,6 +406,13 @@ void worldmap_toggle(void) {
     g_k = 1.2f;                                                  /* (near the hero, a little closer than the whole) */
     if (g_hero_ok) { g_vx = g_hero_x; g_vy = g_hero_y; } else { g_vx = g_W / 2.0f; g_vy = g_H / 2.0f; g_k = 1e9f; }
     clamp_view();
+}
+
+void worldmap_show_tmap(void) {
+    if (!g_open) return;
+    worldmap_tick();
+    if (!g_tm_on) return;
+    g_vx = g_tm_x; g_vy = g_tm_y; g_k = 1.0f; clamp_view(); g_mouse_live = 0; g_dirty = 1;
 }
 
 static void zoom_at(float sx, float sy, float f) {               /* f < 1: closer; (sx, sy) stays where it is */
@@ -573,16 +668,46 @@ static void draw_marks(JournalCanvas* c, float u) {
             poly(ox, oy, 3, 0x1A1208, 0.9f); poly(px, py, 3, 0xB0773A, 1);
             TRY(4, i, x, y);
         }
-    /* the gathering spots: a star for each of its places */
+    /* the gathering spots: a star for each of its places that sparkles (or will on coming back);
+     * none once gathered; their states unknown yet (a field never walked): all, without the glint */
     for (int i = 0; i < g_nspots; i++) {
-        Spot* s = &g_spots[i];
+        Spot* s = &g_spots[i]; int known, m = spot_mask(i, &known);
         for (int j = 0; j < s->n; j++) {
-            if (!seen_at((float)s->x[j], (float)s->y[j])) continue;
+            if (!((m >> j) & 1) || !seen_at((float)s->x[j], (float)s->y[j])) continue;
             float x = sx_of((float)s->x[j]), y = sy_of((float)s->y[j]);
             if (x < -20 || y < -20 || x > g_pw + 20 || y > g_ph + 20) continue;
             float r = (j ? 5.0f : 6.5f) * u * (g_k < 0.8f ? 1.3f : 1);
             star(x, y + 0.8f * u, r + 1.8f * u, 0x2A1E00, 0.85f); star(x, y, r, 0xFFD54A, 1);
+            if (known) {                                         /* (its glint: it is there for sure) */
+                float a = r * 0.9f, t = fmaxf(1, 0.9f * u), gx = x + r * 0.75f, gy = y - r * 0.75f;
+                float px[4] = { gx - a * 0.5f, gx, gx + a * 0.5f, gx }, py[4] = { gy, gy - t, gy, gy + t };
+                float qx[4] = { gx - t, gx, gx + t, gx }, qy[4] = { gy, gy - a * 0.5f, gy, gy + a * 0.5f };
+                poly(px, py, 4, 0xFFFFFF, 0.95f); poly(qx, qy, 4, 0xFFFFFF, 0.95f);
+            }
             TRY(3, i * 8 + j, x, y);
+        }
+    }
+    /* the treasure map followed: its grotto's way in, once found; before, the part of the world it is in */
+    if (g_tm_on) {
+        float x = sx_of(g_tm_x), y = sy_of(g_tm_y);
+        if (g_tm_found) {
+            float r = 9 * u, t = 2.6f * u;
+            disc(x, y + 1.2f * u, r + 3.5f * u, 0x000000, 0.45f); disc(x, y, r + 2.5f * u, 0xF4F0E6, 1); disc(x, y, r, 0x7A1C14, 1);
+            float ax[4] = { x - r * 0.62f - t * 0.5f, x - r * 0.62f + t * 0.5f, x + r * 0.62f + t * 0.5f, x + r * 0.62f - t * 0.5f }, ay[4] = { y - r * 0.62f, y - r * 0.62f, y + r * 0.62f, y + r * 0.62f };
+            float bx[4] = { x + r * 0.62f - t * 0.5f, x + r * 0.62f + t * 0.5f, x - r * 0.62f + t * 0.5f, x - r * 0.62f - t * 0.5f };
+            poly(ax, ay, 4, 0xFFD54A, 1); poly(bx, ay, 4, 0xFFD54A, 1);
+            TRY(5, 0, x, y);
+        } else {
+            /* (a circle that holds it, not centred on it: a hint, not the answer) */
+            uint32_t h = (uint32_t)(g_tm_x * 7) * 2654435761u ^ (uint32_t)(g_tm_y * 13) * 40503u;
+            float R = 230 / g_k, ang = (h % 628) / 100.0f, off = R * 0.55f * ((h >> 10) % 100) / 100.0f;
+            float cx = x + cosf(ang) * off, cy = y + sinf(ang) * off * 0.8f;
+            for (int k = 0; k < 48; k += 2) {                      /* dashed */
+                float a0 = k * 6.2831853f / 48, a1 = (k + 1) * 6.2831853f / 48;
+                for (float a = a0; a < a1; a += 0.01f) { disc(cx + cosf(a) * R, cy + sinf(a) * R * 0.8f, 1.6f * u, 0xF4D26A, 0.9f); }
+            }
+            float d = hypotf(cx - (g_mouse_live ? g_mx : g_pw / 2.0f), (cy - (g_mouse_live ? g_my : g_ph / 2.0f)) / 0.8f);
+            if (d < R && !g_hit.what) { g_hit.what = 6; g_hit.x = cx; g_hit.y = cy - R * 0.8f + 30 * u; }
         }
     }
     /* the places */
@@ -662,6 +787,10 @@ static void draw_info(JournalCanvas* c, float u) {
     /* what is under it: a card beside it */
     if (!g_hit.what) return;
     static const char* const HERE[NLANG] = { "You are here", "Vous \xC3\xAAtes ici", "Ihr seid hier", "Sei qui", "Est\xC3\xA1s aqu\xC3\xAD" };
+    static const char* const READY[NLANG] = { "Ready to gather", "Pr\xC3\xAAt \xC3\xA0 r\xC3\xA9""colter", "Bereit zum Sammeln", "Pronto da raccogliere", "Listo para recoger" };
+    static const char* const TMF[NLANG] = { "Treasure map followed: its grotto", "Carte au tr\xC3\xA9sor suivie : son antre", "Verfolgte Schatzkarte: ihre Grotte", "Mappa seguita: la sua grotta", "Mapa seguido: su gruta" };
+    static const char* const TMZ[NLANG] = { "Treasure map followed", "Carte au tr\xC3\xA9sor suivie", "Verfolgte Schatzkarte", "Mappa del tesoro seguita", "Mapa del tesoro seguido" };
+    static const char* const TMZ2[NLANG] = { "Its grotto is somewhere in this circle", "Son antre est quelque part dans ce cercle", "Ihre Grotte liegt irgendwo in diesem Kreis", "La sua grotta \xC3\xA8 in questo cerchio", "Su gruta est\xC3\xA1 en este c\xC3\xADrculo" };
     static const char* const GATHER[NLANG] = { "Gathering spot", "Point de r\xC3\xA9""colte", "Sammelstelle", "Punto di raccolta", "Punto de recolecci\xC3\xB3n" };
     static const char* const GROT[NLANG] = { "Treasure map grotto no. %d", "Antre de carte au tr\xC3\xA9sor n\xC2\xB0%d", "Schatzkarten-Grotte Nr. %d", "Grotta della mappa n. %d", "Gruta del mapa n.\xC2\xBA %d" };
     char t1[96] = "", t2[96] = ""; const Pic* pic = NULL; float pics = 0;
@@ -675,8 +804,12 @@ static void draw_info(JournalCanvas* c, float u) {
     } else if (g_hit.what == 3) {
         Spot* s = &g_spots[g_hit.i / 8];
         snprintf(t1, sizeof t1, "%s", s->name[l][0] ? s->name[l] : s->name[0]);
-        snprintf(t2, sizeof t2, "%s", GATHER[l]);
+        { int known; spot_mask(g_hit.i / 8, &known); snprintf(t2, sizeof t2, "%s", known ? READY[l] : GATHER[l]); }
         pic = icon(s->item); pics = 48 * u;
+    } else if (g_hit.what == 5) {
+        snprintf(t1, sizeof t1, "%s", TMF[l]); snprintf(t2, sizeof t2, "%s", zone_name(zone_at(g_tm_x, g_tm_y), l));
+    } else if (g_hit.what == 6) {
+        snprintf(t1, sizeof t1, "%s", TMZ[l]); snprintf(t2, sizeof t2, "%s", TMZ2[l]);
     } else {
         Grotto* g = &g_grottos[g_hit.i];
         snprintf(t1, sizeof t1, GROT[l], g->id);

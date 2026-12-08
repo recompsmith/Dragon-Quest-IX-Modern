@@ -12,6 +12,7 @@
 int worldmap_available(void);                  /* game/worldmap/ is there (the build made it) */
 int worldmap_open(void);                       /* 1 while shown */
 void worldmap_toggle(void);
+void worldmap_show_tmap(void);                  /* while open: the view on the treasure map followed (its grotto, or its circle) */
 void worldmap_set_slot(int slot);              /* the save slot played: its fog */
 extern int g_worldmap_fog, g_worldmap_grottos; /* settings.ini worldmap_fog, worldmap_grottos (off by default) */
 
