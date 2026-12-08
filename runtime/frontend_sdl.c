@@ -80,6 +80,7 @@ static SDL_Gamepad* first_gamepad(void) {
 #include "mapmarks.h"
 #include "npc3d.h"
 #include "journal.h"
+#include "worldmap.h"
 #include "savefile.h"
 #include "trophies.h"
 #include "version.h"
@@ -3964,6 +3965,8 @@ static void settings_load(void) {
         else if (!strcmp(key, "mute")) g_mute = atoi(val) != 0;
         else if (!strcmp(key, "widescreen_battle_hud")) g_hud = atoi(val) != 0;
         else if (!strcmp(key, "map_markers")) g_mapmarks = atoi(val) != 0;
+        else if (!strcmp(key, "worldmap_fog")) g_worldmap_fog = atoi(val) != 0;
+        else if (!strcmp(key, "worldmap_grottos")) g_worldmap_grottos = atoi(val) != 0;
         else if (!strcmp(key, "npc_3d")) g_npc3d = atoi(val) != 0;
         else if (!strcmp(key, "map_markers_opened")) g_mapmarks_opened = atoi(val) != 0;
         else if (!strcmp(key, "smooth_textures")) g_smooth = atoi(val) != 0;
@@ -4088,6 +4091,8 @@ static void settings_save(void) {
     fprintf(f, "widescreen_battle_hud = %d\n", g_hud);
     fprintf(f, "# the map: the chests, pots and barrels of the place marked (the mouse over one: what is in it): 0 or 1\n");
     fprintf(f, "map_markers = %d\n", g_mapmarks);
+    fprintf(f, "# the world map (M): the parts not seen yet under a fog; the treasure maps' grottos shown: 0 or 1\n");
+    fprintf(f, "worldmap_fog = %d\nworldmap_grottos = %d\n", g_worldmap_fog, g_worldmap_grottos);
     fprintf(f, "# enhanced: townspeople as 3D models where the npc3d folder has one (tools/npc3d.py): 0 or 1\n");
     fprintf(f, "npc_3d = %d\n", g_npc3d);
     fprintf(f, "# ...also the ones already emptied (greyed): 0 or 1\n");
@@ -4766,6 +4771,7 @@ static void memfind_hook(void) {
 }
 
 static void journal_ui_toggle(void);
+static void worldmap_ui_toggle(void);
 static void do_action(int id);
 /* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;...": menu actions and window resizes at given frames */
 static void test_actions_hook(void) {
@@ -8670,6 +8676,7 @@ static void present_gl(void) {
         const uint8_t* tp; int tch = 0;
         if (gamemenu_is_open()) { int ch; const uint8_t* p = gamemenu_picture(w, h, &ch); if (ch || shown != 1) { gl_set_menu(p, w, h); gl_set_menu_box(gamemenu_box()); } shown = 1; }
         else if (journal_open()) { int ch; const uint8_t* p = journal_picture(w, h, &ch); if (ch || shown != 2) { gl_set_menu(p, w, h); gl_set_menu_box(NULL); } shown = 2; }
+        else if (worldmap_open()) { int ch; const uint8_t* p = worldmap_picture(w, h, &ch); if (p && (ch || shown != 6)) { gl_set_menu(p, w, h); gl_set_menu_box(NULL); } shown = 6; }
         else if (g_gl && (tp = patty_picture(w, h, &tch))) { if (tch || shown != 5) { gl_set_menu(tp, w, h); gl_set_menu_box(NULL); } shown = 5; }
         else if (g_gl && (tp = multiuse_picture(w, h, &tch))) { if (tch || shown != 4) { gl_set_menu(tp, w, h); gl_set_menu_box(NULL); } shown = 4; }
         else if (g_gl && (tp = trophies_picture(w, h, &tch))) { if (tch || shown != 3) { gl_set_menu(tp, w, h); gl_set_menu_box(NULL); } shown = 3; }
@@ -10109,6 +10116,94 @@ static void journal_test(void) {
     journal_input(JK_CLOSE);
 }
 
+/* ---------------------------------------------------------------- the world map (M) */
+static void worldmap_ui_toggle(void) {
+    if (!worldmap_open()) {
+        if (!in_adventure()) return;                              /* the title, the character's creation: no hero yet */
+        if (!g_gl) { notice("The world map needs the graphics card (OpenGL)"); return; }
+        if (!worldmap_available()) { notice("The world map isn't made yet: run BUILD.bat once more"); return; }
+        if (gamemenu_is_open()) gamemenu_close();
+        if (journal_open()) journal_input(JK_CLOSE);
+    }
+    worldmap_toggle();
+    g_fe_keys = 0;
+}
+static float wm_scale(void) {                                     /* window points -> its pixels (the picture's) */
+    int ww, wh, dw, dh; SDL_GetWindowSize(g_win, &ww, &wh); SDL_GetWindowSizeInPixels(g_win, &dw, &dh);
+    return ww > 0 ? (float)dw / ww : 1;
+}
+/* An event while the world map is open: 1 if it took it. */
+static int worldmap_event(const SDL_Event* e) {
+    switch (e->type) {
+    case SDL_EVENT_KEY_DOWN: {
+        if (g_cap_action >= 0) return 0;
+        SDL_Scancode k = e->key.scancode;
+        int a = controls_key_action(k, e->key.mod);
+        if (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_KP_PLUS) worldmap_input(WM_ZOOM_IN);
+        else if (k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_KP_MINUS) worldmap_input(WM_ZOOM_OUT);
+        else if (e->key.repeat) break;
+        else if (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_BACKSPACE || a == CA_B || a == CA_WORLDMAP) worldmap_input(WM_CLOSE);
+        else if (k == SDL_SCANCODE_HOME || a == CA_X) worldmap_input(WM_HERO);
+        else if (k == SDL_SCANCODE_H || a == CA_Y) worldmap_input(WM_FOG);
+        else if (k == SDL_SCANCODE_G || a == CA_L) worldmap_input(WM_GROTTOS);
+        else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE || a == CA_A) {
+            if (k == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT)) do_action(MI_FULL);
+            else worldmap_input(WM_OK);
+        }
+        else if (a == CA_FULL || a == CA_SHOT || a == CA_VOLDOWN || a == CA_VOLUP) hotkey(a);
+        break;
+    }
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+        if (g_cap_action >= 0) return 0;
+        int b = e->gbutton.button;
+        if (b == g_ctl_pad[CA_B] || b == g_ctl_pad[CA_WORLDMAP] || b == SDL_GAMEPAD_BUTTON_START) worldmap_input(WM_CLOSE);
+        else if (b == g_ctl_pad[CA_A]) worldmap_input(WM_OK);
+        else if (b == g_ctl_pad[CA_X]) worldmap_input(WM_HERO);
+        else if (b == g_ctl_pad[CA_Y]) worldmap_input(WM_FOG);
+        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == g_ctl_pad[CA_L]) worldmap_input(WM_GROTTOS);
+        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || b == g_ctl_pad[CA_R]) worldmap_input(WM_HERO);
+        else if (b == g_ctl_pad[CA_MENU] || b == SDL_GAMEPAD_BUTTON_GUIDE) { worldmap_input(WM_CLOSE); game_menu_toggle(); }
+        g_pad_resync = 1;
+        break;
+    }
+    case SDL_EVENT_MOUSE_MOTION: { float k = wm_scale(); worldmap_mouse(e->motion.x * k, e->motion.y * k, (e->motion.state & SDL_BUTTON_LMASK) != 0); break; }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
+        float k = wm_scale();
+        if (e->button.button == SDL_BUTTON_RIGHT && e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) worldmap_input(WM_CLOSE);
+        else if (e->button.button == SDL_BUTTON_LEFT) worldmap_mouse(e->button.x * k, e->button.y * k, e->type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL: { float k = wm_scale(); worldmap_wheel(e->wheel.mouse_x * k, e->wheel.mouse_y * k, e->wheel.y); break; }
+    default: return 0;
+    }
+    return 1;
+}
+/* what is held (keys, sticks, triggers) moves the view, dt seconds */
+static void worldmap_held(float dt) {
+    if (dt > 0.1f) dt = 0.1f;
+    const bool* ks = SDL_GetKeyboardState(NULL);
+    float dx = 0, dy = 0, z = 0;
+    if (ks[SDL_SCANCODE_LEFT] || controls_key_held(CA_LEFT, ks)) dx -= 1;
+    if (ks[SDL_SCANCODE_RIGHT] || controls_key_held(CA_RIGHT, ks)) dx += 1;
+    if (ks[SDL_SCANCODE_UP] || controls_key_held(CA_UP, ks)) dy -= 1;
+    if (ks[SDL_SCANCODE_DOWN] || controls_key_held(CA_DOWN, ks)) dy += 1;
+    if (g_pad) {
+        float lx = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f, ly = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+        float rx = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHTX) / 32767.0f, ry = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHTY) / 32767.0f;
+        if (fabsf(rx) > fabsf(lx)) lx = rx; if (fabsf(ry) > fabsf(ly)) ly = ry;
+        if (fabsf(lx) > 0.2f) dx += (lx - (lx > 0 ? 0.2f : -0.2f)) / 0.8f;
+        if (fabsf(ly) > 0.2f) dy += (ly - (ly > 0 ? 0.2f : -0.2f)) / 0.8f;
+        if (SDL_GetGamepadButton(g_pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dx -= 1;
+        if (SDL_GetGamepadButton(g_pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) dx += 1;
+        if (SDL_GetGamepadButton(g_pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) dy -= 1;
+        if (SDL_GetGamepadButton(g_pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) dy += 1;
+        float lt = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.0f, rt = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.0f;
+        if (rt > 0.25f) z -= rt; if (lt > 0.25f) z += lt;        /* (right: closer, left: farther) */
+    }
+    if (dx > 1) dx = 1; if (dx < -1) dx = -1; if (dy > 1) dy = 1; if (dy < -1) dy = -1;
+    worldmap_move(dx, dy, z, dt);
+}
+
 /* ---------------------------------------------------------------- hotkeys (Game > Controls) */
 static int wide_now(void) { return g_wide && WIDE_GL && !g_side_by_side; }
 static void hotkey(int a) {
@@ -10120,6 +10215,7 @@ static void hotkey(int a) {
     case CA_FULL: do_action(MI_FULL); break;
     case CA_MINIMAP: do_action(MI_MINIMAP); notice(g_map_shown ? "Map shown" : "Map hidden"); break;
     case CA_JOURNAL: journal_ui_toggle(); break;
+    case CA_WORLDMAP: worldmap_ui_toggle(); break;
     case CA_WINSIZE: do_action(MI_SIZE1 + g_scale % 4); break;
     case CA_RES3D:
         if (g_gl && !g_classic) {                                /* 1x 2x 3x 4x 6x 8x Auto */
@@ -10219,6 +10315,7 @@ static void handle_events(void) {
         if (mi) { do_action(mi); gamemenu_changed(); continue; }
         if (gamemenu_is_open() && game_menu_event(&e)) continue;
         if (journal_open() && journal_event(&e)) { journal_back_to_menu(); continue; }
+        if (worldmap_open() && worldmap_event(&e)) continue;
         switch (e.type) {
         case SDL_EVENT_QUIT: exit(0);                                   /* Ctrl+C, the system shutting down */
         case SDL_EVENT_KEY_DOWN: {
@@ -10323,6 +10420,7 @@ void frontend_frame(void) {
     { extern double g_t2d_ms; static double last; pr->d2 = (float)(g_t2d_ms - last); last = g_t2d_ms; }
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
+    worldmap_set_slot(g_save_slot); worldmap_tick();             /* (the hero on the world map, its fog lifted around him) */
     if (g_win) {
         const bool* ks = SDL_GetKeyboardState(NULL);
         if (name_typing_active()) {                           /* typing the name: the keys that type aren't the game's buttons */
@@ -10421,7 +10519,7 @@ void frontend_frame(void) {
         }
         if (g_autosave_done) { g_autosave_done = 0; notice("Saved"); }   /* Modern > Save by itself */
         whatsnew_tick();                                      /* after an update: what's new, once */
-        while (!session_requested() && (gamemenu_is_open() || journal_open())) {   /* (the trophies go back to the menu) */
+        while (!session_requested() && (gamemenu_is_open() || journal_open() || worldmap_open())) {   /* (the trophies go back to the menu) */
             if (gamemenu_is_open()) {                             /* the in-game menu: the game waits */
                 update_title(0);
                 while (gamemenu_is_open()) { handle_events(); capture_poll(); game_menu_stick(); present(); SDL_Delay(15); }
@@ -10431,6 +10529,17 @@ void frontend_frame(void) {
             }
             if (journal_open()) {                                 /* the journal: the game waits */
                 while (journal_open()) { handle_events(); capture_poll(); journal_stick(); present(); SDL_Delay(15); }
+                g_next_frame = SDL_GetPerformanceCounter();
+                g_fps_t0 = 0;
+                g_pad_resync = 1;
+            }
+            if (worldmap_open()) {                                /* the world map: the game waits */
+                Uint64 t0 = SDL_GetTicksNS();
+                while (worldmap_open()) {
+                    handle_events(); capture_poll();
+                    Uint64 t1 = SDL_GetTicksNS(); worldmap_held((float)((t1 - t0) / 1e9)); t0 = t1;
+                    present(); SDL_Delay(8);
+                }
                 g_next_frame = SDL_GetPerformanceCounter();
                 g_fps_t0 = 0;
                 g_pad_resync = 1;

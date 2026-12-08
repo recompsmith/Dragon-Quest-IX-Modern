@@ -1324,3 +1324,12 @@ es = El diario necesita la tarjeta gráfica (OpenGL)
 
 en = Journal (quests, skills, vocations)
 es = Diario (misiones, habilidades, vocaciones)
+
+en = The world map needs the graphics card (OpenGL)
+es = El mapa del mundo necesita la tarjeta gráfica (OpenGL)
+
+en = The world map isn't made yet: run BUILD.bat once more
+es = El mapa del mundo aún no está hecho: vuelve a ejecutar BUILD.bat
+
+en = World map
+es = Mapa del mundo

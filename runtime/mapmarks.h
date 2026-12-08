@@ -60,3 +60,9 @@ extern int g_map_hero_ok;
  * overlay's scale (MAPMARKS_R pixels per DS pixel); *rgba NULL: none. 1 if
  * it changed. */
 int mapmarks_species(const uint8_t** rgba, int* w, int* h);
+
+/* Where the party is (the world map, worldmap.c): the place's code in
+ * maplist9.bin ("F01" a field, "M01M0000" a town...); on a field, the hero's
+ * x, z there. 0: unknown (no adventure yet), 1: a place (code only), 2: a
+ * field (x, z too). */
+int mapmarks_whereabouts(char* code, int n, float* x, float* z);
