@@ -6088,7 +6088,8 @@ static int xmenu_detect(int a_on_top) {
         for (int i = 0; i < g_bag_path_n && g_xm_nword < 4; i++) memcpy(g_xm_word[g_xm_nword++], g_bag_path[i], sizeof g_bag_path[i]);
     } else if (sep && g_xm_nword < 4) { bag_word(px, X0 + 2, top + 1, X1 - 1, sep, g_xm_word[g_xm_nword]); if (g_xm_word[g_xm_nword][2]) g_xm_nword++; }
     #undef GREY
-    g_xm_row = sep && g_xm_band[2] > g_xm_band[0] && g_xm_band[1] > sep ? (g_xm_band[1] - sep - 4 + 7) / 14 : -1;   /* (its lines 14 apart, the first 4 under its name's line) */
+    if (!(X0 > 12 && g_bag_path_n))                                /* (not a window of choices over the bag ("What do you want to do?"): its line isn't whose things the bag shows) */
+        g_xm_row = sep && g_xm_band[2] > g_xm_band[0] && g_xm_band[1] > sep ? (g_xm_band[1] - sep - 4 + 7) / 14 : -1;   /* (its lines 14 apart, the first 4 under its name's line) */
     if (dbg && (dbg > 1 || g_frame % 30 == 0)) fprintf(stderr, "xm f%llu ok win %d %d %d %d sep %d words %d band %d %d %d %d hand %d-%d %d-%d\n", (unsigned long long)g_frame, X0, top, X1, bot, sep, g_xm_nword, g_xm_band[0], g_xm_band[1], g_xm_band[2], g_xm_band[3], hx0, hx1, hy0, hy1);
     if (dbg > 2) for (int i = 0; i < g_xm_nf; i++) fprintf(stderr, "xm f%llu free %d: %d %d %d %d grey %d\n", (unsigned long long)g_frame, i, g_xm_fwin[i][0], g_xm_fwin[i][1], g_xm_fwin[i][2], g_xm_fwin[i][3], g_xm_fwin[i][4]);
     return 1;
