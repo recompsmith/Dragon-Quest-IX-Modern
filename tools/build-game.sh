@@ -247,6 +247,21 @@ EOF3DS
     fi
     $PY tools/npc3d/make_all.py "${DQ7:--}" "${DQ8:--}" game/npc3d "$ROM" || echo "   townspeople in 3D: not made (optional; needs Python's numpy)"
 fi
+# the world map (runtime/worldmap.c, the M key): the game's own model of the
+# world drawn from above, with the places, regions, gathering spots and treasure
+# map grottos, made from this ROM (and its HD textures when the pack is there).
+# Remade when the tools or the ROM change, or once the HD pack has come. Never
+# kept in the project. Optional.
+WMHD=""; [ -d game/textures/hd-pack ] && WMHD=game/textures/hd-pack
+if [ ! -f game/worldmap/worldmap.txt ] || [ -n "$(find tools/worldmap "$ROM" -newer game/worldmap/worldmap.txt 2>/dev/null)" ] \
+   || { [ -n "$WMHD" ] && [ ! -f game/worldmap/hd ]; }; then
+    echo "== World map (from the ROM)"
+    if $PY tools/worldmap/make_worldmap.py "$ROM" game/worldmap $WMHD; then
+        if [ -n "$WMHD" ]; then : > game/worldmap/hd; else rm -f game/worldmap/hd; fi
+    else
+        echo "   world map: not made (optional; needs Python's numpy)"
+    fi
+fi
 # the same plaques for the modern Equip screen (runtime/frontend_sdl.c equip_pieces:
 # the bar, the card) and the jobs' coats of arms for the shop's wall; its backdrop, ui/equip-shop.png, if there
 mkdir -p game/ui/jobs game/ui/crests && cp tools/job_icons_plate/*.png game/ui/jobs/ 2>/dev/null || true
