@@ -4527,6 +4527,7 @@ void frontend_init(int argc, char** argv) {
         exit(1);
     }
     atexit(SDL_Quit);
+    controls_layout();                                             /* (the keyboard known: the world map's M where it says M) */
     if (!g_headless) {
         const char* sc = getenv("DQIX_SCALE");
         if (sc) { g_scale = atoi(sc); if (g_scale < 1) g_scale = 1; if (g_scale > 8) g_scale = 8; }

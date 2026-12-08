@@ -59,3 +59,6 @@ int controls_pad_owner(int pad);
  * this action's old one (a swap). */
 void controls_set_key(int action, int slot, int key);
 void controls_set_pad(int action, int pad);
+
+/* Once SDL's video is up: the world map's key, not chosen yet, the one that says M (controls.c). */
+void controls_layout(void);

@@ -241,8 +241,24 @@ static int parse_pad(const char* s) {
 }
 static void trim(char* s) { size_t n = strlen(s); while (n && (s[n - 1] == ' ' || s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == '\t')) s[--n] = 0; }
 
+static int g_wm_layout;                                           /* (the world map's key not in controls.ini yet: M as the keyboard says it, controls_layout()) */
+
+/* Once the keyboard is known (SDL's video up): the world map's key, when not
+ * chosen yet, is the key that says M (an AZERTY keyboard's is where QWERTY's ;
+ * is), unless it does something else already. */
+void controls_layout(void) {
+    if (!g_wm_layout) return;
+    g_wm_layout = 0;
+    SDL_Scancode m = SDL_GetScancodeFromKey(SDLK_M, NULL);
+    if (m == SDL_SCANCODE_UNKNOWN || m == SDL_SCANCODE_M || g_ctl_key[CA_WORLDMAP][0] != SDL_SCANCODE_M) return;
+    int owner = controls_key_owner(m, NULL);
+    if (owner >= 0 && owner != CA_WORLDMAP) return;
+    g_ctl_key[CA_WORLDMAP][0] = m;
+}
+
 void controls_load(void) {
     controls_defaults();
+    g_wm_layout = 1;
     FILE* f = fopen(INI, "r");
     if (!f) return;
     char line[300]; int has_wm = 0;
@@ -257,7 +273,7 @@ void controls_load(void) {
         char* f3 = strstr(f2, " | "); if (!f3) continue; *f3 = 0; f3 += 3;
         trim(f1); trim(f2); trim(f3);
         g_ctl_key[a][0] = parse_key(f1); g_ctl_key[a][1] = parse_key(f2); g_ctl_pad[a] = parse_pad(f3);
-        if (a == CA_WORLDMAP) has_wm = 1;
+        if (a == CA_WORLDMAP) { has_wm = 1; g_wm_layout = 0; }
     }
     fclose(f);
     /* a controls.ini from before the world map: M was the small map's; the world map takes it, the small map N */
