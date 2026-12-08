@@ -88,6 +88,8 @@ void gpu_render_line(int line);          /* both 2D engines, one scanline */
 void gpu_frame_start(void);              /* line 0: latch per-frame state */
 extern uint8_t g_engine_layer[2][256 * 192];   /* each pixel's front layer (gpu2d.c): 0-3 the BGs, or: */
 enum { LAYER_OBJ = 4, LAYER_BACKDROP, LAYER_3D };
+extern int g_bgonly_eng;                         /* (gpu2d.c) this engine's BG layers alone each frame, its sprites left out, in g_bgonly; -1 none */
+extern uint32_t g_bgonly[256 * 192];
 void gpu_frame_done(void);               /* VBlank: frame complete */
 void gpu_affine_written(int engine, int bg);
 extern uint32_t g_screen[2][256 * 192];  /* top, bottom: 0x00RRGGBB */
