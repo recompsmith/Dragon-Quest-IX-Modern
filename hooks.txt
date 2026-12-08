@@ -38,3 +38,9 @@ main 02084a64 StatGain                     # a lasting gain on one member (a see
 ov002 021548c4 HealHP                      # HP healed on one member by an item (r2 the amount): the amount healed
 ov002 02154944 HealMP                      # MP healed the same way
 main 020a0a08 BagTake                      # items taken from the bag (r1 the item, r2 how many)
+
+# Modern > Text speed (runtime/textspeed.c): a message typed out letter by
+# letter (the front end runs the game faster while it is).
+main 020440cc MsgStep                      # a messages' window, once a frame: its next letter when its delay is out, its waits
+main 02065990 MsgStep2                     # another messages' window (a field one: "Tsumiko sprinkles holy water..."), the same
+main 02044494 MsgChar                      # reads a message's next letter (and its code)
