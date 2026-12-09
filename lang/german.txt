@@ -336,6 +336,9 @@ de = &Modern
 en = Walk in any &direction with the left stick
 de = Mit dem linken Stick in jede &Richtung gehen
 
+en = Turn the &camera all the way round (L, R or the right stick)
+de = Die &Kamera ganz herum drehen (L, R oder der rechte Stick)
+
 en = Widescreen: battle &HUD over the 3D (party along the top, commands bottom left)
 de = Breitbild: Kampf-&HUD über dem 3D (Gruppe oben, Befehle unten links)
 

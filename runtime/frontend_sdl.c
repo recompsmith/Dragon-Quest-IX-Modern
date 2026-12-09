@@ -76,6 +76,7 @@ static SDL_Gamepad* first_gamepad(void) {
 #include "menu.h"
 #include "farm.h"
 #include "autosave.h"
+#include "camfree.h"
 #include "cheats.h"
 #include "mapmarks.h"
 #include "npc3d.h"
@@ -3972,6 +3973,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "battle_victory_auto")) g_battle_auto_victory = atoi(val) != 0;
         else if (!strcmp(key, "save_backups")) g_save_backups = atoi(val) != 0;
         else if (!strcmp(key, "autosave")) g_autosave = atoi(val) != 0;
+        else if (!strcmp(key, "camera_free")) g_camfree = atoi(val) != 0;
         else if (!strcmp(key, "cheats")) cheats_from_list(val);
         else if (!strcmp(key, "map_monsters")) g_mapmarks_monsters = atoi(val) != 0;
         else if (!strcmp(key, "map_gathering")) g_mapmarks_gather = atoi(val) != 0;
@@ -4097,6 +4099,7 @@ static void settings_save(void) {
     fprintf(f, "battle_victory_auto = %d\n", g_battle_auto_victory);
     fprintf(f, "# Modern > Save by itself every 10 minutes (on the field, while free to walk; not while playing with friends): 0 or 1\n");
     fprintf(f, "autosave = %d\n", g_autosave);
+    fprintf(f, "camera_free = %d\n", g_camfree);
     fprintf(f, "# Game > Keep a copy of every save: the save as it was before each new one, in save-backups (the last 20): 0 or 1\n");
     fprintf(f, "save_backups = %d\n", g_save_backups);
     {   char on[400]; cheats_to_list(on, sizeof on);
@@ -8577,6 +8580,7 @@ static void menu_sync(void) {
     menu_check(MI_SWAP, g_swap && !wide); menu_enable(MI_SWAP, !wide);
     for (int i = 0; i < 4; i++) { menu_check(MI_OPACITY1 + i, g_small_opacity == 100 - 25 * i); menu_enable(MI_OPACITY1 + i, g_gl); }
     menu_check(MI_ANALOG, g_analog_walk);
+    menu_check(MI_CAMFREE, g_camfree);
     menu_check(MI_FARM, g_farm_on); menu_check(MI_FARM_FAST, g_farm_fast); menu_enable(MI_FARM, !session_requested());
     for (int i = 0; i < 5; i++) { menu_check(MI_LANG1 + i, g_fw_language == i + 1); menu_enable(MI_LANG1 + i, rom_is_eur()); }
     for (int i = 0; i <= 5; i++) menu_check(MI_UILANG0 + i, g_ui_language == i);
@@ -9382,6 +9386,7 @@ static void do_action(int id) {
 #endif
         break;
     case MI_ANALOG: g_analog_walk = !g_analog_walk; break;
+    case MI_CAMFREE: g_camfree = !g_camfree; break;
     case MI_FARM:
         if (g_farm_on) { farm_cancel("You stopped it."); g_farm_stopped = 0; notice("Farming stopped"); break; }
         if (session_requested()) break;

@@ -229,6 +229,7 @@ static void build(int all, const char* const* shell_names, int n_shells) {
 
     Menu modern = sub(0, L"&Modern");
     item(modern, MI_ANALOG, L"Walk in any &direction with the left stick");
+    item(modern, MI_CAMFREE, L"Turn the &camera all the way round (L, R or the right stick)");
     if (all) {
         item(modern, MI_HUD, L"Widescreen: battle &HUD over the 3D (party along the top, commands bottom left)");
     }

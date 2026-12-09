@@ -336,6 +336,9 @@ fr = &Moderne
 en = Walk in any &direction with the left stick
 fr = Marcher dans toutes les &directions avec le stick gauche
 
+en = Turn the &camera all the way round (L, R or the right stick)
+fr = Tourner la &caméra tout autour (L, R ou le stick droit)
+
 en = Widescreen: battle &HUD over the 3D (party along the top, commands bottom left)
 fr = Écran large : &interface de combat sur la 3D (groupe en haut, commandes en bas à gauche)
 
