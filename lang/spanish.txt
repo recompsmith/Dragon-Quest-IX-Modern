@@ -336,6 +336,9 @@ es = &Moderno
 en = Walk in any &direction with the left stick
 es = Caminar en cualquier &dirección con el stick izquierdo
 
+en = Turn the &camera all the way round (L, R or the right stick)
+es = Girar la &cámara del todo (L, R o el stick derecho)
+
 en = Widescreen: battle &HUD over the 3D (party along the top, commands bottom left)
 es = Panorámico: &interfaz de combate sobre el 3D (grupo arriba, órdenes abajo a la izquierda)
 

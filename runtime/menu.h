@@ -43,6 +43,7 @@ enum {
     MI_SAVEBAK = 360,                                                   /* keep a copy of every save (card.c) */
     MI_SLOT0 = 900, MI_SLOT_RENAME = 910,                               /* Game > Saves: slot 1..3 (+0..2, room for 10; card.c backup_slot_path); rename the active one */
     MI_AUTOSAVE = 365,                                                  /* Modern > Save by itself every 10 minutes (autosave.c) */
+    MI_CAMFREE = 366,                                                   /* Modern > Turn the camera all the way round (camfree.c) */
     MI_CHEATS_HELP = 370,
     MI_NAME_TYPING = 800,                                               /* Modern > Type the name with the keyboard (the character's creation) */
     MI_JOURNAL = 400,                                                   /* Modern > Journal: quests, progress, vocations (journal.c) */
