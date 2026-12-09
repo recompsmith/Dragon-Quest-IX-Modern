@@ -566,17 +566,16 @@ def main():
             if (key, F if c[0] == 'H' else '') in seen: continue
             seen.add((key, F if c[0] == 'H' else ''))
             k = kind(c)
+            x, z = v[0], v[1]                                             # (where it is on its field: the way in, for the guide)
+            for c2, x2, z2 in doors.get(F, ()):                           # the door itself, when the field has it
+                if c2[0] == c[0] and c2.split('M')[0] == c.split('M')[0]: x, z = x2, z2; break
             if c[0] != 'H' and key in wm: px, py = Wd.m2px(*wm[key], how='low' if c[:3] in CAVE_D else 'med')
-            else:
-                x, z = v[0], v[1]
-                for c2, x2, z2 in doors.get(F, ()):                       # the door itself, when the field has it
-                    if c2[0] == c[0] and c2.split('M')[0] == c.split('M')[0]: x, z = x2, z2; break
-                px, py = w2px(F, x, z)
+            else: px, py = w2px(F, x, z)
             nm = {l: pnames[l].get(pid, '') for l in LANGS}
             if c[0] == 'H':
                 region = {l: pnames[l].get(20000 + int(F[1:]), '') for l in LANGS}
                 nm = region
-            places.append(dict(k=k, code=c[:3] if c[0] in 'H' else key, full=c, x=int(px[0]), y=int(py[0]), z=F, n=nm))
+            places.append(dict(k=k, code=c[:3] if c[0] in 'H' else key, full=c, x=int(px[0]), y=int(py[0]), z=F, n=nm, fx=int(round(x)), fz=int(round(z))))
     WL = Wd.wells()
     for p in places:
         if p['code'] == 'D03': p['k'] = 'chateau'                        # Mortepeine: a castle in ruins
@@ -600,7 +599,7 @@ def main():
                 ic = item_icon(item); icons[item] = ic is not None
                 if ic is not None: U.write_png(os.path.join(outd, 'icons', '%d.png' % item), ic)
             px, py = w2px_y(F, [q[0] for q in pl], [q[1] for q in pl], [q[2] for q in pl])
-            spots.append(dict(num=v[0], i=item, z=F, al=[[int(a), int(b_)] for a, b_ in zip(px, py)]))
+            spots.append(dict(num=v[0], i=item, z=F, al=[[int(a), int(b_)] for a, b_ in zip(px, py)], f=[(int(q[0]), int(q[2])) for q in pl]))
     log('gathering spots:', len(spots))
 
     # the treasure maps' grottos
@@ -611,7 +610,7 @@ def main():
         x, y, z = [struct.unpack_from('<i', tb, i + 12 + 4 * j)[0] / 4096 for j in range(3)]
         F = 'F%02d' % (fid - 20000)
         if F in off:
-            px, py = w2px_y(F, x, y, z); grottos.append(dict(id=gid, z=F, x=int(px[0]), y=int(py[0])))
+            px, py = w2px_y(F, x, y, z); grottos.append(dict(id=gid, z=F, x=int(px[0]), y=int(py[0]), fx=int(round(x)), fz=int(round(z))))
         i += 28
     log('grottos:', len(grottos))
 
@@ -712,10 +711,11 @@ def main():
         f.write('affine\t%s\n' % '\t'.join('%.9g' % v for v in XE.ravel()))
         for F in sorted(off): f.write('field\t%s\t%d\t%d\n' % (F, off[F][0], off[F][1]))
         for j, z in enumerate(zones): f.write('zone\t%d\t%d\t%d\t%s\t%s\n' % (j + 1, z['x'], z['y'], ','.join(z['fs']), '\t'.join(z['n'][l] for l in LANGS)))
-        for p in places: f.write('place\t%s\t%s\t%d\t%d\t%s\t%s\n' % (p['k'], p['code'], p['x'], p['y'], p['z'], '\t'.join(p['n'][l] for l in LANGS)))
+        # (each line's last field: where the thing is on its own field (x,z), for the guide)
+        for p in places: f.write('place\t%s\t%s\t%d\t%d\t%s\t%s\t%d,%d\n' % (p['k'], p['code'], p['x'], p['y'], p['z'], '\t'.join(p['n'][l] for l in LANGS), p['fx'], p['fz']))
         for s in spots:
-            f.write('spot\t%d\t%d\t%s\t%s\t%s\n' % (s['num'], s['i'], s['z'], ' '.join('%d,%d' % tuple(a) for a in s['al']), '\t'.join(INAME[l].get(s['i'], '') for l in LANGS)))
-        for gr in grottos: f.write('grotto\t%d\t%s\t%d\t%d\n' % (gr['id'], gr['z'], gr['x'], gr['y']))
+            f.write('spot\t%d\t%d\t%s\t%s\t%s\t%s\n' % (s['num'], s['i'], s['z'], ' '.join('%d,%d' % tuple(a) for a in s['al']), '\t'.join(INAME[l].get(s['i'], '') for l in LANGS), ' '.join('%d,%d' % q for q in s['f'])))
+        for gr in grottos: f.write('grotto\t%d\t%s\t%d\t%d\t%d,%d\n' % (gr['id'], gr['z'], gr['x'], gr['y'], gr['fx'], gr['fz']))
     log('done')
 
 

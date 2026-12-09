@@ -30,9 +30,9 @@
 
 typedef struct { char code[8]; int ox, oz; } Field;
 typedef struct { int x, y; char fs[96]; char name[NLANG][48]; } Zone;
-typedef struct { char kind[12], code[8], field[8]; int x, y; char name[NLANG][48]; } Place;
-typedef struct { int num, item, n; char field[8]; int x[8], y[8]; char name[NLANG][40]; } Spot;
-typedef struct { int id, x, y; char field[8]; } Grotto;
+typedef struct { char kind[12], code[8], field[8]; int x, y, hasf; float fx, fz; char name[NLANG][48]; } Place;   /* fx, fz: on its own field (the way in) */
+typedef struct { int num, item, n, hasf; char field[8]; int x[8], y[8]; float fx[8], fz[8]; char name[NLANG][40]; } Spot;
+typedef struct { int id, x, y, hasf; float fx, fz; char field[8]; } Grotto;
 typedef struct { uint8_t* px; int w, h; } Pic;                    /* RGBA (stb_image) */
 
 static int g_tried, g_ok;                                        /* worldmap.txt read (tick) */
@@ -114,6 +114,7 @@ static void load_text(void) {
             snprintf(p->kind, sizeof p->kind, "%s", f[1]); snprintf(p->code, sizeof p->code, "%s", f[2]);
             p->x = atoi(f[3]); p->y = atoi(f[4]); snprintf(p->field, sizeof p->field, "%s", f[5]);
             for (int l = 0; l < NLANG; l++) snprintf(p->name[l], sizeof p->name[l], "%s", f[6 + l]);
+            p->hasf = n > 6 + NLANG && sscanf(f[6 + NLANG], "%f,%f", &p->fx, &p->fz) == 2;
         } else if (n >= 5 + NLANG && !strcmp(f[0], "spot")) {
             GROW(g_spots, g_nspots); Spot* s = &g_spots[g_nspots++]; memset(s, 0, sizeof *s);
             s->num = atoi(f[1]); s->item = atoi(f[2]); snprintf(s->field, sizeof s->field, "%s", f[3]);
@@ -122,9 +123,15 @@ static void load_text(void) {
                 q = strchr(q, ' '); if (q) q++;
             }
             for (int l = 0; l < NLANG; l++) snprintf(s->name[l], sizeof s->name[l], "%s", f[5 + l]);
+            if (n > 5 + NLANG) {
+                int j = 0;
+                for (char* q = f[5 + NLANG]; q && *q && j < 8; j++) { if (sscanf(q, "%f,%f", &s->fx[j], &s->fz[j]) != 2) break; q = strchr(q, ' '); if (q) q++; }
+                s->hasf = j == s->n;
+            }
         } else if (n >= 5 && !strcmp(f[0], "grotto")) {
             GROW(g_grottos, g_ngrottos); Grotto* g = &g_grottos[g_ngrottos++];
             g->id = atoi(f[1]); snprintf(g->field, sizeof g->field, "%s", f[2]); g->x = atoi(f[3]); g->y = atoi(f[4]);
+            g->hasf = n > 5 && sscanf(f[5], "%f,%f", &g->fx, &g->fz) == 2;
         }
         line = nl ? nl + 1 : NULL;
     }
@@ -402,6 +409,10 @@ int g_worldmap_show = 0x7F;                                      /* settings.ini
 static int g_focus = -1;                                         /* the panel's row chosen by keys / a controller (-1: the map has them) */
 static int g_overlay_dirty = 1;                                  /* (only what is over the map to draw again: the base kept) */
 
+/* the destination (the guide, guide.c): a place, a gathering spot, a grotto chosen on the map */
+static struct { int on, what, i; char field[8]; float fx, fz, mx, my; } g_dest;
+static int dest_from_hit(void);                                   /* (below: what is under the cursor) */
+
 static int row_on(int r) {
     if (r == R_GROTTOS) return g_worldmap_grottos;
     if (r == R_FOG) return g_worldmap_fog;
@@ -481,6 +492,7 @@ int worldmap_input(int k) {
     case WM_DOWN: if (g_focus < 0) return 0; g_focus = (g_focus + 1) % R_N; break;
     case WM_OK:
         if (g_focus >= 0) row_toggle(g_focus);
+        else if (dest_from_hit()) {}                              /* (a mark under the cursor: there, the destination) */
         else { float mx = g_vx + (cur_x() - g_pw / 2.0f) * g_k, my = g_vy + (cur_y() - g_ph / 2.0f) * g_k; zoom_zone(zone_at(mx, my)); }
         break;
     case WM_BACK:                                                /* back: out of the panel, out to the whole world, then closed */
@@ -532,6 +544,7 @@ void worldmap_click(float x, float y, int button) {             /* 1 left (not a
     int r = panel_row_at(x, y);
     if (r >= 0) { row_toggle(r); g_overlay_dirty = 1; return; }
     if (x >= g_pan_x && x <= g_pan_x + g_pan_w && y >= g_pan_y) return;   /* (the panel: nothing under it) */
+    if (dest_from_hit()) { g_dirty = 1; g_overlay_dirty = 1; return; }
     float mx = g_vx + (x - g_pw / 2.0f) * g_k, my = g_vy + (y - g_ph / 2.0f) * g_k;
     zoom_zone(zone_at(mx, my));
 }
@@ -771,6 +784,46 @@ static Hit* g_hits; static int g_nhits, g_hits_cap;
 static Hit g_hit;
 static float g_tmc_x, g_tmc_y, g_tmc_r;                           /* (the map followed's circle, window pixels) */
 
+/* the mark under the cursor as the destination (again: none); 0 if none there */
+static int dest_from_hit(void) {
+    int w = g_hit.what, i = g_hit.i, ok = 0;
+    if (w != 2 && w != 3 && w != 4 && w != 5) return 0;
+    if (g_dest.on && g_dest.what == w && g_dest.i == i) { g_dest.on = 0; return 1; }   /* (chosen again: no more) */
+    memset(&g_dest, 0, sizeof g_dest);
+    if (w == 2 && g_places[i].hasf) { Place* p = &g_places[i]; snprintf(g_dest.field, sizeof g_dest.field, "%.3s", p->field); g_dest.fx = p->fx; g_dest.fz = p->fz; g_dest.mx = (float)p->x; g_dest.my = (float)p->y; ok = 1; }
+    else if (w == 3 && g_spots[i / 8].hasf) { Spot* p = &g_spots[i / 8]; int j = i % 8; snprintf(g_dest.field, sizeof g_dest.field, "%.3s", p->field); g_dest.fx = p->fx[j]; g_dest.fz = p->fz[j]; g_dest.mx = (float)p->x[j]; g_dest.my = (float)p->y[j]; ok = 1; }
+    else if (w == 4 && g_grottos[i].hasf) { Grotto* p = &g_grottos[i]; snprintf(g_dest.field, sizeof g_dest.field, "%.3s", p->field); g_dest.fx = p->fx; g_dest.fz = p->fz; g_dest.mx = (float)p->x; g_dest.my = (float)p->y; ok = 1; }
+    else if (w == 5) {                                            /* the treasure map's grotto: its way in */
+        int f, found; float x, z;
+        if (mapmarks_tmap(&f, &x, &z, &found) && found && f > 20000 && f < 20100) { snprintf(g_dest.field, sizeof g_dest.field, "F%02d", f - 20000); g_dest.fx = x; g_dest.fz = z; g_dest.mx = g_tm_x; g_dest.my = g_tm_y; ok = 1; }
+    }
+    if (!ok) return 0;                                            /* (a map made before: the marks' field places unknown) */
+    g_dest.on = 1; g_dest.what = w; g_dest.i = i;
+    return 1;
+}
+
+static const char* dest_name(int l) {
+    static char b[96];
+    if (!g_dest.on) return "";
+    if (g_dest.what == 2) { Place* p = &g_places[g_dest.i]; return p->code[0] == 'H' ? kind_name(p->kind, l) : (p->name[l][0] ? p->name[l] : p->name[0]); }
+    if (g_dest.what == 3) { Spot* p = &g_spots[g_dest.i / 8]; return p->name[l][0] ? p->name[l] : p->name[0]; }
+    static const char* const G[NLANG] = { "Grotto no. %d", "Antre n\xC2\xB0%d", "Grotte Nr. %d", "Grotta n. %d", "Gruta n.\xC2\xBA %d" };
+    static const char* const T[NLANG] = { "The treasure map's grotto", "L'antre de la carte au tr\xC3\xA9sor", "Die Grotte der Schatzkarte", "La grotta della mappa", "La gruta del mapa" };
+    if (g_dest.what == 4) { snprintf(b, sizeof b, G[l], g_grottos[g_dest.i].id); return b; }
+    return T[l];
+}
+
+/* for the guide (guide.c) */
+int worldmap_destination(char* field, int n, float* fx, float* fz, float* mx, float* my, const char** name) {
+    if (!g_dest.on) return 0;
+    snprintf(field, (size_t)n, "%s", g_dest.field); *fx = g_dest.fx; *fz = g_dest.fz; *mx = g_dest.mx; *my = g_dest.my;
+    if (name) *name = dest_name(lang());
+    return 1;
+}
+void worldmap_clear_destination(void) { if (g_dest.on) { g_dest.on = 0; g_dirty = 1; } }
+int worldmap_field_to_map(const char* field, float x, float z, float* mx, float* my) { ensure(); return g_ok && field_to_map(field, x, z, mx, my); }
+int worldmap_hero(float* mx, float* my) { if (!g_hero_ok) return 0; *mx = g_hero_x; *my = g_hero_y; return 1; }
+
 static void add_hit(int what, int i, float x, float y) {
     if (g_nhits == g_hits_cap) { int c = g_hits_cap ? g_hits_cap * 2 : 512; Hit* n = realloc(g_hits, sizeof(Hit) * (size_t)c); if (!n) return; g_hits = n; g_hits_cap = c; }
     g_hits[g_nhits++] = (Hit){ what, i, x, y };
@@ -864,6 +917,22 @@ static void draw_marks(JournalCanvas* c, float u) {
             if (x < -200 || y < -40 || x > g_pw + 200 || y > g_ph + 40) continue;
             outlined(c, x - journal_text_width(px, n) / 2.0f, y + 11 * u, px, 0xF4F0E6, n);
         }
+    /* the destination: a line from the hero (dashes), a flag */
+    if (g_dest.on) {
+        float x = sx_of(g_dest.mx), y = sy_of(g_dest.my);
+        if (g_hero_ok) {
+            float hx = sx_of(g_hero_x), hy = sy_of(g_hero_y), d = hypotf(x - hx, y - hy), st = 10 * u;
+            for (float t = 0; t < d; t += st * 2) {
+                float a = t / d, b = fminf(t + st, d) / d;
+                for (float q = a; q <= b; q += 1.0f / fmaxf(d, 1)) disc(hx + (x - hx) * q, hy + (y - hy) * q, 1.7f * u, 0xF2C94C, 0.9f);
+            }
+        }
+        float pole[4] = { x - 1.2f * u, x + 1.2f * u, x + 1.2f * u, x - 1.2f * u }, py[4] = { y - 26 * u, y - 26 * u, y, y };
+        poly(pole, py, 4, 0x2A2A2A, 1);
+        float fx[3] = { x + 1.2f * u, x + 18 * u, x + 1.2f * u }, fy[3] = { y - 26 * u, y - 20 * u, y - 14 * u };
+        poly(fx, fy, 3, 0xD8342C, 1);
+        disc(x, y, 3 * u, 0x2A2A2A, 1);
+    }
     /* the hero: a blue mark in a white ring, a gold edge */
     if (g_hero_ok) {
         float x = sx_of(g_hero_x), y = sy_of(g_hero_y), r = 7.5f * u;
@@ -947,6 +1016,12 @@ static void draw_overlay(JournalCanvas* c, float u) {
     if (region[0]) {
         journal_text(c, (int)x, (int)(18 * u + (bh - tp * 1.15f) / 2), tp, 0xB8B8B8, "\xE2\x80\xBA"); x += journal_text_width(tp, "\xE2\x80\xBA") + 18 * u;
         journal_text(c, (int)x, (int)(18 * u + (bh - tp * 1.15f) / 2), tp, 0xF2C94C, region);
+    }
+    if (g_dest.on) {                                              /* (the destination, at the bar's right) */
+        static const char* const DEST[NLANG] = { "Destination: ", "Destination : ", "Ziel: ", "Destinazione: ", "Destino: " };
+        char b[160]; snprintf(b, sizeof b, "%s%s", DEST[l], dest_name(l));
+        float dp = 19 * u, dw = journal_text_width(dp, b);
+        journal_text(c, (int)(g_pw - 44 * u - dw), (int)(18 * u + (bh - dp * 1.15f) / 2), dp, 0xF4F0E6, b);
     }
     /* the panel, right: what is shown; what can be gathered in the region */
     static const char* const SHOW[NLANG] = { "Show", "Afficher", "Anzeigen", "Mostra", "Mostrar" };

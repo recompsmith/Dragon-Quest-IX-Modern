@@ -1333,3 +1333,6 @@ de = Die Weltkarte ist noch nicht erstellt: BUILD.bat noch einmal starten
 
 en = World map
 de = Weltkarte
+
+en = Guide: walk to the destination
+de = Führer: zum Ziel laufen

@@ -36,6 +36,7 @@ const ControlAction g_ctl[CA_N] = {
     [CA_MENU] = { "menu", "Options menu (in the game; Esc or SELECT held, too)", -1 },
     [CA_JOURNAL] = { "journal", "Journal (quests, skills, vocations)", -1 },
     [CA_WORLDMAP] = { "world_map", "World map", -1 },
+    [CA_AUTOWALK] = { "guide_walk", "Guide: walk to the destination", -1 },
 };
 
 int g_ctl_key[CA_N][2];
@@ -54,7 +55,7 @@ void controls_defaults(void) {
     K(CA_LCD, SDL_SCANCODE_F6, 0); K(CA_SHELL, SDL_SCANCODE_F7, 0); K(CA_ACTUAL, SDL_SCANCODE_F8, 0);
     K(CA_VOLDOWN, SDL_SCANCODE_MINUS, 0); K(CA_VOLUP, SDL_SCANCODE_EQUALS, 0);
     K(CA_RESET, SDL_SCANCODE_R | CTL_MOD_CTRL, 0); K(CA_SHOT, SDL_SCANCODE_F12, 0); K(CA_REPORT, SDL_SCANCODE_F10, 0);
-    K(CA_JOURNAL, SDL_SCANCODE_J, 0); K(CA_WORLDMAP, SDL_SCANCODE_M, 0);
+    K(CA_JOURNAL, SDL_SCANCODE_J, 0); K(CA_WORLDMAP, SDL_SCANCODE_M, 0); K(CA_AUTOWALK, SDL_SCANCODE_T, 0);
 #undef K
     /* the controller by position (like a DS): right = A, bottom = B, top = X, left = Y */
     g_ctl_pad[CA_A] = SDL_GAMEPAD_BUTTON_EAST; g_ctl_pad[CA_B] = SDL_GAMEPAD_BUTTON_SOUTH;

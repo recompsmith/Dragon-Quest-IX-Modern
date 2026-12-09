@@ -2604,6 +2604,51 @@ int mapmarks_gather_list(MapGather* out, int max, char* code, int ncode) {
     return n;
 }
 
+/* A field's collision (the guide, guide.c): every triangle of its .col2 files,
+ * in field units: x0 y0 z0 x1 y1 z1 x2 y2 z2 and the normal's height (ny,
+ * 1 a floor, 0 a wall). Malloc'ed; the count. */
+int mapmarks_field_tris(const char* code, float** out) {
+    char path[40]; uint32_t n = 0;
+    *out = NULL;
+    snprintf(path, sizeof path, "data/map/%.3s.amdj", code);
+    const uint8_t* d = rom_file(path, &n);
+    if (!d || n < 16 || memcmp(d, "NARC", 4)) return 0;
+    uint32_t p = le16(d + 12), btaf = 0, btnf = 0, gmif = 0;
+    while (p + 8 <= n) {
+        uint32_t len = le32(d + p + 4);
+        if (!memcmp(d + p, "BTAF", 4)) btaf = p; else if (!memcmp(d + p, "BTNF", 4)) btnf = p; else if (!memcmp(d + p, "GMIF", 4)) gmif = p;
+        if (len < 8) break;
+        p += len;
+    }
+    if (!btaf || !btnf || !gmif) return 0;
+    uint32_t count = le32(d + btaf + 8), q = btnf + 8 + le32(d + btnf + 8);
+    float* t = NULL; int nt = 0;
+    for (uint32_t i = 0; i < count && q < n && d[q] && d[q] < 0x80; i++) {
+        uint32_t len = d[q];
+        int col = len > 5 && q + 1 + len <= n && !memcmp(d + q + 1 + len - 5, ".col2", 5);
+        q += 1 + len;
+        if (!col || btaf + 16 + i * 8 > n) continue;
+        uint32_t a = le32(d + btaf + 12 + i * 8), b = le32(d + btaf + 16 + i * 8), sz = b - a;
+        if (b < a || gmif + 8 + b > n) continue;
+        uint8_t* c = ds_unpack(d + gmif + 8 + a, sz, &sz);
+        if (!c || sz < 60) { free(c); continue; }
+        uint32_t cnt = le32(c + 20), st = le32(c + 36), sh = le32(c + 4);
+        float unit = (float)(4096 >> (sh <= 4 ? sh : 2));
+        if (st < 40 || st > sz || cnt > (sz - st) / 28) cnt = 0;
+        float* nt2 = realloc(t, sizeof(float) * 10 * (size_t)(nt + (int)cnt + 1));
+        if (!nt2) { free(c); break; }
+        t = nt2;
+        for (uint32_t k = 0; k < cnt; k++) {
+            const uint8_t* e = c + st + 28 * k; float* o = &t[10 * nt++];
+            for (int j = 0; j < 9; j++) o[j] = (float)(int16_t)le16(e + 2 * j) / unit;
+            o[9] = (float)(int16_t)le16(e + 20) / 4096.0f;
+        }
+        free(c);
+    }
+    *out = t;
+    return nt;
+}
+
 int mapmarks_gather_state(uint32_t save, int n) {
     if (save < 0x02000000 || save >= 0x02400000 || n < 1 || n > 8) return -1;
     uint32_t st = rd32(save), wait = (st >> 29) & 3, due = (st >> 17) & 0xFF & ((1u << n) - 1);
