@@ -7032,6 +7032,7 @@ static int tmap_near(uint32_t c, uint32_t want) {               /* (a colour wit
     for (int s = 0; s < 24; s += 8) { int a = (int)((c >> s) & 255), b = (int)((want >> s) & 255); if (abs(a - b) > 14) return 0; }
     return 1;
 }
+static int tmap_black(uint32_t c) { return ((c >> 16) & 255) < 0x18 && ((c >> 8) & 255) < 0x18 && (c & 255) < 0x18; }   /* (the map's screen still black, fading in) */
 static int tmap_blue(uint32_t c) {                                 /* the map's blue edge (0x415192), or it darker (the screen fading in) */
     int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
     return b >= 0x30 && abs(r * 146 - b * 65) <= 146 * 10 && abs(g * 146 - b * 81) <= 146 * 10;
@@ -7044,7 +7045,8 @@ static int tmap_scan(void) {
         if (!tmap_near(TP(L, 20, 178), 0x5171A2)) continue;                                               /* its L's blue sign */
         if (!tmap_near(TP(L, 20, 10), 0x9A5918) || !tmap_near(TP(L, 200, 10), 0x9A6118)) continue;       /* its title's bar */
         if (!tmap_near(TP(L, 180, 24), 0xFBFBFB)) continue;                                               /* Sort's box */
-        if (!tmap_blue(TP(M, 1, 100)) || !tmap_blue(TP(M, 254, 100))) continue;                         /* the map's blue edge, the other screen (fading in: darker, the same hue) */
+        if (!(tmap_blue(TP(M, 1, 100)) && tmap_blue(TP(M, 254, 100))) && !(tmap_black(TP(M, 1, 100)) && tmap_black(TP(M, 254, 100)) && tmap_black(TP(M, 128, 96))))
+            continue;                                             /* the map's blue edge, the other screen (fading in: darker, the same hue; or still black, the page under it already up) */
         #undef TP
         return 1 + e;
     }
