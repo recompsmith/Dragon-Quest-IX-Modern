@@ -81,6 +81,7 @@ static SDL_Gamepad* first_gamepad(void) {
 #include "npc3d.h"
 #include "journal.h"
 #include "worldmap.h"
+#include "guide.h"
 #include "savefile.h"
 #include "trophies.h"
 #include "version.h"
@@ -8689,6 +8690,16 @@ static void present_gl(void) {
         else if (shown) { gl_set_menu(NULL, 0, 0); gl_set_menu_box(NULL); shown = 0; }
     }
     GlPresent v; canvas_layout(&v, w, h);
+    {   /* the guide's arrow (guide.c), top middle: to the destination chosen on the world map */
+        static int shown;
+        int pw = 0, ph = 0, ch = 0;
+        const uint8_t* p = g_gl && !gamemenu_is_open() && !journal_open() && !worldmap_open() ? guide_picture(v.sc * v.ch / 1080.0f, &pw, &ph, &ch) : NULL;
+        if (p) {
+            if (ch || !shown) gl_set_layer(GL_LAYER_GUIDE, p, pw, ph);
+            float* q = v.layer[GL_LAYER_GUIDE]; q[2] = pw / v.sc; q[3] = ph / v.sc; q[0] = (v.cw - q[2]) / 2; q[1] = 3;
+            shown = 1;
+        } else if (shown) { gl_set_layer(GL_LAYER_GUIDE, NULL, 0, 0); shown = 0; }
+    }
     {   /* the party's HP and MP (partyhud.c), bottom left */
         static int shown;
         int pw = 0, ph = 0, wu = 0, hu = 0, ch = 0;
@@ -10159,6 +10170,7 @@ static int worldmap_event(const SDL_Event* e) {
         else if ((k == SDL_SCANCODE_DOWN || a == CA_DOWN) && worldmap_input(WM_DOWN)) {}
         else if (e->key.repeat) break;
         else if (k == SDL_SCANCODE_ESCAPE || a == CA_WORLDMAP) worldmap_input(WM_CLOSE);
+        else if (a == CA_AUTOWALK) { worldmap_input(WM_CLOSE); if (!guide_walking()) guide_toggle_walk(); }   /* (the guide: off there, the map closed) */
         else if (k == SDL_SCANCODE_BACKSPACE || a == CA_B) worldmap_input(WM_BACK);
         else if (k == SDL_SCANCODE_HOME || a == CA_X) worldmap_input(WM_HERO);
         else if (k == SDL_SCANCODE_C || a == CA_Y) worldmap_input(WM_FILTERS);
@@ -10177,6 +10189,7 @@ static int worldmap_event(const SDL_Event* e) {
         g_hint_pad = 1;
         {   static int logged; if (logged++ < 40) fprintf(stderr, "worldmap: button %d\n", b); }
         if (b == g_ctl_pad[CA_WORLDMAP] || b == SDL_GAMEPAD_BUTTON_START) worldmap_input(WM_CLOSE);
+        else if (g_ctl_pad[CA_AUTOWALK] != CTL_NONE && b == g_ctl_pad[CA_AUTOWALK]) { worldmap_input(WM_CLOSE); if (!guide_walking()) guide_toggle_walk(); }
         else if (b == g_ctl_pad[CA_B]) worldmap_input(WM_BACK);
         else if (b == g_ctl_pad[CA_A]) worldmap_input(WM_OK);
         else if (b == g_ctl_pad[CA_X]) worldmap_input(WM_HERO);
@@ -10212,7 +10225,7 @@ static int worldmap_event(const SDL_Event* e) {
 static void worldmap_keys(int h) {
     static const char* const MOVE[5] = { "Move", "D\xC3\xA9placer", "Bewegen", "Muovi", "Mover" };
     static const char* const ZOOM[5] = { "Zoom", "Zoom", "Zoom", "Zoom", "Zoom" };
-    static const char* const CHOOSE[5] = { "Region", "Zone", "Region", "Zona", "Zona" };
+    static const char* const CHOOSE[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
     static const char* const FILT[5] = { "Filters", "Filtres", "Filter", "Filtri", "Filtros" };
     static const char* const HERO[5] = { "Hero", "H\xC3\xA9ros", "Held", "Eroe", "H\xC3\xA9roe" };
     static const char* const BACK[5] = { "Back", "Retour", "Zur\xC3\xBC""ck", "Indietro", "Volver" };
@@ -10232,6 +10245,8 @@ static void worldmap_keys(int h) {
     ACT(CA_A, CHOOSE[lg]);
     if (pad) ACT(CA_Y, FILT[lg]); else { KeybarEntry* q = &e[m++]; q->style = HINT_KEYBOARD; q->face = HINT_OTHER; snprintf(q->key, sizeof q->key, "C"); q->what = FILT[lg]; }
     ACT(CA_X, HERO[lg]); ACT(CA_B, BACK[lg]); ACT(CA_WORLDMAP, CLOSE[lg]);
+    {   static const char* const GO[5] = { "Walk there", "Y aller", "Hingehen", "Vai l\xC3\xAC", "Ir all\xC3\xAD" };
+        if (g_ctl_key[CA_AUTOWALK][0] || (pad && g_ctl_pad[CA_AUTOWALK] != CTL_NONE)) ACT(CA_AUTOWALK, GO[lg]); }
     #undef ACT
     int pw, ph, ch; float wu, hu;
     g_keybar_bare = 1;                                            /* (our bar round it) */
@@ -10297,6 +10312,7 @@ static void hotkey(int a) {
     case CA_MINIMAP: do_action(MI_MINIMAP); notice(g_map_shown ? "Map shown" : "Map hidden"); break;
     case CA_JOURNAL: journal_ui_toggle(); break;
     case CA_WORLDMAP: worldmap_ui_toggle(); break;
+    case CA_AUTOWALK: if (in_adventure() && g_gl) guide_toggle_walk(); break;
     case CA_WINSIZE: do_action(MI_SIZE1 + g_scale % 4); break;
     case CA_RES3D:
         if (g_gl && !g_classic) {                                /* 1x 2x 3x 4x 6x 8x Auto */
@@ -10511,6 +10527,11 @@ void frontend_frame(void) {
             g_fe_keys = key_bits(kc) | pad_bits();
         } else g_fe_keys = key_bits(ks) | pad_bits();
         equip_triggers();
+        {   /* the guide (guide.c): the hero walking to the destination by himself; any button of the player's stops it */
+            uint16_t bu = (uint16_t)(1u << g_ctl[CA_UP].ds_bit), bd = (uint16_t)(1u << g_ctl[CA_DOWN].ds_bit), bl = (uint16_t)(1u << g_ctl[CA_LEFT].ds_bit), br = (uint16_t)(1u << g_ctl[CA_RIGHT].ds_bit);
+            if (!gamemenu_is_open() && !journal_open() && !worldmap_open()) g_fe_keys = guide_keys(g_fe_keys, bu, bd, bl, br);
+            const char* m = guide_message(); if (m) notice(m);
+        }
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
         g_fast = controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad) || always_fast || g_turbo || (g_farm_on && g_farm_fast) || bootskip_active();
         {   /* the controller's own shortcuts (stick clicks, triggers...): when pressed */

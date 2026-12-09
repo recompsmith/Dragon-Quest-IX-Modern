@@ -1333,3 +1333,6 @@ it = La mappa del mondo non è ancora pronta: avvia di nuovo BUILD.bat
 
 en = World map
 it = Mappa del mondo
+
+en = Guide: walk to the destination
+it = Guida: cammina fino alla destinazione

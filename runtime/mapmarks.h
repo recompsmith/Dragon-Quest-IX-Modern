@@ -78,3 +78,5 @@ int mapmarks_gather_state(uint32_t save, int n);
 /* The treasure map followed: 1 if any; its field's number (20000 + n), the
  * way in (the field's x, z), found yet. */
 int mapmarks_tmap(int* field, float* x, float* z, int* found);
+/* A field's collision triangles (the guide): x0 y0 z0 x1 y1 z1 x2 y2 z2 ny each, in field units (malloc'ed); their count. */
+int mapmarks_field_tris(const char* code, float** out);

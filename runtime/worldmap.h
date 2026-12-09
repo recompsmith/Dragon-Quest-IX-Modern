@@ -39,3 +39,11 @@ void worldmap_wheel(float x, float y, float steps);     /* > 0 in, at the mouse 
 /* the window's picture (premultiplied RGBA, rows top-down, w x h); *changed 1
  * when redrawn */
 const uint8_t* worldmap_picture(int w, int h, int* changed);
+
+/* The guide (guide.c): the destination chosen on the map (A / a click on a
+ * mark; again: none), on its own field (field, x, z) and on the map; the
+ * hero on the map; a field's point on the map. */
+int worldmap_destination(char* field, int n, float* fx, float* fz, float* mx, float* my, const char** name);
+void worldmap_clear_destination(void);
+int worldmap_hero(float* mx, float* my);
+int worldmap_field_to_map(const char* field, float x, float z, float* mx, float* my);
