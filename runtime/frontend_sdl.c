@@ -8394,6 +8394,16 @@ static void present_gl(void) {
             bestiary_piece(&v, 5, -side, 0, fw, 192, 52, (v.cw - fw * k) / 2, (v.ch - 192 * k) / 2, k);
         } else if (out_at && g_frame - out_at > 2) out_at = 0;     /* (the field back: done) */
     }
+    if (g_equip && v.npiece < GL_MAX_PIECES) {                     /* Équiper opening or closing: the game's screens fading from or to black, our page with them (not its pictures emptied, bright) */
+        uint16_t ma = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
+        int la = (ma >> 14) == 2 ? (ma & 31) : 0, lb = (mb >> 14) == 2 ? (mb & 31) : 0, lv = la > lb ? la : lb;
+        if (lv > 16) lv = 16;
+        if (lv > 0) {
+            float* q = bestiary_piece(&v, 0, 0, 0, 1, 1, 46, 0, 0, 1);
+            set_rect(q, -v.cw, -v.ch, 3 * v.cw, 3 * v.ch); q[5] = lv / 16.0f; q[6] = 0;
+            v.fade_last = 1;
+        }
+    }
     if (g_story_at == g_frame && g_story_a < 1 && v.npiece < GL_MAX_PIECES) {   /* the story so far fading in: black over all of it, less and less */
         float* q = bestiary_piece(&v, 0, 0, 0, 1, 1, 46, 0, 0, 1);
         set_rect(q, -v.cw, -v.ch, 3 * v.cw, 3 * v.ch); q[5] = 1 - g_story_a; q[6] = 0;   /* (the whole window: its sides too) */
