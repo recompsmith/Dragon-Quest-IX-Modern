@@ -2330,6 +2330,21 @@ static void draw_text(int eng, int top, float W, float wside) {
                 const HdGlyph* a = &gl[line[j - 1]]; const HdGlyph* b = &gl[line[j]];
                 if (a->y == b->y) dx[line[j]] = hdtext_follow(a->glyph, (float)a->x, b->glyph, (float)b->x, dx[line[j - 1]], 1.0f, 0.0f);
             }
+        /* a run of words (one line, its letters close: not another column) the PC letters make longer than the game's:
+         * drawn past its window's edge ("l'équip|e"). Its last letter back where the game has it, the run's spacing
+         * tightened evenly from its first letter, which stays */
+        for (int j0 = 0; j0 < m;) {
+            int j1 = j0;
+            while (j1 + 1 < m) {
+                const HdGlyph* a = &gl[line[j1]]; const HdGlyph* b = &gl[line[j1 + 1]];
+                if (a->y != b->y || b->x - (a->x + a->w) > 8) break;
+                j1++;
+            }
+            float over = dx[line[j1]], span = (float)(gl[line[j1]].x - gl[line[j0]].x);
+            if (over > 0 && span > 0)
+                for (int j = j0 + 1; j <= j1; j++) dx[line[j]] -= over * (float)(gl[line[j]].x - gl[line[j0]].x) / span;
+            j0 = j1 + 1;
+        }
     }
     for (int i = 0; i < n && i < 4096; i++) {
         const HdGlyph* g = &gl[i];
