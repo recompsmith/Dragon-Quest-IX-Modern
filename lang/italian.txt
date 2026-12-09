@@ -336,6 +336,9 @@ it = &Moderno
 en = Walk in any &direction with the left stick
 it = Cammina in ogni &direzione con la levetta sinistra
 
+en = Turn the &camera all the way round (L, R or the right stick)
+it = Ruota la &telecamera tutto intorno (L, R o la levetta destra)
+
 en = Widescreen: battle &HUD over the 3D (party along the top, commands bottom left)
 it = Panoramico: &interfaccia di battaglia sul 3D (gruppo in alto, comandi in basso a sinistra)
 

@@ -38,3 +38,9 @@ main 02084a64 StatGain                     # a lasting gain on one member (a see
 ov002 021548c4 HealHP                      # HP healed on one member by an item (r2 the amount): the amount healed
 ov002 02154944 HealMP                      # MP healed the same way
 main 020a0a08 BagTake                      # items taken from the bag (r1 the item, r2 how many)
+
+# Modern > Turn the camera all the way round (runtime/camfree.c): the field's
+# camera turned with L and R, without the game's 45-degree limit.
+main 020a212c CameraTurn                   # the field's camera, once a frame (L, R)
+main 02030f30 AngleWrap                    # an angle brought back into 0..2 pi
+main 0202e6a8 CameraSetAngle               # the camera's angle set, the camera rebuilt
