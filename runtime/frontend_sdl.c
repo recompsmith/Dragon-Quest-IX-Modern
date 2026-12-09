@@ -1768,8 +1768,8 @@ static void card_slots(const uint32_t* tp) {
     }
 }
 /* the bar's coloured edge (rows 161 and 174, inside its white one): the shown
- * character's own colour (the hero's blue, red, purple, pink... or grey: some
- * characters' is (65, 65, 65)), the same all along both rows; sat: how far
+ * character's own colour (one of 16: the hero's blue, red, purple, pink... or
+ * black (65, 65, 65), grey, near-white), the same all along both rows; sat: how far
  * from grey it must be (0: any colour, grey too) */
 static int bar_colour(const uint32_t* px, int sat) {
     uint32_t c = px[161 * 256 + 6] & 0xFFFFFF;
@@ -1786,10 +1786,12 @@ static int bar_faded(const uint32_t* px) {                        /* the bar, th
         int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
         n += abs(ar - ag) < 10 && abs(ag - ab) < 10 && ar > 24;
     }
-    /* (the colour, any, grey too: darker than the edge, both fading alike) */
+    /* (the colour, any, grey too: darker than the edge, both fading alike; the
+     * near-white one, (239, 239, 239), as dark as the edge once nearly black,
+     * a white screen never) */
     uint32_t e = px[160 * 256 + 6], c = px[161 * 256 + 6];
     int el = (int)((e >> 16) & 255) + (int)((e >> 8) & 255) + (int)(e & 255), cl = (int)((c >> 16) & 255) + (int)((c >> 8) & 255) + (int)(c & 255);
-    return n >= 13 && bar_colour(px, 0) && cl < el;
+    return n >= 13 && bar_colour(px, 0) && (cl < el || (cl == el && el < 300));
 }
 static int hd_row(const uint8_t* m, int y, int x0, int x1) {   /* how many of a row's pixels are in a letter's box (the HD text's mask) */
     int n = 0;
