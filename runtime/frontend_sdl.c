@@ -7801,6 +7801,7 @@ static struct { int kind, key, stage, moves; uint64_t at, a_at, hub0, last; } g_
  * next one in it; X its page (as the game would take it there), B or a click beside it: gone */
 static struct { int on, mon, key, close, drawing; float r[4]; } g_pop;   /* (stage: 1 going back to the hub, 2 opening the page) */
 static struct { int pos, apulse, step, shown, inlist, gap; uint16_t key; uint64_t at, act; } g_rd;   /* (act: the player's last key or click on our page) */
+static uint64_t g_a7f, g_rd_at7;                                 /* frames the ARM7 ran (as many as the game's, but fewer while the game runs ahead: its loads that wait on the ARM7 counted by it); when the hand last moved, by it */
 static int reg_item_found(uint16_t key, int page) {              /* an item seen once, on its page's list (RG_ITEMS, RG_WARD) */
     int b = page == RG_ITEMS ? romdata_item_bit(key, NULL) : romdata_wardrobe_bit(key);
     uint32_t at = page == RG_ITEMS ? REG_ITEM_BITS : REG_WARD_BITS;
@@ -7953,13 +7954,13 @@ static void reg_thumb_take(int data) {
     static int pdata, have, have_last; static uint64_t pat;
     if (data < 1 || data >= REG_THUMB_MAX || reg_thumb(data)) return;
     if (pdata != data) { pdata = data; have = 0; }
-    if (have && g_frame - pat < 12) return;
+    if (have && g_a7f - pat < 12) return;
     uint8_t* px = malloc(REG_THUMB * REG_THUMB * 4); if (!px) return;
     if (!gl_3d_thumb(10, 24, 93, 88, px, REG_THUMB)) { free(px); if (g_mthumb[data].tries < 255) g_mthumb[data].tries++; return; }
     int like = 0;
     for (int i = 0; i < have && i < NP && !like; i++) like = reg_thumb_alike(probe[i], px);
-    if (!like || (have_last && g_frame - g_rd.at < 90 && reg_thumb_alike(last, px))) {   /* (not settled yet, or still the one before: a while after the hand got there, a monster like it) */
-        memcpy(probe[have % NP], px, sizeof probe[0]); have++; pat = g_frame; free(px);
+    if (!like || (have_last && g_a7f - g_rd_at7 < 90 && reg_thumb_alike(last, px))) {   /* (not settled yet, or still the one before: a while after the hand got there, a monster like it) */
+        memcpy(probe[have % NP], px, sizeof probe[0]); have++; pat = g_a7f; free(px);
         if (g_mthumb[data].tries < 255) g_mthumb[data].tries++;
         return;
     }
@@ -8033,7 +8034,7 @@ static uint16_t reg_drive(void) {
             fprintf(stderr, "  E0 '%.120s'\n  E1 '%.120s'\n", t0, t1);
             fprintf(stderr, "DRIVE %llu bmode %d bpage %d wait %d eng %d S %d P %d pos %d T %d cur %d,%d text '%s'\n", (unsigned long long)g_frame, g_bmode, g_bpage, g_bm_wait, g_list_eng, S, P, g_rd.pos, reg_mon_target(), g_cur[0], g_cur[1], t); } }
     if (S > 0) g_rd.pos = S - 1;
-    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 20 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
+    if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_a7f - g_rd_at7 > 20 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
     if (g_frame - g_rd.at < (uint64_t)(g_rd.gap ? g_rd.gap : 12)) return 0;   /* (the hand moving; a new page of the list written: waited for) */
     if (P > g_mon_far) g_mon_far = P, g_mon_stall = 0;
     int T = reg_mon_target();
@@ -8054,7 +8055,7 @@ static uint16_t reg_drive(void) {
     {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL;
         if (dbg) fprintf(stderr, "PRESS %llu key %d from %d (P %d) to %d T %d\n", (unsigned long long)g_frame, k, i, P, ni, T); }
     if (ni > i && j > g_mon_far && i >= g_mon_far - 16 && ++g_mon_stall >= 6) { g_mon_end = g_mon_far; g_mon_stall = 0; return 0; }   /* (6 moves on from its farthest place, no farther: the list's end) */
-    g_rd.key = k; g_rd.step = 6; g_rd.gap = ni / 16 != i / 16 ? 26 : 12; g_rd.pos = ni; g_rd.at = g_frame;
+    g_rd.key = k; g_rd.step = 6; g_rd.gap = ni / 16 != i / 16 ? 26 : 12; g_rd.pos = ni; g_rd.at = g_frame; g_rd_at7 = g_a7f;
     return 0;
 }
 /* The game under our page on its way somewhere (its list moving to the monster
@@ -8416,7 +8417,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         pg_text(RX + 26, 120, 36, WHITE, 0, mn);
         char b[64]; snprintf(b, sizeof b, "n\xC2\xB0 %03d \xC2\xB7 %s", data, KNAME(g_reg.cat)); pg_text(RX + 26, 162, 24, LABEL, 0, b);
         pg_box(RX + 10, 196, RW - 20, 1.5f, LINE, 1);
-        int live = g_bmode == BM_LIST && g_bpage && !g_bm_wait && reg_mon_pos() == data - 1 && g_frame - g_rd.at > 10;
+        int live = g_bmode == BM_LIST && g_bpage && !g_bm_wait && reg_mon_pos() == data - 1 && g_a7f - g_rd_at7 > 10;
         if (live) {                                               /* (its 3D, as big as its place allows) */
             float mk = fminf((RW - 40) / 93.0f, 270 / 88.0f) * C;
             bestiary_piece(v, 4, 10, 24, 93, 88, 11, SX(RX + RW / 2) - 46.5f * mk, SY(206 + 135) - 44 * mk, mk);
@@ -11272,6 +11273,7 @@ void frontend_frame(void) {
             n7 += run7;
         }
         arm7_hold(!run7);
+        g_a7f += run7;
         sound_set_speed(ahead ? 1 : speed);
     }
     g_battle_pace = speed;
