@@ -7948,15 +7948,18 @@ static int reg_thumb_alike(const uint8_t* a, const uint8_t* b) {
  * apart, kept once both are alike (its 3D and textures all there) and it isn't the last one
  * kept (the page still showing the monster before) */
 static void reg_thumb_take(int data) {
-    static uint8_t probe[REG_THUMB * REG_THUMB * 4], last[REG_THUMB * REG_THUMB * 4];
+    enum { NP = 4 };                                              /* (the last few looks: one like it, the monster settled; wings flapping: one of them at the same beat) */
+    static uint8_t probe[NP][REG_THUMB * REG_THUMB * 4], last[REG_THUMB * REG_THUMB * 4];
     static int pdata, have, have_last; static uint64_t pat;
     if (data < 1 || data >= REG_THUMB_MAX || reg_thumb(data)) return;
     if (pdata != data) { pdata = data; have = 0; }
     if (have && g_frame - pat < 12) return;
     uint8_t* px = malloc(REG_THUMB * REG_THUMB * 4); if (!px) return;
     if (!gl_3d_thumb(10, 24, 93, 88, px, REG_THUMB)) { free(px); if (g_mthumb[data].tries < 255) g_mthumb[data].tries++; return; }
-    if (!have || !reg_thumb_alike(probe, px) || (have_last && reg_thumb_alike(last, px))) {   /* (not settled yet, or still the one before) */
-        memcpy(probe, px, sizeof probe); have = 1; pat = g_frame; free(px);
+    int like = 0;
+    for (int i = 0; i < have && i < NP && !like; i++) like = reg_thumb_alike(probe[i], px);
+    if (!like || (have_last && g_frame - g_rd.at < 90 && reg_thumb_alike(last, px))) {   /* (not settled yet, or still the one before: a while after the hand got there, a monster like it) */
+        memcpy(probe[have % NP], px, sizeof probe[0]); have++; pat = g_frame; free(px);
         if (g_mthumb[data].tries < 255) g_mthumb[data].tries++;
         return;
     }
@@ -7970,6 +7973,8 @@ static int reg_mon_data(int i) { int d = 0; if (i >= 0 && i < g_reg.n) romdata_m
 /* where the game's list is taken: the monster chosen; the player not touching anything
  * for a second, the page's monsters met whose picture we don't have yet (one after the
  * other), then back to the one chosen */
+static int g_mon_end = 1 << 30;                                  /* the game's list's last place, once seen (beyond it: monsters it doesn't show) */
+static int g_mon_far, g_mon_stall;                               /* (the farthest the hand has been in it; moves on from there getting no farther) */
 static int reg_mon_target(void) {
     if (g_reg.sel >= g_reg.n) return 0;
     int d = reg_mon_data(g_reg.sel), sd = d > 0 && reg_defeats(d, NULL, NULL) > 0 ? d : 0;
@@ -7978,10 +7983,16 @@ static int reg_mon_target(void) {
         int best = 0, bd = 1 << 30;
         for (int i = p0; i < p0 + PAGE && i < g_reg.n; i++) {   /* (this page's first) */
             int t = reg_mon_data(i);
-            if (t > 0 && reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90 && abs(t - 1 - g_rd.pos) < bd) { bd = abs(t - 1 - g_rd.pos); best = t; }
+            if (t > 0 && t - 1 <= g_mon_end && reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90 && abs(t - 1 - g_rd.pos) < bd) { bd = abs(t - 1 - g_rd.pos); best = t; }
         }
-        if (!best) for (int t = 1; t < REG_THUMB_MAX && t <= 400; t++)   /* (then any monster met: all of them filled once, for the other kinds) */
-            if (reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90 && abs(t - 1 - g_rd.pos) < bd) { bd = abs(t - 1 - g_rd.pos); best = t; }
+        static int keep;                                          /* (the one on its way to: kept until pictured or given up, the list gone through in one sweep) */
+        #define REG_MISSING(t) ((t) > 0 && (t) - 1 <= g_mon_end && reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90)
+        if (!best && REG_MISSING(keep)) best = keep;
+        #undef REG_MISSING
+        if (!best) for (int t = 1; t < REG_THUMB_MAX && t <= 400 && t - 1 <= g_mon_end; t++) {   /* (then any monster met: all of them filled once, for the other kinds; on down the list, then from its top) */
+            int fd = t - 1 >= g_rd.pos ? t - 1 - g_rd.pos : t - 1 - g_rd.pos + 100000;
+            if (reg_defeats(t, NULL, NULL) > 0 && !reg_thumb(t) && g_mthumb[t].tries < 90 && fd < bd) { bd = fd; best = t; keep = t; }
+        }
         if (best) return best;
     }
     return sd;
@@ -8008,7 +8019,7 @@ static uint16_t reg_drive(void) {
     if (g_rd.step) { g_rd.step--; return g_rd.step >= 3 ? g_rd.key : 0; }   /* (pressed 3 frames) */
     if (g_bmode == BM_LIST) g_rd.inlist = 1;                      /* (in it once: in it until Back, whatever the page of a monster not met yet looks like) */
     if (!g_rd.inlist) {                                           /* (not in the list yet: A, through its first words and "All monsters") */
-        g_rd.pos = 0;
+        g_rd.pos = 0; g_mon_end = 1 << 30; g_mon_far = g_mon_stall = 0;
         if (g_bmode == BM_MENU && g_rd.apulse < 5 && g_frame - g_rd.at > 30) { g_rd.at = g_frame; g_rd.apulse++; g_rd.key = K_A; g_rd.step = 6; }
         return 0;
     }
@@ -8024,6 +8035,7 @@ static uint16_t reg_drive(void) {
     if (S > 0) g_rd.pos = S - 1;
     if (g_bpage && !g_bm_wait && P >= 0 && P == g_rd.pos && g_frame - g_rd.at > 20 && reg_defeats(P + 1, NULL, NULL) > 0) reg_thumb_take(P + 1);   /* (its page settled: its picture, if new) */
     if (g_frame - g_rd.at < (uint64_t)(g_rd.gap ? g_rd.gap : 12)) return 0;   /* (the hand moving; a new page of the list written: waited for) */
+    if (P > g_mon_far) g_mon_far = P, g_mon_stall = 0;
     int T = reg_mon_target();
     if (!T || T - 1 == g_rd.pos) return 0;
     {   /* (a picture the game's list never gets to: that monster not in its list, as ours thought: given up) */
@@ -8036,10 +8048,12 @@ static uint16_t reg_drive(void) {
     if (pi != pj) {
         if (pj > pi) { k = K_RIGHT; ni = ci ? i + 16 : i + 1; }
         else { k = K_LEFT; ni = ci ? i - 1 : i - 16; }
-    } else if (ri != rj) { k = rj > ri ? K_DOWN : K_UP; ni = rj > ri ? i + 2 : i - 2; }
+    } else if (ci != cj && (rj > ri || ri == rj)) { k = cj > ci ? K_RIGHT : K_LEFT; ni = cj > ci ? i + 1 : i - 1; }   /* (down: its column first, up: its row: the list's last row may have its left one only) */
+    else if (ri != rj) { k = rj > ri ? K_DOWN : K_UP; ni = rj > ri ? i + 2 : i - 2; }
     else { k = cj > ci ? K_RIGHT : K_LEFT; ni = cj > ci ? i + 1 : i - 1; }
     {   static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_REGDBG") != NULL;
         if (dbg) fprintf(stderr, "PRESS %llu key %d from %d (P %d) to %d T %d\n", (unsigned long long)g_frame, k, i, P, ni, T); }
+    if (ni > i && j > g_mon_far && i >= g_mon_far - 16 && ++g_mon_stall >= 6) { g_mon_end = g_mon_far; g_mon_stall = 0; return 0; }   /* (6 moves on from its farthest place, no farther: the list's end) */
     g_rd.key = k; g_rd.step = 6; g_rd.gap = ni / 16 != i / 16 ? 26 : 12; g_rd.pos = ni; g_rd.at = g_frame;
     return 0;
 }
