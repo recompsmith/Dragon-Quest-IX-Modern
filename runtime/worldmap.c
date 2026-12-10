@@ -52,7 +52,8 @@ static Pic* g_medal; static char (*g_medal_code)[8]; static int g_nmedal;
 /* the fog: one byte per region cell (zones.png's), 1 seen */
 static float* g_soft; static int g_soft_dirty = 1;              /* the fog's edge, softened (seen, blurred) */
 static uint8_t* g_seen; static int g_slot = 1, g_seen_slot = -1, g_seen_dirty; static uint64_t g_seen_saved_at;
-int g_worldmap_fog = 0, g_worldmap_grottos = 0;                  /* settings.ini worldmap_fog, worldmap_grottos (off by default) */
+int g_worldmap_fog = 1, g_worldmap_grottos = 0;                  /* settings.ini worldmap_fog_on (on by default), worldmap_grottos (off) */
+int g_worldmap_noui = 0;                                          /* settings.ini worldmap_hide_ui: only the map, a button to bring the rest back */
 
 /* the gathering spots' states, from the save: where it keeps each (learnt on
  * their fields, saves/worldmap-spots.txt; the others from those, when their
@@ -404,7 +405,7 @@ static void clamp_view(void) {
 int worldmap_open(void) { return g_open; }
 
 /* ---------------------------------------------------------------- what is shown (the panel's rows) */
-enum { R_VILLAGE, R_CHATEAU, R_DONJON, R_LIEU, R_GROTTE, R_MAISON, R_SPOTS, R_GROTTOS, R_FOG, R_N };
+enum { R_VILLAGE, R_CHATEAU, R_DONJON, R_LIEU, R_GROTTE, R_MAISON, R_SPOTS, R_GROTTOS, R_FOG, R_HIDE, R_N };
 int g_worldmap_show = 0x7F;                                      /* settings.ini worldmap_show: bits R_VILLAGE..R_SPOTS (all by default) */
 static int g_focus = -1;                                         /* the panel's row chosen by keys / a controller (-1: the map has them) */
 static int g_overlay_dirty = 1;                                  /* (only what is over the map to draw again: the base kept) */
@@ -416,11 +417,13 @@ static int dest_from_hit(void);                                   /* (below: wha
 static int row_on(int r) {
     if (r == R_GROTTOS) return g_worldmap_grottos;
     if (r == R_FOG) return g_worldmap_fog;
+    if (r == R_HIDE) return g_worldmap_noui;
     return (g_worldmap_show >> r) & 1;
 }
 static void row_toggle(int r) {
     if (r == R_GROTTOS) g_worldmap_grottos = !g_worldmap_grottos;
     else if (r == R_FOG) g_worldmap_fog = !g_worldmap_fog;
+    else if (r == R_HIDE) { g_worldmap_noui = !g_worldmap_noui; g_focus = -1; }
     else if (r >= 0 && r < R_GROTTOS) g_worldmap_show ^= 1 << r;
     g_dirty = 1;
 }
@@ -487,7 +490,7 @@ int worldmap_input(int k) {
     case WM_HERO: if (g_hero_ok) { g_vx = g_hero_x; g_vy = g_hero_y; if (g_k > 1.2f) g_k = 1.2f; clamp_view(); } break;
     case WM_ZOOM_IN: zoom_at(cur_x(), cur_y(), 0.8f); break;
     case WM_ZOOM_OUT: zoom_at(cur_x(), cur_y(), 1.25f); break;
-    case WM_FILTERS: g_focus = g_focus < 0 ? 0 : -1; g_mouse_live = 0; break;
+    case WM_FILTERS: if (g_worldmap_noui) { g_worldmap_noui = 0; g_focus = -1; } else g_focus = g_focus < 0 ? 0 : -1; g_mouse_live = 0; break;
     case WM_UP: if (g_focus < 0) return 0; g_focus = (g_focus + R_N - 1) % R_N; break;
     case WM_DOWN: if (g_focus < 0) return 0; g_focus = (g_focus + 1) % R_N; break;
     case WM_OK:
@@ -519,7 +522,9 @@ void worldmap_move(float dx, float dy, float zoom, float dt) {
 /* the panel's geometry (window pixels): its rows' tops, for the mouse */
 static float g_pan_x, g_pan_y, g_pan_w, g_row_y0, g_row_h;
 
+static float g_ui_bx, g_ui_by, g_ui_bs;                          /* (the "show the rest" button, with the UI hidden) */
 static int panel_row_at(float x, float y) {
+    if (g_worldmap_noui) return x >= g_ui_bx && x <= g_ui_bx + g_ui_bs && y >= g_ui_by && y <= g_ui_by + g_ui_bs ? R_HIDE : -1;
     if (x < g_pan_x || x > g_pan_x + g_pan_w || g_row_h <= 0) return -1;
     int r = (int)floorf((y - g_row_y0) / g_row_h);
     return y >= g_row_y0 && r >= 0 && r < R_N ? r : -1;
@@ -543,7 +548,7 @@ void worldmap_click(float x, float y, int button) {             /* 1 left (not a
     if (button == 3) { worldmap_input(WM_BACK); return; }
     int r = panel_row_at(x, y);
     if (r >= 0) { row_toggle(r); g_overlay_dirty = 1; return; }
-    if (x >= g_pan_x && x <= g_pan_x + g_pan_w && y >= g_pan_y) return;   /* (the panel: nothing under it) */
+    if (!g_worldmap_noui && x >= g_pan_x && x <= g_pan_x + g_pan_w && y >= g_pan_y) return;   /* (the panel: nothing under it) */
     if (dest_from_hit()) { g_dirty = 1; g_overlay_dirty = 1; return; }
     float mx = g_vx + (x - g_pw / 2.0f) * g_k, my = g_vy + (y - g_ph / 2.0f) * g_k;
     zoom_zone(zone_at(mx, my));
@@ -952,6 +957,26 @@ static void panel(JournalCanvas* c, float x, float y, float w, float h, float u)
     journal_box(c, (int)x, (int)y, (int)t, (int)h, 0xB8B8B8, 0.9f); journal_box(c, (int)(x + w - t), (int)y, (int)t, (int)h, 0xB8B8B8, 0.9f);
 }
 
+/* a check box of our style: a dark square, a light frame; ticked, gold with a dark tick */
+static void tick_line(float x0, float y0, float x1, float y1, float t, uint32_t rgb) {
+    float dx = x1 - x0, dy = y1 - y0, L = hypotf(dx, dy); if (L <= 0) return;
+    float nx = -dy / L * t / 2, ny = dx / L * t / 2, ex = dx / L * t / 2, ey = dy / L * t / 2;
+    float px[4] = { x0 + nx - ex, x1 + nx + ex, x1 - nx + ex, x0 - nx - ex }, py[4] = { y0 + ny - ey, y1 + ny + ey, y1 - ny + ey, y0 - ny - ey };
+    poly(px, py, 4, rgb, 1);
+}
+static void check_box(JournalCanvas* c, float x, float y, float s, int on, int sel, float u) {
+    float t = fmaxf(1, 2 * u);
+    journal_box(c, (int)x, (int)y, (int)s, (int)s, on ? 0xD9A83A : 0x15171B, on ? 1 : 0.85f);
+    uint32_t e = sel ? 0xF2C94C : on ? 0xF2D27A : 0xB8B8B8;
+    journal_box(c, (int)x, (int)y, (int)s, (int)t, e, 1); journal_box(c, (int)x, (int)(y + s - t), (int)s, (int)t, e, 1);
+    journal_box(c, (int)x, (int)y, (int)t, (int)s, e, 1); journal_box(c, (int)(x + s - t), (int)y, (int)t, (int)s, e, 1);
+    if (on) {
+        float w = fmaxf(2, 3.2f * u);
+        tick_line(x + s * 0.22f, y + s * 0.52f, x + s * 0.42f, y + s * 0.72f, w, 0x1C1E22);
+        tick_line(x + s * 0.42f, y + s * 0.72f, x + s * 0.79f, y + s * 0.28f, w, 0x1C1E22);
+    }
+}
+
 static const char* zone_name(int z, int l) {
     if (z < 1 || z > g_nzones) return "";
     return g_zones[z - 1].name[l][0] ? g_zones[z - 1].name[l] : g_zones[z - 1].name[0];
@@ -966,9 +991,10 @@ static const char* const ROWNAME[R_N][NLANG] = {
     { "Lone houses", "Maisons isol\xC3\xA9""es", "Einzelne H\xC3\xA4user", "Case isolate", "Casas aisladas" },
     { "Gathering spots", "Points de r\xC3\xA9""colte", "Sammelstellen", "Punti di raccolta", "Puntos de recolecci\xC3\xB3n" },
     { "Treasure map grottos", "Antres des cartes au tr\xC3\xA9sor", "Schatzkarten-Grotten", "Grotte delle mappe", "Grutas de los mapas" },
-    { "Fog over the unseen", "Brouillard sur l'inexplor\xC3\xA9", "Nebel \xC3\xBC""ber Unerforschtem", "Nebbia sull'inesplorato", "Niebla sobre lo inexplorado" } };
+    { "Fog over the unseen", "Brouillard sur l'inexplor\xC3\xA9", "Nebel \xC3\xBC""ber Unerforschtem", "Nebbia sull'inesplorato", "Niebla sobre lo inexplorado" },
+    { "Hide the windows", "Masquer l'interface", "Fenster ausblenden", "Nascondi l'interfaccia", "Ocultar la interfaz" } };
 static uint32_t row_rgb(int r) {
-    static const uint32_t C[R_N] = { 0xF2C94C, 0xE8875F, 0x9B7BD6, 0x6EB5E0, 0x5A4A3A, 0xD2A86E, 0xFFD54A, 0xB0773A, 0x8A93A6 };
+    static const uint32_t C[R_N] = { 0xF2C94C, 0xE8875F, 0x9B7BD6, 0x6EB5E0, 0x5A4A3A, 0xD2A86E, 0xFFD54A, 0xB0773A, 0x8A93A6, 0x8A93A6 };
     return C[r];
 }
 
@@ -1005,9 +1031,25 @@ static void draw_overlay(JournalCanvas* c, float u) {
             free(cxs);
         }
     }
+    if (g_worldmap_noui) {                                        /* the windows hidden: only a button to bring them back */
+        float bs = 46 * u, bx = g_pw - 20 * u - bs, by = 18 * u;
+        g_ui_bx = bx; g_ui_by = by; g_ui_bs = bs; g_pan_w = 0;
+        int sel = g_mouse_live && tx >= bx && tx <= bx + bs && ty >= by && ty <= by + bs;
+        panel(c, bx, by, bs, bs, u);
+        if (sel) journal_box(c, (int)(bx + 2 * u), (int)(by + 2 * u), (int)(bs - 4 * u), (int)(bs - 4 * u), 0xF2C94C, 0.18f);
+        float w = fmaxf(2, 3.2f * u), m = bx + bs / 2, n = by + bs / 2;   /* a chevron, to the left: the panel comes back */
+        tick_line(m + 6 * u, n - 10 * u, m - 5 * u, n, w, 0xF2C94C); tick_line(m - 5 * u, n, m + 6 * u, n + 10 * u, w, 0xF2C94C);
+        if (!g_mouse_live) {
+            float cx = g_pw / 2.0f, cy = g_ph / 2.0f, a = 9 * u, t = fmaxf(1, 1.6f * u);
+            journal_box(c, (int)(cx - a), (int)(cy - t / 2), (int)(a * 2), (int)t, 0xF4F0E6, 0.9f);
+            journal_box(c, (int)(cx - t / 2), (int)(cy - a), (int)t, (int)(a * 2), 0xF4F0E6, 0.9f);
+        }
+        memset(&g_hit, 0, sizeof g_hit);
+        return;
+    }
     /* the title's bar, top */
     static const char* const TITLE[NLANG] = { "World Map", "Carte du monde", "Weltkarte", "Mappa del mondo", "Mapa del mundo" };
-    float bh = 58 * u, tp = 28 * u;
+    float bh = 64 * u, tp = 32 * u;
     panel(c, 20 * u, 18 * u, g_pw - 40 * u, bh, u);
     float x = 44 * u;
     journal_text(c, (int)x, (int)(18 * u + (bh - tp * 1.15f) / 2), tp, 0xF4F0E6, TITLE[l]); x += journal_text_width(tp, TITLE[l]) + 18 * u;
@@ -1020,7 +1062,7 @@ static void draw_overlay(JournalCanvas* c, float u) {
     if (g_dest.on) {                                              /* (the destination, at the bar's right) */
         static const char* const DEST[NLANG] = { "Destination: ", "Destination : ", "Ziel: ", "Destinazione: ", "Destino: " };
         char b[160]; snprintf(b, sizeof b, "%s%s", DEST[l], dest_name(l));
-        float dp = 19 * u, dw = journal_text_width(dp, b);
+        float dp = 23 * u, dw = journal_text_width(dp, b);
         journal_text(c, (int)(g_pw - 44 * u - dw), (int)(18 * u + (bh - dp * 1.15f) / 2), dp, 0xF4F0E6, b);
     }
     /* the panel, right: what is shown; what can be gathered in the region */
@@ -1029,7 +1071,7 @@ static void draw_overlay(JournalCanvas* c, float u) {
     static const char* const NONE[NLANG] = { "Nothing to gather here.", "Rien \xC3\xA0 r\xC3\xA9""colter ici.", "Hier gibt es nichts zu sammeln.", "Niente da raccogliere qui.", "Nada que recoger aqu\xC3\xAD." };
     static const char* const READY[NLANG] = { "ready", "pr\xC3\xAAt", "bereit", "pronto", "listo" };
     static const char* const GONE[NLANG] = { "gathered", "r\xC3\xA9""colt\xC3\xA9", "gesammelt", "raccolto", "recogido" };
-    float pw = 380 * u, px0 = g_pw - 20 * u - pw, py0 = 18 * u + bh + 16 * u, rh = 34 * u;
+    float pw = 340 * u, px0 = g_pw - 20 * u - pw, py0 = 18 * u + bh + 16 * u, rh = 38 * u;
     int zl = zh ? zh : (g_mouse_live ? 0 : zone_at(g_vx, g_vy));
     int list[12], nl = 0;
     if (zl >= 1 && zl <= g_nzones && row_on(R_SPOTS)) {
@@ -1039,36 +1081,35 @@ static void draw_overlay(JournalCanvas* c, float u) {
             if (strstr(fs, f3)) list[nl++] = i;
         }
     }
-    float ph = 50 * u + R_N * rh + 20 * u + 44 * u + (nl ? nl * 30 * u : 30 * u) + 18 * u;
+    float ph = 56 * u + R_N * rh + 20 * u + 48 * u + (nl ? nl * 34 * u : 34 * u) + 18 * u;
     if (py0 + ph > g_ph - 80 * u) ph = g_ph - 80 * u - py0;
     panel(c, px0, py0, pw, ph, u);
     g_pan_x = px0; g_pan_y = py0; g_pan_w = pw;
     float y = py0 + 14 * u;
-    journal_text(c, (int)(px0 + 18 * u), (int)y, 20 * u, 0xF2C94C, SHOW[l]);
-    journal_box(c, (int)(px0 + 18 * u), (int)(y + 28 * u), (int)(journal_text_width(20 * u, SHOW[l])), (int)fmaxf(1, 2 * u), 0xF2C94C, 1);
-    y += 42 * u; g_row_y0 = y; g_row_h = rh;
+    journal_text(c, (int)(px0 + 18 * u), (int)y, 24 * u, 0xF2C94C, SHOW[l]);
+    journal_box(c, (int)(px0 + 18 * u), (int)(y + 32 * u), (int)(journal_text_width(24 * u, SHOW[l])), (int)fmaxf(1, 2 * u), 0xF2C94C, 1);
+    y += 48 * u; g_row_y0 = y; g_row_h = rh;
     for (int r = 0; r < R_N; r++, y += rh) {
         int sel = r == g_focus || r == pr, on = row_on(r);
         if (sel) journal_box(c, (int)(px0 + 8 * u), (int)y, (int)(pw - 16 * u), (int)rh, 0xF2C94C, 0.14f);
-        disc(px0 + 26 * u, y + rh / 2, 6.5f * u, 0xF4F0E6, 1); disc(px0 + 26 * u, y + rh / 2, 5 * u, row_rgb(r), 1);
-        journal_text(c, (int)(px0 + 42 * u), (int)(y + rh / 2 - 10 * u), 16 * u, sel ? 0xF2C94C : 0xE8E8E8, ROWNAME[r][l]);
-        float sx = px0 + pw - 62 * u, sw = 40 * u, sh = 20 * u, sy = y + (rh - sh) / 2;   /* the switch */
-        disc(sx + sh / 2, sy + sh / 2, sh / 2, on ? 0xD9A83A : 0x4A4D55, 1); disc(sx + sw - sh / 2, sy + sh / 2, sh / 2, on ? 0xD9A83A : 0x4A4D55, 1);
-        journal_box(c, (int)(sx + sh / 2), (int)sy, (int)(sw - sh), (int)sh, on ? 0xD9A83A : 0x4A4D55, 1);
-        disc(on ? sx + sw - sh / 2 : sx + sh / 2, sy + sh / 2, sh / 2 - 2.5f * u, 0xFFFFFF, 1);
+        if (r >= R_GROTTOS) journal_box(c, (int)(px0 + 14 * u), (int)y, (int)(pw - 28 * u), (int)fmaxf(1, u), 0xB8B8B8, 0.35f);   /* (the map's own options, apart) */
+        float cs = 24 * u;
+        check_box(c, px0 + 18 * u, y + (rh - cs) / 2, cs, on, sel, u);
+        if (r < R_GROTTOS) { disc(px0 + 60 * u, y + rh / 2, 7 * u, 0xF4F0E6, 1); disc(px0 + 60 * u, y + rh / 2, 5.5f * u, row_rgb(r), 1); }
+        journal_text(c, (int)(px0 + (r < R_GROTTOS ? 76 : 54) * u), (int)(y + rh / 2 - 13 * u), 21 * u, sel ? 0xF2C94C : 0xE8E8E8, ROWNAME[r][l]);
     }
     y += 14 * u;
     if (y + 40 * u < py0 + ph) {
-        journal_text(c, (int)(px0 + 18 * u), (int)y, 19 * u, 0xF4F0E6, HARV[l]); y += 34 * u;
-        if (!nl) journal_text(c, (int)(px0 + 18 * u), (int)y, 15 * u, 0x9A9A9A, NONE[l]);
-        for (int k = 0; k < nl && y + 28 * u < py0 + ph; k++, y += 30 * u) {
+        journal_text(c, (int)(px0 + 18 * u), (int)y, 22 * u, 0xF4F0E6, HARV[l]); y += 38 * u;
+        if (!nl) journal_text(c, (int)(px0 + 18 * u), (int)y, 19 * u, 0x9A9A9A, NONE[l]);
+        for (int k = 0; k < nl && y + 30 * u < py0 + ph; k++, y += 34 * u) {
             Spot* s = &g_spots[list[k]]; int known, m = spot_mask(list[k], &known);
             const Pic* ic = icon(s->item);
-            if (ic) blit(ic, px0 + 18 * u, y, 24 * u, 24 * u, 1);
+            if (ic) blit(ic, px0 + 18 * u, y, 28 * u, 28 * u, 1);
             const char* nm = s->name[l][0] ? s->name[l] : s->name[0];
-            journal_text(c, (int)(px0 + 50 * u), (int)(y + 2 * u), 15 * u, m ? 0xE8E8E8 : 0x8A8A8A, nm);
+            journal_text(c, (int)(px0 + 54 * u), (int)(y + 2 * u), 19 * u, m ? 0xE8E8E8 : 0x8A8A8A, nm);
             const char* st = !known ? "?" : m ? READY[l] : GONE[l];
-            journal_text(c, (int)(px0 + pw - 18 * u - journal_text_width(14 * u, st)), (int)(y + 3 * u), 14 * u, !known ? 0x9A9A9A : m ? 0xF2C94C : 0x8A8A8A, st);
+            journal_text(c, (int)(px0 + pw - 18 * u - journal_text_width(17 * u, st)), (int)(y + 4 * u), 17 * u, !known ? 0x9A9A9A : m ? 0xF2C94C : 0x8A8A8A, st);
         }
     }
     /* the keys, bottom: the player's own (keybar.c's picture), the mouse's at the right */
@@ -1077,7 +1118,7 @@ static void draw_overlay(JournalCanvas* c, float u) {
         "Maus: Klick auf eine Region zum Vergr\xC3\xB6\xC3\x9F""ern, Rechtsklick zur\xC3\xBC""ck, Mausrad zum Zoomen",
         "Mouse: clic su una zona per ingrandirla, clic destro per tornare, rotella per lo zoom",
         "Rat\xC3\xB3n: clic en una zona para ampliarla, clic derecho para volver, rueda para el zoom" };
-    float kb = 52 * u, ky = g_ph - 18 * u - kb, gx = 36 * u;
+    float kb = 56 * u, ky = g_ph - 18 * u - kb, gx = 36 * u;
     panel(c, 20 * u, ky, g_pw - 40 * u, kb, u);
     if (g_kb && g_kbw > 0 && g_kbh > 0) {
         int X0 = (int)gx, Y0 = (int)(ky + (kb - g_kbh) / 2);
@@ -1093,7 +1134,7 @@ static void draw_overlay(JournalCanvas* c, float u) {
         gx += g_kbw + 30 * u;
     }
     if (!g_keys_pad) {
-        float mp = 14 * u, mw = journal_text_width(mp, MOUSE[l]);
+        float mp = 17 * u, mw = journal_text_width(mp, MOUSE[l]);
         if (gx + mw < g_pw - 40 * u) journal_text(c, (int)(g_pw - 40 * u - mw), (int)(ky + (kb - mp * 1.15f) / 2), mp, 0xB8B8B8, MOUSE[l]);
     }
     /* the cursor's middle, when not the mouse (a stick, keys) */
@@ -1134,17 +1175,17 @@ static void draw_overlay(JournalCanvas* c, float u) {
     } else if (g_hit.what == 5) { snprintf(t1, sizeof t1, "%s", TMF[l]); snprintf(t2, sizeof t2, "%s", zone_name(zone_at(g_tm_x, g_tm_y), l)); }
     else if (g_hit.what == 6) { snprintf(t1, sizeof t1, "%s", TMZ[l]); snprintf(t2, sizeof t2, "%s", TMZ2[l]); }
     else { Grotto* g = &g_grottos[g_hit.i]; snprintf(t1, sizeof t1, GROT[l], g->id); snprintf(t2, sizeof t2, "%s", zone_name(zone_at((float)g->x, (float)g->y), l)); }
-    float p1 = 20 * u, p2 = 16 * u, pad = 14 * u;
+    float p1 = 24 * u, p2 = 19 * u, pad = 16 * u;
     float tw = fmaxf(journal_text_width(p1, t1), journal_text_width(p2, t2));
-    float bw = tw + pad * 2 + (pic ? pics + pad : 0), bh2 = fmaxf(64 * u, pic ? pics + pad * 2 : 0);
+    float bw = tw + pad * 2 + (pic ? pics + pad : 0), bh2 = fmaxf(76 * u, pic ? pics + pad * 2 : 0);
     float bx = g_hit.x + 22 * u, by = g_hit.y - bh2 / 2;
     if (bx + bw > g_pan_x - 10 * u) bx = g_hit.x - 22 * u - bw;
     if (by < 90 * u) by = 90 * u; if (by + bh2 > g_ph - 80 * u) by = g_ph - 80 * u - bh2;
     panel(c, bx, by, bw, bh2, u);
     x = bx + pad;
     if (pic) { blit(pic, x, by + (bh2 - pics) / 2, pics, pics, 1); x += pics + pad; }
-    journal_text(c, (int)x, (int)(by + bh2 / 2 - 26 * u), p1, 0xF2C94C, t1);
-    journal_text(c, (int)x, (int)(by + bh2 / 2 + 4 * u), p2, 0xD8D8D8, t2);
+    journal_text(c, (int)x, (int)(by + bh2 / 2 - 30 * u), p1, 0xF2C94C, t1);
+    journal_text(c, (int)x, (int)(by + bh2 / 2 + 5 * u), p2, 0xD8D8D8, t2);
 }
 
 static uint8_t* g_base; static size_t g_base_n;

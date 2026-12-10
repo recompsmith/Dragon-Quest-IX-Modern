@@ -3966,7 +3966,8 @@ static void settings_load(void) {
         else if (!strcmp(key, "mute")) g_mute = atoi(val) != 0;
         else if (!strcmp(key, "widescreen_battle_hud")) g_hud = atoi(val) != 0;
         else if (!strcmp(key, "map_markers")) g_mapmarks = atoi(val) != 0;
-        else if (!strcmp(key, "worldmap_fog")) g_worldmap_fog = atoi(val) != 0;
+        else if (!strcmp(key, "worldmap_fog_on")) g_worldmap_fog = atoi(val) != 0;   /* (worldmap_fog, off then by default, no longer read: on now) */
+        else if (!strcmp(key, "worldmap_hide_ui")) g_worldmap_noui = atoi(val) != 0;
         else if (!strcmp(key, "worldmap_grottos")) g_worldmap_grottos = atoi(val) != 0;
         else if (!strcmp(key, "worldmap_show")) g_worldmap_show = atoi(val) & 0x7F;
         else if (!strcmp(key, "npc_3d")) g_npc3d = atoi(val) != 0;
@@ -4094,7 +4095,7 @@ static void settings_save(void) {
     fprintf(f, "# the map: the chests, pots and barrels of the place marked (the mouse over one: what is in it): 0 or 1\n");
     fprintf(f, "map_markers = %d\n", g_mapmarks);
     fprintf(f, "# the world map (M): the parts not seen yet under a fog; the treasure maps' grottos shown: 0 or 1\n");
-    fprintf(f, "worldmap_fog = %d\nworldmap_grottos = %d\n", g_worldmap_fog, g_worldmap_grottos);
+    fprintf(f, "worldmap_fog_on = %d\nworldmap_grottos = %d\nworldmap_hide_ui = %d\n", g_worldmap_fog, g_worldmap_grottos, g_worldmap_noui);
     fprintf(f, "# the world map's panel: the places' kinds and the gathering spots shown (bits: towns 1, castles 2, dungeons 4, places 8, caves 16, houses 32, spots 64)\nworldmap_show = %d\n", g_worldmap_show);
     fprintf(f, "# enhanced: townspeople as 3D models where the npc3d folder has one (tools/npc3d.py): 0 or 1\n");
     fprintf(f, "npc_3d = %d\n", g_npc3d);
@@ -10162,8 +10163,10 @@ static int worldmap_event(const SDL_Event* e) {
         if (g_cap_action >= 0) return 0;
         SDL_Scancode k = e->key.scancode;
         int a = controls_key_action(k, e->key.mod);
+        if (a < 0)                                                /* (that one only knows the shortcuts: the DS's buttons too here, A, B, X, Y, L, R...) */
+            for (int d = 0; d < CA_N_DS && a < 0; d++) for (int s = 0; s < 2; s++) if (g_ctl_key[d][s] && (g_ctl_key[d][s] & 0xFFFF) == (int)k) { a = d; break; }
         g_hint_pad = 0;
-        {   static int logged; if (logged++ < 40) fprintf(stderr, "worldmap: key %s (%d), action %d\n", SDL_GetScancodeName(k), (int)k, a); }   /* (a report says which keys reached it) */
+        {   static int logged; if (logged++ < 40) fprintf(stderr, "worldmap: key %s (%d)%s, action %d\n", SDL_GetScancodeName(k), (int)k, e->key.repeat ? " held" : "", a); }   /* (a report says which keys reached it) */
         if (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_KP_PLUS || a == CA_R) worldmap_input(WM_ZOOM_IN);
         else if (k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_KP_MINUS || a == CA_L) worldmap_input(WM_ZOOM_OUT);
         else if ((k == SDL_SCANCODE_UP || a == CA_UP) && worldmap_input(WM_UP)) {}
@@ -10226,7 +10229,7 @@ static void worldmap_keys(int h) {
     static const char* const MOVE[5] = { "Move", "D\xC3\xA9placer", "Bewegen", "Muovi", "Mover" };
     static const char* const ZOOM[5] = { "Zoom", "Zoom", "Zoom", "Zoom", "Zoom" };
     static const char* const CHOOSE[5] = { "Choose", "Choisir", "W\xC3\xA4hlen", "Scegli", "Elegir" };
-    static const char* const FILT[5] = { "Filters", "Filtres", "Filter", "Filtri", "Filtros" };
+    static const char* const FILT[5] = { "Show", "Afficher", "Anzeigen", "Mostra", "Mostrar" };   /* (the panel's rows, by keys) */
     static const char* const HERO[5] = { "Hero", "H\xC3\xA9ros", "Held", "Eroe", "H\xC3\xA9roe" };
     static const char* const BACK[5] = { "Back", "Retour", "Zur\xC3\xBC""ck", "Indietro", "Volver" };
     static const char* const CLOSE[5] = { "Close", "Fermer", "Schlie\xC3\x9F""en", "Chiudi", "Cerrar" };
