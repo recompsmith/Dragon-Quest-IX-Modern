@@ -236,7 +236,7 @@ def col2(F):
 # ---------------------------------------------------------------- the sea
 def paint(col, land):
     """the sea around the land: deep far out, shallow and foamy along the coast,
-    ripples, the land's soft shadow (float32, in place: the map is big)"""
+    the land's soft shadow (float32, in place: the map is big); no ripples (Tsu: not nice)"""
     f32 = np.float32
     small = land[::2, ::2]
     dist = U.nearest(small)[0].astype(f32); dist = np.repeat(np.repeat(dist, 2, 0), 2, 1)[:H, :W] * f32(2 / 8.0)
@@ -246,18 +246,14 @@ def paint(col, land):
         g -= g.mean(); g /= g.std() + 1e-9; return g
     n = octave(64, 1.2); n *= 0.6; n += 0.3 * octave(16, 1.0); n += 0.1 * octave(4, 1.0)
     yy = np.arange(H, dtype=f32)[:, None]; xx = np.arange(W, dtype=f32)[None, :]
-    rip = octave(32, 1.5); rip *= 6; rip += yy * f32(0.9); rip += xx * f32(0.18); rip /= f32(3.2); np.sin(rip, out=rip)
-    o24 = octave(24, 1.2); o24 -= 0.3; np.clip(o24, 0, None, out=o24); rip *= o24; del o24
-    np.clip(rip, 0, None, out=rip); rip *= np.clip(dist / 3 - 0.5, 0, 1)
     t = np.clip(dist / 40, 0, 1); a = np.clip(dist / 6, 0, 1)
-    rip *= 1 - 0.6 * t
     vg = np.clip(np.minimum(np.minimum(xx, W - 1 - xx) / W, np.minimum(yy, H - 1 - yy) / H) * 6, 0, 1); vg *= 0.18; vg += 0.82
     sh = np.zeros((H, W), f32); sh[10:, 6:] = land[:-10, :-6]; sh = U.blur(sh, 6); sh *= -0.35; sh += 1
     foam = (dist > 0) & (dist < 1.0)
     deep, mid, shal = (22, 58, 96), (36, 98, 140), (82, 170, 190)
     for c in range(3):
         oc = shal[c] * (1 - a) + mid[c] * a * (1 - t) + deep[c] * t
-        oc += n * (3, 5, 7)[c]; oc += rip * (10, 16, 18)[c]; oc *= vg
+        oc += n * (3, 5, 7)[c]; oc *= vg
         oc[foam] = oc[foam] * 0.45 + (235, 245, 245)[c] * 0.55
         oc *= sh
         col[..., c] = np.where(land, col[..., c], oc)
