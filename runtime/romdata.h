@@ -59,3 +59,14 @@ int romdata_monster_stats(int entry, int* exp, int* gold, uint16_t* common, uint
 
 /* how romdata_item_icon makes an icon bigger (gl_xbr with OpenGL); NULL: its pixels as they are */
 extern void (*g_romdata_upscale)(const uint8_t* src, int w, int h, int f, uint8_t* dst);
+
+/* The accolades (Records): their numbers in the game's order; one's name (a woman's if
+ * female), kind (0 deeds, 1 the story's end, 2 grottoes and jobs, 6 a job renewed, 7 a
+ * skill) and rank; its text, `who` given it */
+int romdata_titles(int* ids, int max);
+int romdata_title(int id, int female, char* name, size_t cap, int* cat, int* rank);
+int romdata_title_desc(int id, const char* who, int female, char* out, size_t cap);
+/* The quests: the one numbered num's place in the game's own lists (-1 none); its texts
+ * (1 its name, 2 short, 3 long, 4..10 as it goes on, 11 once done, 12 where to find it) */
+int romdata_quest_idx(int num);
+int romdata_quest_text(int num, int field, int female, char* out, size_t cap);
