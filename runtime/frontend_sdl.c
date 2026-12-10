@@ -11257,11 +11257,14 @@ void frontend_frame(void) {
         if (g_battle_turn_only && gone < 8) battle = 0;
     }
     int speed = battle && g_battle_speed > 1 && !g_fast && !session_requested() ? g_battle_speed : 1;   /* Modern > Battle speed */
-    if (g_reload_pace && !g_fast && !session_requested() && speed < 4) speed = 4;   /* (Attributes' reload: as faster battles, its sound kept) */
-    {   /* the Registres' game under our page on its way: 4 times faster, its ARM7 (the music) held 3 frames in 4, so the music goes on at its own pace, whole */
+    {   /* the game running ahead where it doesn't show (into or out of Attributes or Sandy's page,
+         * reloading behind the field shown meanwhile; the Registres' game under our page on its way):
+         * 4 times faster, its ARM7 (the music) held 3 frames in 4, so the music goes on at its own pace, whole */
         static int off = -1; if (off < 0) off = getenv("DQIX_REG_NOTURBO") != NULL;   /* (tests) */
         static int test = -1; if (test < 0) test = getenv("DQIX_TEST_REGHOLD") != NULL;   /* (tests: held 3 frames in 4, whatever the clock) */
-        int ahead = !off && speed == 1 && (!g_fast || test) && !session_requested() && !battle && reg_busy();
+        static int nore = -1; if (nore < 0) nore = getenv("DQIX_RELOAD_NOHOLD") != NULL;   /* (tests: the reload as before, its sound in grains) */
+        if (nore && g_reload_pace && !g_fast && !session_requested() && speed < 4) speed = 4;
+        int ahead = !off && speed == 1 && (!g_fast || test) && !session_requested() && !battle && (reg_busy() || (g_reload_pace && !nore));
         static int was; static uint64_t t0, n7;
         if (ahead && !was) { t0 = now; n7 = 0; }
         was = ahead;
