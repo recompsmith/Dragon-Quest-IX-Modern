@@ -965,6 +965,7 @@ static int g_split;                                             /* gl_set_split(
 static GLuint only2d_fbo, only2d_tex;                           /* the 3D screen's 2D alone (gl_set_split()), as final_tex */
 #define DLG_BOXES 4
 static float g_dlg_boxes[DLG_BOXES][4]; static int g_ndlg;      /* the modern windows' lines: each panel of the 3D screen */
+static int g_dlg_side;                                          /* ...the widescreen side of the frame they were taken from (their columns) */
 static float g_dlg_box[4];                                      /* gl_dialog_box() */
 static float g_half_w = 128.0f;                                /* the frame being drawn: half its width (DS pixels) */
 
@@ -2033,7 +2034,7 @@ static void gl_render_(const Frame3D* f) {
         g_batches[nb++] = b;
     }
     memcpy(g_dlg_box, dlg, sizeof dlg);
-    memcpy(g_dlg_boxes, boxes, sizeof boxes); g_ndlg = ndlg;
+    memcpy(g_dlg_boxes, boxes, sizeof boxes); g_ndlg = ndlg; g_dlg_side = side;
 
     int target = g_fb_latest < 0 ? 0 : (g_fb_latest ^ 1);
     if (target == g_fb_shown) target ^= 1;
@@ -2544,8 +2545,8 @@ void gl_compose(int a_on_top, int lcd_on) {
         if (eng == 0 && has3d && g_winstyle == 2 && !g_dlg_outline) {
             float r[DLG_BOXES][4];
             for (int k = 0; k < g_ndlg; k++) {                       /* (the boxes: in the widened 3D's columns) */
-                r[k][0] = g_dlg_boxes[k][0] - (float)g_wside; r[k][1] = g_dlg_boxes[k][1];
-                r[k][2] = g_dlg_boxes[k][2] - (float)g_wside; r[k][3] = g_dlg_boxes[k][3];
+                r[k][0] = g_dlg_boxes[k][0] - (float)g_dlg_side; r[k][1] = g_dlg_boxes[k][1];
+                r[k][2] = g_dlg_boxes[k][2] - (float)g_dlg_side; r[k][3] = g_dlg_boxes[k][3];
             }
             if (g_ndlg) p_glUniform4fv(loc_dlg, g_ndlg, &r[0][0]);
             p_glUniform1i(loc_ndlg, g_ndlg);
@@ -3017,6 +3018,10 @@ int gl_dialog_boxes(int r[][4], int max) {
     for (int k = 0; k < g_ndlg && n < max; k++) {
         if (g_dlg_boxes[k][2] <= g_dlg_boxes[k][0] || g_dlg_boxes[k][3] <= g_dlg_boxes[k][1]) continue;
         for (int i = 0; i < 4; i++) r[n][i] = (int)lroundf(g_dlg_boxes[k][i]);
+        r[n][0] -= g_dlg_side; r[n][2] -= g_dlg_side;            /* (on the DS's screen: the side of the frame they came from, not the one shown now) */
+        if (r[n][0] < 0) r[n][0] = 0;
+        if (r[n][2] > 256) r[n][2] = 256;
+        if (r[n][2] <= r[n][0]) continue;
         n++;
     }
     return n;
