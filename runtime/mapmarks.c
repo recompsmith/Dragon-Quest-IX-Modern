@@ -2961,3 +2961,129 @@ uint16_t romdata_item_key(const char* name) {                   /* an item by it
     }
     return npre == 1 ? pre : 0;
 }
+
+/* ---------------------------------------------------------------- the accolades, the quests' texts (Records) */
+/* A text's <IF_ADDRESSEE_MALE>a<ELSE_ADDRESSEE_NOT_MALE>b<ENDIF_ADDRESSEE_MALE> (and the
+ * HERO_ ones) as the one for the hero's sex, <ADDRESSEE> as `who`, <val_n> left out; then
+ * as UTF-8 (clean_name) */
+static void text_for(const char* s, int female, const char* who, char* out, size_t cap) {
+    char raw[1400]; size_t o = 0; int skip = 0;
+    while (*s && o + 2 < sizeof raw) {
+        if (*s == '<') {
+            const char* e = strchr(s, '>');
+            if (e) {
+                size_t l = (size_t)(e - s + 1);
+                if (!strncmp(s, "<IF_", 4)) { skip = female; s = e + 1; continue; }
+                if (!strncmp(s, "<ELSE_", 6)) { skip = !female; s = e + 1; continue; }
+                if (!strncmp(s, "<ENDIF_", 7)) { skip = 0; s = e + 1; continue; }
+                if (skip) { s = e + 1; continue; }
+                if (!strncmp(s, "<ADDRESSEE>", l) || !strncmp(s, "<HERO>", l)) { for (const char* w = who ? who : ""; *w && o + 2 < sizeof raw; w++) raw[o++] = *w; s = e + 1; continue; }
+                if (!strncmp(s, "<val_", 5)) { s = e + 1; continue; }
+                while (s <= e && o + 2 < sizeof raw) raw[o++] = *s++;
+                continue;
+            }
+        }
+        if (!skip) raw[o++] = *s;
+        s++;
+    }
+    raw[o] = 0;
+    clean_name(raw, out, cap);
+}
+/* data/bin/ttldata.gp2, ttldata_<language>.bin (tag 0x67: the accolade's number, two sort
+ * keys, its kind (0 deeds, 1 the story's end, 2 grottoes and jobs' top level, 6 a job
+ * renewed most, 7 a skill's certificates), its rank, its text) and ttlname.gp2,
+ * ttlname_<language>.bin (tag 0x67: its number, its name, the name for a woman) */
+typedef struct { uint16_t id; uint8_t cat, rank; char name[2][48]; char* text; } Title;
+static Title* g_ttl; static int g_nttl = -1, g_ttl_lg = -2;
+static void load_titles(void) {
+    if (g_ttl_lg == g_fw_language && g_nttl >= 0) return;
+    g_ttl_lg = g_fw_language;
+    for (int i = 0; i < g_nttl; i++) free(g_ttl[i].text);
+    free(g_ttl); g_ttl = NULL; g_nttl = 0;
+    for (int f = 0; f < 2; f++) {
+        uint32_t n = 0, sz = 0; char name[40];
+        const uint8_t* pack = rom_file(f ? "data/bin/ttlname.gp2" : "data/bin/ttldata.gp2", &n);
+        snprintf(name, sizeof name, "%s_%s.bin", f ? "ttlname" : "ttldata", LANG_SUFFIX[lang_index()]);
+        uint8_t* b = pack ? gpc_file(pack, n, name, &sz) : NULL;
+        if (!b && pack) { snprintf(name, sizeof name, "%s_en.bin", f ? "ttlname" : "ttldata"); b = gpc_file(pack, n, name, &sz); }
+        if (!b || sz < 16) { free(b); continue; }
+        uint32_t end = le32(b + 4), p = 16; if (end > sz) end = sz;
+        Rec r;
+        if (!f) g_ttl = calloc(512, sizeof *g_ttl);
+        while (g_ttl && rec_next(b, end, &p, &r)) {
+            if (r.tag != 0x67) continue;
+            if (!f && r.n >= 6 && r.type[5] == 0 && g_nttl < 512 && r.v[5] < sz - end) {
+                Title* t = &g_ttl[g_nttl++]; t->id = (uint16_t)r.v[0]; t->cat = (uint8_t)r.v[3]; t->rank = (uint8_t)r.v[4];
+                const char* s = (const char*)b + end + r.v[5]; size_t l = slen(s, sz - end - r.v[5]);
+                t->text = malloc(l + 1); if (t->text) { memcpy(t->text, s, l); t->text[l] = 0; }
+            } else if (f && r.n >= 3) {
+                for (int i = 0; i < g_nttl; i++) {
+                    if (g_ttl[i].id != r.v[0]) continue;
+                    for (int k = 0; k < 2; k++) if (r.type[1 + k] == 0 && r.v[1 + k] < sz - end) {
+                        const char* s = (const char*)b + end + r.v[1 + k]; char raw[96];
+                        snprintf(raw, sizeof raw, "%.*s", (int)slen(s, sz - end - r.v[1 + k]), s); clean_name(raw, g_ttl[i].name[k], sizeof g_ttl[i].name[k]);
+                    }
+                    break;
+                }
+            }
+        }
+        free(b);
+    }
+}
+int romdata_titles(int* ids, int max) {
+    load_titles();
+    int n = 0;
+    for (int i = 0; i < g_nttl && n < max; i++) ids[n++] = g_ttl[i].id;
+    return n;
+}
+int romdata_title(int id, int female, char* name, size_t cap, int* cat, int* rank) {
+    load_titles();
+    for (int i = 0; i < g_nttl; i++) {
+        if (g_ttl[i].id != id) continue;
+        if (cat) *cat = g_ttl[i].cat;
+        if (rank) *rank = g_ttl[i].rank;
+        if (name && cap) snprintf(name, cap, "%s", g_ttl[i].name[female && g_ttl[i].name[1][0] ? 1 : 0]);
+        return 1;
+    }
+    return 0;
+}
+int romdata_title_desc(int id, const char* who, int female, char* out, size_t cap) {
+    load_titles();
+    if (!cap) return 0;
+    out[0] = 0;
+    for (int i = 0; i < g_nttl; i++) if (g_ttl[i].id == id && g_ttl[i].text) { text_for(g_ttl[i].text, female, who, out, cap); break; }
+    return out[0] != 0;
+}
+/* The quests: the one numbered num's place in the game's lists (its state's nibble, its
+ * "done" bit), -1 none; its texts (questmsg_<language>.bin, tag 0x67: 1 its name, 2 short,
+ * 3 long, 4..10 as it goes on, 11 once done, 12 where to find it) */
+int romdata_quest_idx(int num) {
+    load_quests();
+    for (int q = 0; q < QUESTS; q++) if (g_quest[q].num == num && num) return q;
+    return -1;
+}
+int romdata_quest_text(int num, int field, int female, char* out, size_t cap) {
+    static uint8_t* b; static uint32_t sz, end; static int lg = -2;
+    if (!cap) return 0;
+    out[0] = 0;
+    if (lg != g_fw_language) {
+        lg = g_fw_language; free(b); b = NULL; sz = end = 0;
+        uint32_t n = 0; char fname[32];
+        const uint8_t* pack = rom_file("data/scenario/questmsg.gp2", &n);
+        snprintf(fname, sizeof fname, "questmsg_%s.bin", LANG_SUFFIX[lang_index()]);
+        if (pack) { b = gpc_file(pack, n, fname, &sz); if (!b) b = gpc_file(pack, n, "questmsg_en.bin", &sz); }
+        if (b && sz >= 16) { end = le32(b + 4); if (end > sz) end = sz; }
+    }
+    if (!b || sz < 16 || field < 1 || field >= REC_MAX) return 0;
+    uint32_t p = 16; Rec r;
+    while (rec_next(b, end, &p, &r)) {
+        if (r.tag != 0x67 || (int)r.v[0] != num || num <= 0) continue;
+        if (field >= r.n || r.type[field] != 0 || r.v[field] >= sz - end) return 0;
+        const char* s = (const char*)b + end + r.v[field];
+        char raw[1400]; snprintf(raw, sizeof raw, "%.*s", (int)slen(s, sz - end - r.v[field]), s);
+        for (char* c = raw; (c = strstr(c, "\\n")); ) { c[0] = ' '; memmove(c + 1, c + 2, strlen(c + 2) + 1); }   /* (its line breaks: the page wraps it) */
+        text_for(raw, female, NULL, out, cap);
+        return out[0] != 0;
+    }
+    return 0;
+}

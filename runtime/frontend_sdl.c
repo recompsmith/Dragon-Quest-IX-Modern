@@ -4648,7 +4648,7 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
             for (int i = 0; i < 6; i++) { const float* r = g_rsp.row[i]; if (lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) row = i; }
         }
         if (row < 0) return 0;
-        if (!clamp && row <= 3) { g_rs_sel = row; g_rsp.touch_at = g_frame; }   /* (the button touched opens its menu, the hand where it was: reg_screen() goes by this one) */
+        if (!clamp && row <= 5) { g_rs_sel = row; g_rsp.touch_at = g_frame; }   /* (the button touched opens its menu, the hand where it was: reg_screen() goes by this one) */
         *tx = 84; *ty = 16 + 16 * row;                                /* (its middle: the game's buttons at y 9 + 16 i, 14 high) */
         return 1;
     }
@@ -7762,12 +7762,46 @@ static int rs_said(char lines[4][200]) {
 #define REG_MATE_KEYS 0x020F58CCu                                 /* a companion's things (8 keys; the first's here, the others' 0x964 lower each) */
 #define REG_MON_DATA  0x020FA9C8u                                 /* the monsters' records: a u32 each by data number - 1 (defeats bits 0..9, drops got 11..17, rare 18..24) */
 #define REG_ALCH_LIST 0x020FAE9Cu                                 /* the Alchimanach: u16 each, its recipe's number << 2 | 1 known | 2 made; 0 the end */
-enum { RG_NONE, RG_MON = 1, RG_WARD = 2, RG_ITEMS = 3, RG_ALCH = 4 };
+#define REG_TITLE_BITS 0x020FA8DCu                                /* the accolades given: a bit each, by its number */
+#define REG_TITLE_WORN 0x020FA936u                                /* the accolade the hero shows (u16, its number) */
+#define REG_QUEST_NIB  0x02108B10u                                /* the quests: a nibble each (by its place in the game's list, romdata_quest_idx): bits 0-1 0 none, 1 offered, 2 under way, 3 done */
+#define REG_QUEST_DONE 0x0210949Cu                                /* ...done at least once: a bit each (as many as the records' "Quests completed") */
+#define REG_HERO_NAME  0x020F54B4u                                /* the hero's name */
+enum { RG_NONE, RG_MON = 1, RG_WARD = 2, RG_ITEMS = 3, RG_ALCH = 4, RG_TITLE = 5, RG_QUEST = 6 };
 enum { REG_MAXK = 300, REG_ICON = 128 };
-static int reg_cols(int kind) { return kind == RG_WARD ? 6 : 5; }
-static int reg_rows(int kind) { return kind == RG_WARD ? 8 : 6; }
-static float reg_cell(int kind) { return kind == RG_WARD ? 88 : 104; }
-static int reg_ncat(int kind) { return kind == RG_MON ? 14 : kind == RG_ALCH ? 4 : kind == RG_ITEMS ? 6 : 8; }
+static int reg_cols(int kind) { return kind == RG_WARD ? 6 : kind >= RG_TITLE ? 1 : 5; }
+static int reg_rows(int kind) { return kind == RG_WARD ? 8 : kind >= RG_TITLE ? 13 : 6; }
+static float reg_cell(int kind) { return kind == RG_WARD ? 88 : kind >= RG_TITLE ? 58 : 104; }
+static int reg_ncat(int kind) { return kind == RG_MON ? 14 : kind == RG_ALCH ? 4 : kind == RG_ITEMS ? 6 : kind == RG_TITLE ? 7 : kind == RG_QUEST ? 9 : 8; }
+static float reg_krh(int kind) { return kind == RG_MON ? 54 : kind == RG_WARD || kind == RG_QUEST ? 84 : 100; }   /* (a kind's row, left) */
+/* The accolades (Records > Accolades), our page: their kinds (left: the story's end, grottoes,
+ * deeds, jobs, weapons, skills, dress), each kind's accolades (middle), the one chosen on its
+ * gold plate, its words (right). The quests (Records > Quest list): by twenty (left; the
+ * bonus ones from 121), their names and how far along each is (middle), the one chosen:
+ * its words as far as it went, where to find it (right). */
+static int reg_title_kind(int id, int cat) {
+    if (cat == 1) return 0;                                       /* (the story's end) */
+    if ((cat == 2 && id <= 10) || (cat == 0 && id >= 11 && id <= 15)) return 1;   /* (grottoes) */
+    if (cat == 2 || cat == 6) return 3;                           /* (a job at its top level, renewed most) */
+    if (cat == 7) { int sk = (id - 121) / 10; return (0x4B1D6Fu >> sk) & 1 ? 4 : 5; }   /* (a skill's certificates: a weapon's, else the job's own) */
+    if (cat == 0 && ((id >= 113 && id <= 120) || id >= 381)) return 6;   /* (dress) */
+    return 2;                                                     /* (deeds) */
+}
+static int reg_title_got(int id) { return id > 0 && id < 512 && (g_main_ram[(REG_TITLE_BITS + (uint32_t)(id >> 3)) & (MAIN_RAM_SIZE - 1)] >> (id & 7)) & 1; }
+static int reg_title_worn(void) { uint16_t w; memcpy(&w, &g_main_ram[REG_TITLE_WORN & (MAIN_RAM_SIZE - 1)], 2); return w; }
+#define REG_HERO_SEX   0x020F5914u                                /* the hero's: bit 0 a woman (its record +0x49C, as the game's texts read it: func_020685b4) */
+static int reg_hero_female(void) { return g_main_ram[REG_HERO_SEX & (MAIN_RAM_SIZE - 1)] & 1; }
+static void reg_hero_name(char* out, size_t cap) {
+    char raw[16]; memcpy(raw, &g_main_ram[REG_HERO_NAME & (MAIN_RAM_SIZE - 1)], 15); raw[15] = 0;
+    snprintf(out, cap, "%s", raw);
+}
+static int reg_quest(int num) {                                   /* 0 not met yet, 1 offered, 2 under way, 3 done */
+    int q = romdata_quest_idx(num); if (q < 0) return 0;
+    int nib = (g_main_ram[(REG_QUEST_NIB + (uint32_t)(q >> 1)) & (MAIN_RAM_SIZE - 1)] >> (q & 1 ? 4 : 0)) & 3;
+    int done = (g_main_ram[(REG_QUEST_DONE + (uint32_t)(q >> 3)) & (MAIN_RAM_SIZE - 1)] >> (q & 7)) & 1;
+    return nib == 2 ? 2 : done || nib == 3 ? 3 : nib == 1 ? 1 : 0;
+}
+static int reg_quest_done_once(int num) { int q = romdata_quest_idx(num); return q >= 0 && (g_main_ram[(REG_QUEST_DONE + (uint32_t)(q >> 3)) & (MAIN_RAM_SIZE - 1)] >> (q & 7)) & 1; }
 static int reg_defeats(int data, int* got, int* rare) {          /* a monster's defeats (and its drops got) */
     uint32_t w = 0; if (data >= 1 && data < 512) memcpy(&w, &g_main_ram[(REG_MON_DATA + 4 * (uint32_t)(data - 1)) & (MAIN_RAM_SIZE - 1)], 4);
     if (got) *got = (int)((w >> 11) & 0x7F);
@@ -7808,13 +7842,25 @@ static int reg_item_found(uint16_t key, int page) {              /* an item seen
     return b >= 0 && b < 1024 && (g_main_ram[(at + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
 }
 static int reg_found(uint16_t key) {
+    if (g_reg.kind == RG_TITLE) return reg_title_got(key);
+    if (g_reg.kind == RG_QUEST) return reg_quest(key) == 3;
     if (g_reg.kind == RG_MON) { int d = 0; romdata_monster(key, NULL, &d, NULL, 0); return reg_defeats(d, NULL, NULL) > 0; }
     if (g_reg.kind == RG_ALCH) { int num = 0; romdata_recipe(key, &num, NULL, NULL, NULL); return reg_recipe_flags(num) != 0; }
     int b = g_reg.kind == RG_ITEMS ? romdata_item_bit(key, NULL) : romdata_wardrobe_bit(key);
     uint32_t at = g_reg.kind == RG_ITEMS ? REG_ITEM_BITS : REG_WARD_BITS;
     return b >= 0 && b < 1024 && (g_main_ram[(at + (uint32_t)(b >> 3)) & (MAIN_RAM_SIZE - 1)] >> (b & 7)) & 1;
 }
-static int reg_list(int cat, uint16_t* keys, int max) {        /* a kind's entries: items' keys; monsters' and recipes' indices */
+static int reg_list(int cat, uint16_t* keys, int max) {        /* a kind's entries: items' keys; monsters' and recipes' indices; accolades', quests' numbers */
+    if (g_reg.kind == RG_TITLE) {
+        int ids[512], n = romdata_titles(ids, 512), k = 0;
+        for (int i = 0; i < n && k < max; i++) { int c = 0; romdata_title(ids[i], 0, NULL, 0, &c, NULL); if (reg_title_kind(ids[i], c) == cat) keys[k++] = (uint16_t)ids[i]; }
+        return k;
+    }
+    if (g_reg.kind == RG_QUEST) {
+        int a = 1 + 20 * cat, b = cat == 8 ? 184 : a + 19, k = 0;
+        for (int q = a; q <= b && k < max; q++) if (romdata_quest_idx(q) >= 0) keys[k++] = (uint16_t)q;
+        return k;
+    }
     if (g_reg.kind == RG_MON) { int idx[REG_MAXK], n = romdata_monsters(cat, idx, max < REG_MAXK ? max : REG_MAXK); for (int i = 0; i < n; i++) keys[i] = (uint16_t)idx[i]; return n; }
     if (g_reg.kind == RG_ALCH) {
         int n = 0, all = romdata_recipe_count();
@@ -7901,8 +7947,8 @@ static int reg_screen(void) {
         if (hub || g_frame - g_reg.at > 6 || (g_reg.exit && g_reg.exit > 300)) g_reg.kind = RG_NONE;   /* (the hub back; our page not drawn a while; Back not taken) */
         return r = g_reg.kind;
     }
-    if (!hub && g_rs_sel >= 0 && g_rs_sel <= 3 && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
-        && (g_bmode == BM_MENU || g_bmode == BM_COLL || g_bmode == BM_LIST || g_bmode == BM_ALCH || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
+    if (!hub && g_rs_sel >= 0 && g_rs_sel <= 5 && g_reg.hub_at && g_frame - g_reg.hub_at <= 240
+        && (g_bmode == BM_MENU || g_bmode == BM_COLL || g_bmode == BM_LIST || g_bmode == BM_ALCH || g_bmode == BM_TITLES || (g_rec2d_at && g_frame - g_rec2d_at <= 2))) {
         g_reg.kind = g_rs_sel + 1; memset(&g_rd, 0, sizeof g_rd); g_rd.act = g_frame; g_reg.at0 = 1; g_reg.at = g_frame; g_reg.exit = 0; g_reg.sel = 0; g_reg.click_cat = g_reg.click_sel = -1;
         reg_count(); reg_load(0);
         g_jump.stage = 0; g_reg.nl = 0; g_reg.lk = g_reg.click_lk = -1; g_pop.on = 0;
@@ -8154,6 +8200,12 @@ static int reg_keys(uint16_t* keys) {
         g_reg.click_pg = 0;
     }
     int s = g_reg.sel, n = g_reg.n;
+    if (g_reg.kind >= RG_TITLE && (d & (K_RIGHT | K_LEFT))) {      /* (a list: Left / Right a page) */
+        const int R = reg_rows(g_reg.kind);
+        if (d & K_RIGHT) s = s + R < n ? s + R : (s / R < (n - 1) / R ? n - 1 : s);
+        if (d & K_LEFT) s = s >= R ? s - R : s;
+        d &= ~(K_RIGHT | K_LEFT);
+    }
     if (d & K_RIGHT) s = s + 1 < n ? s + 1 : s;
     if (d & K_LEFT) s = s > 0 ? s - 1 : s;
     if (d & K_DOWN) s = s + COLS < n ? s + COLS : (s / COLS < (n - 1) / COLS ? n - 1 : s);
@@ -8177,8 +8229,13 @@ static int reg_mouse(int mx, int my, int press) {
         if (x < g_pop.r[0] || x >= g_pop.r[0] + g_pop.r[2] || y < g_pop.r[1] || y >= g_pop.r[1] + g_pop.r[3]) g_pop.close = 1;
         return 1;
     }
-    const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = K == RG_MON ? 54 : K == RG_WARD ? 84 : 100;
+    const int K = g_reg.kind, COLS = reg_cols(K), ROWS = reg_rows(K), NC = reg_ncat(K); const float CELL = reg_cell(K), RH = reg_krh(K);
     if (x >= 236 && x <= 552 && y >= 222 && y < 222 + NC * RH) g_reg.click_cat = (int)((y - 222) / RH);   /* (a kind's row) */
+    if (K >= RG_TITLE) {                                          /* (a list: its rows, all its width) */
+        if (y >= 950 && y < 1030 && g_reg.n > ROWS) { if (x >= 600 && x < 700) g_reg.click_pg = -1; if (x >= 1046 && x < 1146) g_reg.click_pg = 1; return 1; }
+        if (x >= 604 && x < 1148 && y >= 176 && y < 176 + ROWS * CELL) g_reg.click_sel = (g_reg.sel / ROWS) * ROWS + (int)((y - 176) / CELL);
+        return 1;
+    }
     if (y >= 950 && y < 1030 && g_reg.n > COLS * ROWS) {          /* (the arrows under the grid) */
         if (x >= 600 && x < 700) { g_reg.click_pg = -1; return 1; }
         if (x >= 1046 && x < 1146) { g_reg.click_pg = 1; return 1; }
@@ -8244,14 +8301,27 @@ static int reg_page(GlPresent* v, int ww, int wh) {
 #define SY(m) (oy + (m) * C)
     g_reg.geo[0] = C; g_reg.geo[1] = mid; g_reg.geo[2] = oy; g_reg.geo[3] = v->cw; g_reg.geo[4] = v->ch;
     const uint32_t WHITE = 0xF2F2F2, GOLD = 0xF2C335, LABEL = 0xB4B8BF, GREY = 0x7E828A, GREEN = 0x78E878, LINE = 0x8A8F98;
-    const int K = g_reg.kind, ITEMS = K == RG_ITEMS, MON = K == RG_MON, ALCH = K == RG_ALCH, NC = reg_ncat(K), COLS = reg_cols(K), ROWS = reg_rows(K), PAGE = COLS * ROWS;
+    const int K = g_reg.kind, ITEMS = K == RG_ITEMS, MON = K == RG_MON, ALCH = K == RG_ALCH, TTL = K == RG_TITLE, QST = K == RG_QUEST, LIST = TTL || QST, NC = reg_ncat(K), COLS = reg_cols(K), ROWS = reg_rows(K), PAGE = COLS * ROWS;
     const float CELL = reg_cell(K);
     int lg = g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language - 1 : 0;
     static const char* const REC[5] = { "Records", "Registres", "Register", "Registri", "Registros" };
-    static const char* const TITLE[4][5] = { { "Defeated monsters", "Monstres vaincus", "Besiegte Monster", "Mostri sconfitti", "Monstruos vencidos" },
+    static const char* const TITLE[6][5] = { { "Defeated monsters", "Monstres vaincus", "Besiegte Monster", "Mostri sconfitti", "Monstruos vencidos" },
                                              { "Wardrobe", "Armoire", "Kleiderschrank", "Guardaroba", "Armario" },
                                              { "Item list", "Liste d'objets", "Gegenst\xC3\xA4nde", "Lista oggetti", "Lista de objetos" },
-                                             { "Alchenomicon", "Alchimanach", "Alchemikon", "Alchimicon", "Alquimicon" } };
+                                             { "Alchenomicon", "Alchimanach", "Alchemikon", "Alchimicon", "Alquimicon" },
+                                             { "Accolades", "Distinctions re\xC3\xA7ues", "Auszeichnungen", "Onorificenze", "Distinciones" },
+                                             { "Quest list", "Liste de qu\xC3\xAAtes", "Questliste", "Lista missioni", "Lista de misiones" } };
+    static const char* const TKIND[7][5] = {
+        { "The story's end", "Fin de l'histoire", "Ende der Geschichte", "Fine della storia", "Fin de la historia" },
+        { "Grottoes", "Antres", "Grotten", "Grotte", "Grutas" },
+        { "Deeds", "Exploits", "Taten", "Imprese", "Haza\xC3\xB1" "as" },
+        { "Vocations", "Vocations", "Berufe", "Vocazioni", "Vocaciones" },
+        { "Weapons", "Armes", "Waffen", "Armi", "Armas" },
+        { "Skills", "Aptitudes", "F\xC3\xA4higkeiten", "Abilit\xC3\xA0", "Habilidades" },
+        { "Dress", "\xC3\x89l\xC3\xA9gance", "Kleidung", "Eleganza", "Elegancia" } };
+    char qkind[9][24];                                            /* (the quests by twenty: their numbers; the bonus ones from 121) */
+    static const char* const BONUS[5] = { "Bonus", "Bonus", "Bonus", "Bonus", "Extra" };
+    for (int c = 0; c < 9; c++) { int a = 1 + 20 * c, b = c == 8 ? 184 : a + 19; snprintf(qkind[c], sizeof qkind[c], "%s%s%03d \xE2\x80\x93 %03d", c >= 6 ? BONUS[lg] : "", c >= 6 ? " " : "", a, b); }
     static const char* const FAM[14][5] = {
         { "Slimes", "Gluants", "Schleime", "Gelatinosi", "Limos" }, { "Beasts", "B\xC3\xAAtes", "Bestien", "Bestie", "Bestias" },
         { "Dragons", "Dragons", "Drachen", "Draghi", "Dragones" }, { "Bugs", "Bestioles", "Insekten", "Insetti", "Insectos" },
@@ -8290,7 +8360,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     static const char* const GOT[5] = { "found", "obtenu", "gefunden", "trovato", "obtenido" };
     static const char* const NOT[5] = { "Not found yet", "Pas encore obtenu", "Noch nicht gefunden", "Non ancora trovato", "A\xC3\xBAn no obtenido" };
     static const char* const NONE[5] = { "No bonus", "Aucun bonus", "Keine Boni", "Nessun bonus", "Sin bonificaciones" };
-    #define KNAME(c) (MON ? FAM[c][lg] : ALCH ? AKIND[c][lg] : ITEMS ? IKIND[c][lg] : WKIND[c][lg])
+    #define KNAME(c) (MON ? FAM[c][lg] : ALCH ? AKIND[c][lg] : ITEMS ? IKIND[c][lg] : TTL ? TKIND[c][lg] : QST ? qkind[c] : WKIND[c][lg])
     const int TI = K - 1;
     /* the path */
     {   pg_text(80, 36, 26, 0x9DA1A8, 0, "Menu");
@@ -8302,9 +8372,9 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     int tf = 0, tt = 0; for (int c = 0; c < NC; c++) { tf += g_reg.found[c]; tt += g_reg.total[c]; }
     if (MON || ALCH) { tf = g_reg.pf; tt = g_reg.pt; }             /* (the game's own share: monsters by kind, not by entry; recipes made) */
     modern_window(v, SX(190), SY(76), 380 * C, 948 * C);
-    {   char b[40]; const float RH = MON ? 54 : K == RG_WARD ? 84 : 100, KS = MON ? 26 : 32;
+    {   char b[40]; const float RH = reg_krh(K), KS = MON ? 26 : 32;
         snprintf(b, sizeof b, "%d %%", tt ? (tf && tf * 100 < tt ? 1 : tf * 100 / tt) : 0); pg_text(544, 122, 30, LABEL, 2, b);   /* (as the game: down, but 1 % once one) */
-        float ts = 36; while (ts > 22 && pg_width(ts, TITLE[TI][lg]) + pg_width(30, b) + 20 > 328) ts -= 2;
+        float ts = 36; while (ts > 16 && pg_width(ts, TITLE[TI][lg]) + pg_width(30, b) + 20 > 328) ts -= 2;
         pg_text(216, 120, ts, WHITE, 0, TITLE[TI][lg]);
         pg_box(200, 156, 360, 1.5f, LINE, 1);
         pg_box(216, 176, 328, 8, 0x464A50, 1); if (tt) pg_box(216, 176, 328.0f * tf / tt, 8, GOLD, 1);
@@ -8339,7 +8409,33 @@ static int reg_page(GlPresent* v, int ww, int wh) {
         snprintf(b, sizeof b, "%d / %d", f, g_reg.n); pg_text(1132, 122, 30, LABEL, 2, b);
         pg_box(600, 156, 548, 1.5f, LINE, 1);
         const float gx0 = 604 + (556 - COLS * CELL) / 2.0f, gy0 = 196, in = CELL - 6, pad = CELL * 0.16f;
-        for (int j = 0; j < PAGE; j++) {
+        if (LIST) for (int j = 0; j < PAGE; j++) {                /* a list: a row each (a quest: its number, its name, how far along; an accolade: its name, worn) */
+            int i = page * PAGE + j; if (i >= g_reg.n) break;
+            const float y = 176 + CELL * j, cy = y + CELL / 2; const int on = i == g_reg.sel, key = g_reg.keys[i];
+            if (on) { pg_box(608, y + 3, 536, CELL - 6, 0x6B5212, 0.85f); pg_box(608, y + 3, 4, CELL - 6, 0xD6AA46, 1); }
+            else if (j & 1) pg_box(608, y + 3, 536, CELL - 6, 0xFFFFFF, 0.035f);
+            char nm[96] = "???", b[16]; const char* chip = NULL; uint32_t cc = GOLD; int seen;
+            if (QST) {
+                static const char* const QS[4][5] = { { "", "", "", "", "" },
+                    { "Offered", "Propos\xC3\xA9" "e", "Angeboten", "Proposta", "Ofrecida" },
+                    { "Under way", "En cours", "L\xC3\xA4uft", "In corso", "En curso" },
+                    { "Done", "Accomplie", "Erledigt", "Compiuta", "Cumplida" } };
+                int st = reg_quest(key); seen = st > 0;
+                snprintf(b, sizeof b, "%03d", key); pg_text(628, cy, 24, on ? GOLD : LABEL, 0, b);
+                if (seen) romdata_quest_text(key, 1, reg_hero_female(), nm, sizeof nm);
+                if (st) { chip = QS[st][lg]; cc = st == 3 ? GOLD : st == 2 ? 0x6FB4F0 : 0x9DA1A8; }
+            } else {
+                static const char* const WORN[5] = { "Worn", "Port\xC3\xA9" "e", "Getragen", "Indossata", "Llevada" };
+                seen = reg_title_got(key);
+                if (seen) romdata_title(key, reg_hero_female(), nm, sizeof nm, NULL, NULL);
+                if (seen && key == reg_title_worn()) chip = WORN[lg];
+            }
+            float cw = chip ? pg_width(18, chip) + 22 : 0, x0 = QST ? 692 : 630, room = 1128 - x0 - (chip ? cw + 14 : 0), fs = 26;
+            while (fs > 17 && pg_width(fs, nm) > room) fs -= 1;
+            pg_text(x0, cy, fs, on ? GOLD : seen ? WHITE : GREY, 0, nm);
+            if (chip) { pg_box(1132 - cw, cy - 15, cw, 30, cc, 0.22f); pg_text(1132 - cw / 2, cy, 18, cc, 1, chip); }
+        }
+        else for (int j = 0; j < PAGE; j++) {
             int i = page * PAGE + j; if (i >= g_reg.n) break;
             float x = gx0 + CELL * (j % COLS), y = gy0 + CELL * (j / COLS); int on = i == g_reg.sel, got = reg_found(g_reg.keys[i]);
             if (on) { pg_box(x + 3, y + 3, in, in, 0x6B5212, 0.85f); pg_box(x + 3, y + 3, in, 3, 0xD6AA46, 1); pg_box(x + 3, y + in, in, 3, 0xD6AA46, 1); pg_box(x + 3, y + 3, 3, in, 0xD6AA46, 1); pg_box(x + in, y + 3, 3, in, 0xD6AA46, 1); }
@@ -8392,7 +8488,7 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     const int has = g_reg.sel < g_reg.n; uint16_t key = has ? g_reg.keys[g_reg.sel] : 0; int got = has && reg_found(key);
     {   static int ls = -1, lc = -1; if (g_reg.sel != ls || g_reg.cat != lc) g_reg.lk = -1; ls = g_reg.sel; lc = g_reg.cat; }   /* (another piece: its links, not the keys at them) */
     g_reg.nl = 0;
-    const float RX = 1176, RW = 556, CH = ITEMS ? 948 : MON ? 560 : 556;
+    const float RX = 1176, RW = 556, CH = ITEMS ? 948 : MON ? 560 : QST ? 660 : 556;
     modern_window(v, SX(RX), SY(76), RW * C, CH * C);
     if (!ITEMS) modern_window(v, SX(RX), SY(76 + CH + 16), RW * C, (948 - CH - 16) * C);
     int16_t st[EQ_N]; uint16_t jobs = 0; int slot = -1; memset(st, 0, sizeof st);
@@ -8411,7 +8507,68 @@ static int reg_page(GlPresent* v, int ww, int wh) {
     static const char* const OWN[5] = { "Owned", "Poss\xC3\xA9" "d\xC3\xA9" "es", "Im Besitz", "Posseduti", "Pose\xC3\xAD" "dos" };
     static const char* const DROPBY[5] = { "Dropped by", "Abandonn\xC3\xA9 par", "Fallen gelassen von", "Lasciato da", "Lo suelta" };
     static const char* const YN[2][5] = { { "No", "Non", "Nein", "No", "No" }, { "Yes", "Oui", "Ja", "S\xC3\xAC", "S\xC3\xAD" } };
-    if (got && MON) {                                             /* a monster: its name, its 3D (the game's page, once it shows it), its description; its numbers and loot */
+    if (TTL) {                                                    /* an accolade: its gold plate, its number and kind, its words; under it: given or not, worn */
+        static const char* const GIVEN[5] = { "Given", "Obtenue", "Erhalten", "Ottenuta", "Obtenida" };
+        static const char* const NOTG[5] = { "Not given yet", "Pas encore obtenue", "Noch nicht erhalten", "Non ancora ottenuta", "A\xC3\xBAn no obtenida" };
+        static const char* const WORNL[5] = { "Worn now", "Port\xC3\xA9" "e en ce moment", "Wird getragen", "Indossata ora", "Llevada ahora" };
+        static const char* const STATE[5] = { "State", "\xC3\x89tat", "Stand", "Stato", "Estado" };
+        char nm[96] = "???", who[24], desc[900] = ""; int cat = 0, rank = 0;
+        reg_hero_name(who, sizeof who);
+        if (has) romdata_title(key, reg_hero_female(), got ? nm : NULL, got ? sizeof nm : 0, &cat, &rank);
+        if (got) romdata_title_desc(key, who, reg_hero_female(), desc, sizeof desc);
+        {   /* the plate: the game's gold (its rank: brighter), the name in it */
+            const float px = RX + 34, py = 104, pw = RW - 68, ph = 112;
+            const uint32_t G1 = got ? (rank >= 2 ? 0xF4CE52 : rank == 1 ? 0xE2B444 : 0xC99A36) : 0x50545A, G2 = got ? 0x6E5214 : 0x2A2D32;
+            pg_box(px, py, pw, ph, G1, 1); pg_box(px + 6, py + 6, pw - 12, ph - 12, G2, 1); pg_box(px + 14, py + 14, pw - 28, ph - 28, G1, got ? 0.9f : 0.5f); pg_box(px + 20, py + 20, pw - 40, ph - 40, 0x121212, 1);
+            float fs = 32; while (fs > 18 && pg_width(fs, nm) > pw - 64) fs -= 1;
+            pg_text(px + pw / 2, py + ph / 2, fs, got ? WHITE : GREY, 1, nm);
+        }
+        char b[96]; snprintf(b, sizeof b, "n\xC2\xB0 %03d \xC2\xB7 %s", key, KNAME(g_reg.cat)); pg_text(RX + RW / 2, 252, 22, LABEL, 1, b);
+        pg_box(RX + 10, 282, RW - 20, 1.5f, LINE, 1);
+        if (got) reg_wrap(desc, 25, RW - 56, RX + 28, 320, 36, WHITE, 6);
+        else pg_text(RX + 28, 320, 25, GREY, 0, NOTG[lg]);
+        float by = 76 + CH + 16;
+        pg_text(RX + 26, by + 44, 30, WHITE, 0, STATE[lg]);
+        pg_box(RX + 10, by + 80, RW - 20, 1.5f, LINE, 1);
+        pg_text(RX + 28, by + 122, 26, got ? GOLD : GREY, 0, got ? GIVEN[lg] : NOTG[lg]);
+        if (got && key == reg_title_worn()) pg_text(RX + 28, by + 170, 26, WHITE, 0, WORNL[lg]);
+        {   int n = 0, f = 0; for (int c = 0; c < NC; c++) { n += g_reg.total[c]; f += g_reg.found[c]; }
+            snprintf(b, sizeof b, "%d / %d", f, n); pg_text(RX + RW - 30, by + 122, 26, LABEL, 2, b); }
+    } else if (QST) {                                             /* a quest: its number, name, how far along, its words as far as it went; where to find it */
+        static const char* const QN[5] = { "Quest", "Qu\xC3\xAAte", "Quest", "Missione", "Misi\xC3\xB3n" };
+        static const char* const QSL[4][5] = { { "Not met yet", "Pas encore rencontr\xC3\xA9" "e", "Noch nicht entdeckt", "Non ancora incontrata", "A\xC3\xBAn no encontrada" },
+            { "Offered", "Propos\xC3\xA9" "e", "Angeboten", "Proposta", "Ofrecida" },
+            { "Under way", "En cours", "L\xC3\xA4uft", "In corso", "En curso" },
+            { "Done", "Accomplie", "Erledigt", "Compiuta", "Cumplida" } };
+        static const char* const AGAIN[5] = { "done before", "d\xC3\xA9j\xC3\xA0 accomplie", "schon erledigt", "gi\xC3\xA0 compiuta", "ya cumplida" };
+        static const char* const WHERE[5] = { "Where to find it", "O\xC3\xB9 la trouver", "Wo zu finden", "Dove trovarla", "D\xC3\xB3nde encontrarla" };
+        static const char* const NOW[5] = { "Nothing more to know.", "Rien de plus \xC3\xA0 savoir.", "Mehr gibt es nicht.", "Niente di pi\xC3\xB9.", "Nada m\xC3\xA1s." };
+        const int fem = reg_hero_female(), st = has ? reg_quest(key) : 0;
+        char nm[96] = "???", txt[1400] = "", hint[700] = "", b[96];
+        if (st) romdata_quest_text(key, 1, fem, nm, sizeof nm);
+        if (st == 3 && !romdata_quest_text(key, 11, fem, txt, sizeof txt)) romdata_quest_text(key, 3, fem, txt, sizeof txt);
+        if (st == 2 && !romdata_quest_text(key, 3, fem, txt, sizeof txt)) romdata_quest_text(key, 2, fem, txt, sizeof txt);
+        if (st == 1) romdata_quest_text(key, 2, fem, txt, sizeof txt);
+        if (has) romdata_quest_text(key, 12, fem, hint, sizeof hint);
+        snprintf(b, sizeof b, "%s n\xC2\xB0 %03d", QN[lg], key); pg_text(RX + 26, 116, 24, LABEL, 0, b);
+        float fs = 36; while (fs > 22 && pg_width(fs, nm) > RW - 52) fs -= 1;
+        pg_text(RX + 26, 160, fs, st ? WHITE : GREY, 0, nm);
+        {   const uint32_t cc = st == 3 ? GOLD : st == 2 ? 0x6FB4F0 : 0x9DA1A8;
+            char l[96]; snprintf(l, sizeof l, "%s%s%s", QSL[st][lg], st == 2 && reg_quest_done_once(key) ? " \xC2\xB7 " : "", st == 2 && reg_quest_done_once(key) ? AGAIN[lg] : "");
+            float w = pg_width(20, l) + 26; pg_box(RX + 26, 196, w, 34, cc, 0.22f); pg_text(RX + 26 + w / 2, 213, 20, cc, 1, l); }
+        pg_box(RX + 10, 250, RW - 20, 1.5f, LINE, 1);
+        if (txt[0]) reg_wrap(txt, 24, RW - 56, RX + 28, 288, 34, WHITE, 11);
+        else pg_text(RX + 28, 288, 24, GREY, 0, st ? NOW[lg] : QSL[0][lg]);
+        float by = 76 + CH + 16;                                  /* (under it: what it asks, once taken on; before, where to find it, if the game says) */
+        static const char* const GOAL[5] = { "What it asks", "Objectif", "Ziel", "Obiettivo", "Objetivo" };
+        char goal[700] = ""; if (st >= 2) romdata_quest_text(key, 2, fem, goal, sizeof goal);
+        const int show_goal = st >= 2 && goal[0] && strcmp(goal, txt);
+        pg_text(RX + 26, by + 40, 28, WHITE, 0, show_goal ? GOAL[lg] : WHERE[lg]);
+        pg_box(RX + 10, by + 72, RW - 20, 1.5f, LINE, 1);
+        if (show_goal) reg_wrap(goal, 22, RW - 56, RX + 28, by + 104, 30, LABEL, 5);
+        else if (hint[0]) reg_wrap(hint, 22, RW - 56, RX + 28, by + 104, 30, LABEL, 5);
+        else pg_text(RX + 28, by + 104, 22, GREY, 0, "\xE2\x80\x94");
+    } else if (got && MON) {                                      /* a monster: its name, its 3D (the game's page, once it shows it), its description; its numbers and loot */
         int num = 0, data = 0, xp = 0, gd = 0; uint16_t ck = 0, rk = 0; char mn[40];
         romdata_monster(key, &num, &data, mn, sizeof mn); romdata_monster_stats(key, &xp, &gd, &ck, &rk);
         pg_text(RX + 26, 120, 36, WHITE, 0, mn);
