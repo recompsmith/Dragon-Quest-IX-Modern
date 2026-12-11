@@ -14,7 +14,7 @@ enum {
     /* the program's own */
     CA_FAST = CA_N_DS, CA_PAUSE, CA_FULL, CA_MINIMAP,
     CA_WINSIZE, CA_RES3D, CA_MODE, CA_LCD, CA_SHELL, CA_ACTUAL,
-    CA_VOLDOWN, CA_VOLUP, CA_RESET, CA_SHOT, CA_REPORT, CA_MENU, CA_JOURNAL,
+    CA_VOLDOWN, CA_VOLUP, CA_RESET, CA_SHOT, CA_REPORT, CA_MENU, CA_JOURNAL, CA_WORLDMAP, CA_AUTOWALK,
     CA_N
 };
 
@@ -59,3 +59,6 @@ int controls_pad_owner(int pad);
  * this action's old one (a swap). */
 void controls_set_key(int action, int slot, int key);
 void controls_set_pad(int action, int pad);
+
+/* Once SDL's video is up: the world map's key, not chosen yet, the one that says M (controls.c). */
+void controls_layout(void);

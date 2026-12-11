@@ -349,6 +349,7 @@ static Place* g_places; static int g_nplaces;
 static const uint8_t* g_tbox; static uint32_t g_tbox_n;           /* treasure.nsarc */
 
 static void load_places(void) {
+    if (g_places) return;                                         /* (once: the world map may have read them first) */
     uint32_t n = 0;
     const uint8_t* b = rom_file("data/map/maplist9.bin", &n);
     if (!b || n < 8) return;
@@ -2561,6 +2562,109 @@ int mapmarks_species(const uint8_t** rgba, int* w, int* h) {
 }
 
 const uint8_t* romdata_file(const char* path, uint32_t* size) { return rom_file(path, size); }
+
+int mapmarks_whereabouts(char* code, int n, float* x, float* z) {
+    static int loaded;
+    if (rd32(FIELD_PTR) == 0) return 0;
+    if (!loaded) { loaded = 1; load_places(); }
+    int pi = place_index(rd16(MAP_NUM));
+    if (pi < 0 || !g_places[pi].code[0]) return 0;
+    snprintf(code, (size_t)n, "%s", g_places[pi].code);
+    uint32_t a = rd32(FIELD_PTR);
+    int field = rd16(MAP_NUM) >= 20000 && rd16(MAP_NUM) < 30000;
+    if (!field || a < 0x02000000 || a >= 0x02400000) return 1;
+    *x = (float)(int32_t)rd32(a + 0x44) / 4096.0f; *z = (float)(int32_t)rd32(a + 0x4C) / 4096.0f;
+    return 2;
+}
+/* The field's gathering spots, for the world map (worldmap.c): see the
+ * minimap's (above) for what the words say. */
+int mapmarks_gather_list(MapGather* out, int max, char* code, int ncode) {
+    if (rd32(FIELD_PTR) == 0) return 0;
+    load_places();
+    int fi = place_index(rd16(MAP_NUM));
+    if (fi < 0 || !g_places[fi].code[0] || strncmp((const char*)&g_main_ram[GATHER], g_places[fi].code, 4)) return 0;
+    snprintf(code, (size_t)ncode, "%s", g_places[fi].code);
+    uint8_t made[GATHER_MAX];
+    memset(made, 0, sizeof made);
+    {   uint32_t q = rd32(SPARKLES + 0x0C);
+        for (int i = 0; i < 128 && q >= 0x02000000 && q < 0x02400000; i++, q = rd32(q + 0x14)) {
+            uint32_t v = rd32(q);
+            if ((v >> 3) < GATHER_MAX) made[v >> 3] |= (uint8_t)(1u << (v & 7));
+        }
+    }
+    int n = 0; uint32_t p = rd32(GATHER + 4);
+    for (int k = 0; k < GATHER_MAX && n < max && p >= 0x02000000 && p < 0x02400000; k++, p = rd32(p + 0x6C)) {
+        uint32_t w0 = rd32(p), w1 = rd32(p + 4), sv = rd32(p + 8);
+        int np = (int)((w1 >> 17) & 15);
+        if (sv < 0x02000000 || sv >= 0x02400000 || np < 1 || np > 8) continue;
+        MapGather* g = &out[n++];
+        g->item = (int)(w0 & 0xFFFF); g->n = np; g->save = sv; g->now = (int)(((w1 >> 21) & 0xFF) & made[k]);
+        for (int i = 0; i < np; i++) { g->x[i] = (float)(int32_t)rd32(p + 0x0C + 12u * (uint32_t)i) / 4096.0f; g->z[i] = (float)(int32_t)rd32(p + 0x14 + 12u * (uint32_t)i) / 4096.0f; }
+    }
+    return n;
+}
+
+/* A field's collision (the guide, guide.c): every triangle of its .col2 files,
+ * in field units: x0 y0 z0 x1 y1 z1 x2 y2 z2 and the normal's height (ny,
+ * 1 a floor, 0 a wall). Malloc'ed; the count. */
+int mapmarks_field_tris(const char* code, float** out) {
+    char path[40]; uint32_t n = 0;
+    *out = NULL;
+    snprintf(path, sizeof path, "data/map/%.3s.amdj", code);
+    const uint8_t* d = rom_file(path, &n);
+    if (!d || n < 16 || memcmp(d, "NARC", 4)) return 0;
+    uint32_t p = le16(d + 12), btaf = 0, btnf = 0, gmif = 0;
+    while (p + 8 <= n) {
+        uint32_t len = le32(d + p + 4);
+        if (!memcmp(d + p, "BTAF", 4)) btaf = p; else if (!memcmp(d + p, "BTNF", 4)) btnf = p; else if (!memcmp(d + p, "GMIF", 4)) gmif = p;
+        if (len < 8) break;
+        p += len;
+    }
+    if (!btaf || !btnf || !gmif) return 0;
+    uint32_t count = le32(d + btaf + 8), q = btnf + 8 + le32(d + btnf + 8);
+    float* t = NULL; int nt = 0;
+    for (uint32_t i = 0; i < count && q < n && d[q] && d[q] < 0x80; i++) {
+        uint32_t len = d[q];
+        int col = len > 5 && q + 1 + len <= n && !memcmp(d + q + 1 + len - 5, ".col2", 5);
+        q += 1 + len;
+        if (!col || btaf + 16 + i * 8 > n) continue;
+        uint32_t a = le32(d + btaf + 12 + i * 8), b = le32(d + btaf + 16 + i * 8), sz = b - a;
+        if (b < a || gmif + 8 + b > n) continue;
+        uint8_t* c = ds_unpack(d + gmif + 8 + a, sz, &sz);
+        if (!c || sz < 60) { free(c); continue; }
+        uint32_t cnt = le32(c + 20), st = le32(c + 36), sh = le32(c + 4);
+        float unit = (float)(4096 >> (sh <= 4 ? sh : 2));
+        if (st < 40 || st > sz || cnt > (sz - st) / 28) cnt = 0;
+        float* nt2 = realloc(t, sizeof(float) * 10 * (size_t)(nt + (int)cnt + 1));
+        if (!nt2) { free(c); break; }
+        t = nt2;
+        for (uint32_t k = 0; k < cnt; k++) {
+            const uint8_t* e = c + st + 28 * k; float* o = &t[10 * nt++];
+            for (int j = 0; j < 9; j++) o[j] = (float)(int16_t)le16(e + 2 * j) / unit;
+            o[9] = (float)(int16_t)le16(e + 20) / 4096.0f;
+        }
+        free(c);
+    }
+    *out = t;
+    return nt;
+}
+
+int mapmarks_gather_state(uint32_t save, int n) {
+    if (save < 0x02000000 || save >= 0x02400000 || n < 1 || n > 8) return -1;
+    uint32_t st = rd32(save), wait = (st >> 29) & 3, due = (st >> 17) & 0xFF & ((1u << n) - 1);
+    if (!(st >> 31)) return -1;                                   /* (off: not yet in the story) */
+    if (!due && ((wait == 2 && !flag_set(0x798)) || (wait == 3 && !flag_set(0x796)))) return 0;
+    return (int)due;
+}
+
+int mapmarks_tmap(int* field, float* x, float* z, int* found) {
+    if (!g_main_ram[TMAP]) return 0;
+    uint32_t f = rd32(0x02000000u + TMAP + 0xC);
+    *field = (int)(f & 0xFFFF);
+    *x = (float)(int32_t)rd32(0x02000000u + TMAP + 0x10) / 4096.0f; *z = (float)(int32_t)rd32(0x02000000u + TMAP + 0x18) / 4096.0f;
+    *found = (g_main_ram[TMAP + 0x6C] & 7) >= 2;
+    return 1;
+}
 uint8_t* romdata_gpc_file(const uint8_t* d, uint32_t n, const char* name, uint32_t* size) { return gpc_file(d, n, name, size); }
 int romdata_rec_next(const uint8_t* b, uint32_t end, uint32_t* p, Rec* r) { return rec_next(b, end, p, r); }
 void romdata_clean_name(const char* s, char* out, size_t cap) { clean_name(s, out, cap); }

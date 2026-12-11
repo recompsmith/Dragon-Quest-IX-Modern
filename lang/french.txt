@@ -1324,3 +1324,15 @@ fr = Le journal a besoin de la carte graphique (OpenGL)
 
 en = Journal (quests, skills, vocations)
 fr = Journal (quêtes, compétences, vocations)
+
+en = The world map needs the graphics card (OpenGL)
+fr = La carte du monde a besoin de la carte graphique (OpenGL)
+
+en = The world map isn't made yet: run BUILD.bat once more
+fr = La carte du monde n'est pas encore faite : relance BUILD.bat
+
+en = World map
+fr = Carte du monde
+
+en = Guide: walk to the destination
+fr = Guide : marcher jusqu'à la destination
