@@ -7032,6 +7032,11 @@ static int tmap_near(uint32_t c, uint32_t want) {               /* (a colour wit
     for (int s = 0; s < 24; s += 8) { int a = (int)((c >> s) & 255), b = (int)((want >> s) & 255); if (abs(a - b) > 14) return 0; }
     return 1;
 }
+static int tmap_black(uint32_t c) { return ((c >> 16) & 255) < 0x18 && ((c >> 8) & 255) < 0x18 && (c & 255) < 0x18; }   /* (the map's screen still black, fading in) */
+static int tmap_blue(uint32_t c) {                                 /* the map's blue edge (0x415192), or it darker (the screen fading in) */
+    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    return b >= 0x30 && abs(r * 146 - b * 65) <= 146 * 10 && abs(g * 146 - b * 81) <= 146 * 10;
+}
 static int tmap_scan(void) {
     for (int e = 0; e < 2; e++) {
         const uint32_t* L = g_engine_out[e], *M = g_engine_out[!e];
@@ -7040,19 +7045,30 @@ static int tmap_scan(void) {
         if (!tmap_near(TP(L, 20, 178), 0x5171A2)) continue;                                               /* its L's blue sign */
         if (!tmap_near(TP(L, 20, 10), 0x9A5918) || !tmap_near(TP(L, 200, 10), 0x9A6118)) continue;       /* its title's bar */
         if (!tmap_near(TP(L, 180, 24), 0xFBFBFB)) continue;                                               /* Sort's box */
-        if (!tmap_near(TP(M, 1, 100), 0x415192) || !tmap_near(TP(M, 254, 100), 0x415192)) continue;     /* the map's blue edge, the other screen */
+        if (!(tmap_blue(TP(M, 1, 100)) && tmap_blue(TP(M, 254, 100))) && !(tmap_black(TP(M, 1, 100)) && tmap_black(TP(M, 254, 100)) && tmap_black(TP(M, 128, 96))))
+            continue;                                             /* the map's blue edge, the other screen (fading in: darker, the same hue; or still black, the page under it already up) */
         #undef TP
         return 1 + e;
     }
     return 0;
 }
+static int g_tm_dark;                                              /* the treasure maps' page fading to black: how dark (0-16; tmap_screen()) */
 static int tmap_screen(void) {
     static uint64_t at = (uint64_t)-1, seen; static int on, last;
     if (at != g_frame) {
         at = g_frame; on = 0;
         if (g_winstyle == 2 && !g_classic && (g_hdtext_on || g_hdtext_obs) && in_adventure()) on = tmap_scan();
-        if (on) { seen = g_frame; last = on; }
+        static int dark, prev;                                    /* (the screens' fade to black (its level, 0-16), the last frame's) */
+        uint16_t mba = (uint16_t)(g_io[0x6C] | g_io[0x6D] << 8), mbb = (uint16_t)(g_io[0x106C] | g_io[0x106D] << 8);
+        int la = (mba >> 14) == 2 ? (mba & 31) : 0, lb = (mbb >> 14) == 2 ? (mbb & 31) : 0, lv = la > lb ? la : lb;
+        if (lv > 16) lv = 16;
+        if (on) { seen = g_frame; last = on; dark = 0; }
         else if (seen && g_frame - seen <= 8) on = last;            /* (a few frames while the game redraws a page, a fade's first: still ours) */
+        else if (seen && last && lv && lv >= prev && dark >= 0 && g_frame - seen <= 120) on = last;   /* (closing: the page fading to black, still ours, darker; not the field's fade in after it) */
+        if (seen && !on) dark = -1;                               /* (given up: not again until the page is seen) */
+        else if (on && lv) dark = lv;
+        g_tm_dark = on ? lv : 0;
+        prev = lv;
         g_bgonly_eng = on ? 2 - on : -1;                            /* (the map's engine: its drawing without its windows, next frame on) */
     }
     return on;
@@ -8718,6 +8734,11 @@ static void present_gl(void) {
             float side = (float)wide_side_target(), fw = 256 + 2 * side, k = fmaxf(v.cw / fw, v.ch / 192.0f);
             bestiary_piece(&v, 5, -side, 0, fw, 192, 52, (v.cw - fw * k) / 2, (v.ch - 192 * k) / 2, k);
         } else if (out_at && g_frame - out_at > 2) out_at = 0;     /* (the field back: done) */
+    }
+    if (tmap_screen() && g_tm_dark > 0 && v.npiece < GL_MAX_PIECES) {   /* the treasure maps' page closing: black over it, as the game's fade */
+        float* q = bestiary_piece(&v, 0, 0, 0, 1, 1, 46, 0, 0, 1);
+        set_rect(q, -v.cw, -v.ch, 3 * v.cw, 3 * v.ch); q[5] = g_tm_dark / 16.0f; q[6] = 0;
+        v.fade_last = 1;
     }
     if (g_story_at == g_frame && g_story_a < 1 && v.npiece < GL_MAX_PIECES) {   /* the story so far fading in: black over all of it, less and less */
         float* q = bestiary_piece(&v, 0, 0, 0, 1, 1, 46, 0, 0, 1);
