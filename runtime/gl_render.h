@@ -26,6 +26,9 @@ enum { GL_LAYER_HINT,                                 /* a button's sign over th
        GL_LAYER_PAGE,                                 /* a page drawn again by us over its windows: its words, lines, bars (frontend_sdl.c pg_show) */
        GL_LAYER_CREST,                                /* changing vocation: the job's coat of arms (frontend_sdl.c voc_page) */
        GL_LAYER_VOCS,                                 /* ...the jobs' signs down its list */
+       GL_LAYER_VOCMARK,                              /* ...the marks the game draws after some names (a job started again: a green 1) */
+       GL_LAYER_MON0,                                 /* battles: each monster's name, weaknesses, HP and MP over it (montag.c), 8 of them */
+       GL_LAYER_MON7 = GL_LAYER_MON0 + 7,
        GL_LAYERS };
 
 int gl_render_init(int scale);                        /* 0 on failure (use the software path) */
