@@ -186,6 +186,30 @@ void hook_GlyphBlit(Cpu* c, void (*orig)(Cpu*)) {
 
     uint32_t tiles = mem_read32(win), rects = mem_read32(win + 4);
     int nrect = mem_read8(win + 8);
+    /* the blank pixels just before it (back to the letter before on its line, else 6 columns): an older window's letters' tags left on them (a blank written
+     * again unchanged keeps its tag) are dropped, else that letter shows through them, a dot or a stroke between
+     * ours. A blank pixel only (nothing of it shows), never the letter just written's nor this one's */
+    static uint32_t last_win, last_inst; static int last_y = -1000, last_x1 = -1000;
+    int from = last_win == win && last_y == y0 && last_x1 <= x0 && x0 - last_x1 <= 12 ? last_x1 : x0 - 6;   /* (the letter just before on this line: back to its end only) */
+    for (int y = 0; y < 12; y++)
+        for (int X = from; X < x0; X++) {
+            int Y = y0 + y;
+            for (int r = 0; r < nrect; r++) {
+                uint32_t ra = rects + (uint32_t)r * 12;
+                int rx = (int16_t)mem_read16(ra + 4), ry = (int16_t)mem_read16(ra + 6);
+                int rw = (int16_t)mem_read16(ra + 8), rh = (int16_t)mem_read16(ra + 10);
+                if (X < rx || X >= rx + rw || Y < ry || Y >= ry + rh) continue;
+                int lx = X - rx, ly = Y - ry;
+                uint8_t* p = addr_ptr(tiles + mem_read32(ra) + (uint32_t)(((ly >> 3) * (rw >> 3) + (lx >> 3)) * 32 + (ly & 7) * 4 + ((lx & 7) >> 1)));
+                uint32_t off; uint32_t* pg = p ? page_for(p, 0, &off) : NULL;
+                if (pg) {
+                    uint32_t* t = &pg[off + (X & 1)];
+                    if (*t && !((*p >> (4 * (X & 1))) & 15) && HDT_INST(*t) != last_inst && HDT_INST(*t) != inst) *t = 0;
+                }
+                break;
+            }
+        }
+    last_win = win; last_y = y0; last_x1 = x0 + w; last_inst = inst;
     for (int y = 0; y < 12; y++)
         for (int x = 0; x < w; x++) {
             int X = x0 + x, Y = y0 + y;
