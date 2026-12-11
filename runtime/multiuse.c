@@ -55,7 +55,6 @@
 #define MEMBER_GAP 0x964
 #define CARRIED    0x418         /* ...what one carries at +0x418 (u16 each) */
 #define CARRIED_N  8
-#define NAMES      0x0FB258      /* the names in the order shown, 0x34 apart */
 #define BAG_IDS    0x0F5DE8      /* the bag's everyday items (u16, 0xFFFF after the last)... */
 #define BAG_COUNTS 0x0F5F18      /* ...and their counts (u8) */
 #define BAG_N      152
@@ -89,9 +88,12 @@ static int bag_count(uint16_t id) {
 }
 static uint32_t record(int slot) {                     /* the record of the one shown slot-th (0: none) */
     if (slot < 0 || slot > 3) return 0;
-    const char* n = (const char*)&g_main_ram[NAMES + 0x34u * (uint32_t)slot];
-    if (!n[0]) return 0;
-    for (int i = 0; i < 4; i++) { uint32_t r = PARTY + MEMBER_GAP * (uint32_t)i; if (!strncmp(n, (const char*)&g_main_ram[r], 12)) return r; }
+    for (int i = 3, k = 0; i >= 0; i--) {                  /* (the menus' order: the leader's record (the fourth) first, then down, empty places left out (partyhud.c); */
+        uint32_t r = PARTY + MEMBER_GAP * (uint32_t)i, voc; /*  the game's list of names (0x0FB258) is not kept up to date: with it, no companion found, no "Use several") */
+        memcpy(&voc, &g_main_ram[r + 0x914], 4);
+        if ((uint8_t)g_main_ram[r] < 0x20 || voc >= 13) continue;
+        if (k++ == slot) return r;
+    }
     return 0;
 }
 static int carried_count(int slot, uint16_t id) {
@@ -252,8 +254,13 @@ static void open_count(int target);
  * was touched). */
 void hook_ItemWhoFrame(Cpu* c, void (*orig)(Cpu*)) {
     uint32_t o = c->r[0], wm = o + OBJ_WM;
+    uint32_t wr = window_record(wm);
+    static int was_set;                                    /* (a row touched and let go: its bit 1 at +0xC5, set as the touch ends) */
+    int now_set = wr && r32(wr + 0x9C) == 3 && (r8(wr + 0xC5) & 2), let_go = now_set && !was_set;
+    was_set = now_set;
     if (!g_pending || g_state != MU_OFF || r32(o + OBJ_STEP) != 1) { orig(c); return; }
     uint32_t rec = touched(wm);
+    if (!rec && let_go) rec = wr;                          /* (the row the hand is on, clicked once: chosen; the game waited for a second touch) */
     int key = pressed_ok();
     if (!key && !rec) { orig(c); return; }
     uint16_t pad = r16(PAD);
@@ -694,7 +701,7 @@ int multiuse_keys(uint16_t* keys, int field) {
     {   uint32_t o = obj(); static int ll = -9, lc = -9;              /* (tests: the menus' windows as they change) */
         if (g_trace && o && (level() != ll || cursor() != lc)) { ll = level(); lc = cursor();
             TRACE("level %d row %d step %d sel %d/%d whose %d item %04x screen %d", ll, lc, (int)r32(o + OBJ_STEP), (int16_t)r16(o + 0x1BEA), (int16_t)r16(o + 0x1BEC), (int8_t)r8(o + OBJ_WHOSE), hovered(), (int)r32(o + 0x1BB8)); } }
-    if (g_state == MU_OFF && level() == 4) g_who_row = cursor();   /* (whose list: the row in "who", however chosen) */
+    if (g_state == MU_OFF && level() == 4 && obj() && r32(obj() + OBJ_STEP) == 1) g_who_row = cursor();   /* (whose list: the row in "who", however chosen; not as it closes: its row back to 0 then, Trunks' list taken for Tsumiko's) */
     if (g_state == MU_OFF && level() == 5) g_list_row = cursor();  /* (the item's place in a companion's list) */
     uint16_t now = *keys, pressed = now & ~g_was;
     g_was = now;
