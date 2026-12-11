@@ -103,6 +103,7 @@ int g_map_hero_ok;
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
 static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 2); return v; }
+static uint8_t rd8(uint32_t a) { return g_main_ram[a & (MAIN_RAM_SIZE - 1)]; }
 static int flag_set(int n) { return n >= 0 && (g_main_ram[(FLAGS + (n >> 3)) & (MAIN_RAM_SIZE - 1)] >> (n & 7)) & 1; }
 
 /* ---------------------------------------------------------------- files in the ROM */
@@ -2382,14 +2383,31 @@ static int bag_pager_is(uint32_t b, int n) {
         && rd32(b + 0x28) == 0x02000000u + b + 0x18 && rd32(b + 0x2C) == 0x02000000u + b + 0x1C
         && rd32(b + 0x14) < (uint32_t)((n + 7) / 8) && rd32(b + 0x1C) < 8;
 }
-int mapmarks_bag_list(int hero, uint16_t keys[8], int* sel) {
+static int member_items(int m, uint16_t* all) {                  /* a member's things (m: 0 the first, 0x964 lower each), 0 and 0xFFFF none */
+    int n = 0;
+    if (rd8(0x020F3888 + 0x964 * (uint32_t)(3 - m)) < 0x20) return -1;   /* (no one there) */
+    for (int i = 0; i < HERO_SLOTS; i++) { uint16_t k = rd16(HERO_ITEMS - 0x964 * (uint32_t)m + 2 * i); if (k && k != 0xFFFF) all[n++] = k; }
+    return n;
+}
+int mapmarks_bag_list(int hero, int who, uint16_t keys[8], int* sel) {
     static uint32_t pager;                                        /* (main RAM offset; 0: not found) */
     static uint64_t looked;
     uint16_t all[BAG_SLOTS];
     int n = 0;
     *sel = -1;
-    if (hero) {                                                   /* the leader's things: HERO_ITEMS (0, 0xFFFF: none) */
-        for (int i = 0; i < HERO_SLOTS; i++) { uint16_t k = rd16(HERO_ITEMS + 2 * i); if (k && k != 0xFFFF) all[n++] = k; }
+    if (hero) {                                                   /* a character's things (not the bag): whose? the one whose count of things is the list's
+                                                                   * (its pager's lines); several alike, the one the game names (who); the leader's last */
+        uint16_t mine[4][HERO_SLOTS]; int cnt[4], m0 = who >= 0 && who < 4 ? who : 0, found = -1;
+        for (int m = 0; m < 4; m++) cnt[m] = member_items(m, mine[m]);
+        for (int t = 0; t < 4 && found < 0; t++) { int m = (m0 + t) & 3; if (cnt[m] > 0 && pager && bag_pager_is(pager, cnt[m])) found = m; }
+        if (found < 0 && g_frame - looked >= 10) {
+            looked = g_frame; pager = 0;
+            for (uint32_t b = 0x100000; b + 0x30 <= MAIN_RAM_SIZE && found < 0; b += 4)
+                for (int t = 0; t < 4; t++) { int m = (m0 + t) & 3;
+                    if (cnt[m] > 0 && rd32(b) == (uint32_t)cnt[m] && rd32(b + 0x20) == 0x02000000u + b + 8 && bag_pager_is(b, cnt[m])) { pager = b; found = m; break; } }
+        }
+        if (found < 0) return 0;
+        n = cnt[found]; memcpy(all, mine[found], sizeof(uint16_t) * (size_t)n);
     } else {
         if (rd32(BAG_HDR) != BAG_KEYS || rd32(BAG_HDR + 8) != BAG_SLOTS) return 0;
         while (n < BAG_SLOTS && rd16(BAG_KEYS + 2 * n) != 0xFFFF) { all[n] = rd16(BAG_KEYS + 2 * n); n++; }
