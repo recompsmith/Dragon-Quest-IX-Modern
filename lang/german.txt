@@ -396,6 +396,21 @@ de = Logos und &Vorspann überspringen
 en = &Battle speed
 de = &Kampftempo
 
+en = &Text speed
+de = &Texttempo
+
+en = &Normal (as on a DS)
+de = &Normal (wie auf dem DS)
+
+en = &Fast
+de = &Schnell
+
+en = &Instant
+de = &Sofort
+
+en = Hold &B: the whole text at once
+de = &B halten: der ganze Text auf einmal
+
 en = &Normal
 de = &Normal
 
