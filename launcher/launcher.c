@@ -5,6 +5,7 @@
  * (update, build, pack) is lnch_work.c, the drawing lnch_ui.c.
  *
  * Tests and pictures: DQIX_LAUNCHER_DEMO=download|build|ready|failed|options|options-classic|language|rom
+ * (with ready: DQIX_LAUNCHER_SAVE=drag|ok|bad, the SAVE panel's states)
  * shows a fixed state (no network, nothing run); DQIX_LAUNCHER_SHOT=<file.png>
  * saves the window and quits; DQIX_LAUNCHER_HEADLESS=1 does the work without
  * a window and prints how it ended (DQIX_LAUNCHER_ROM=<file> stands for the
@@ -13,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <wchar.h>
+#include <time.h>
 #define SDL_MAIN_HANDLED                 /* our own main(): SDL_main.h not used */
 #include <SDL3/SDL.h>
 #include "lnch.h"
@@ -73,6 +76,52 @@ static void settings_read(void) {
     if (g_volume < 0 || g_volume > 100) g_volume = 100;
     free(t);
 }
+/* ---- the SAVE panel: a save dropped on the window (or chosen there) goes in
+ * place of the slot the game will load, the old one kept (lnch_save.c) */
+static char g_save_l1[160], g_save_l2[200];
+static int g_save_good;                  /* the last import's lines: 1 green, 0 red */
+static Uint64 g_save_at, g_drag_at;      /* when they were written; the last time a file was dragged over us */
+/* the three adventures (read again every second): a save there, its date; the one a save goes into */
+static int g_slot_full[4], g_target, g_target_chosen;
+static char g_slot_when[4][12];
+static Uint64 g_slots_at;
+static void slots_read(int now) {
+    if (!now && g_slots_at && SDL_GetTicks() - g_slots_at < 1000) return;
+    g_slots_at = SDL_GetTicks();
+    for (int i = 1; i <= 3; i++) g_slot_full[i] = save_slot_state(i, g_slot_when[i], sizeof g_slot_when[i]);
+    if (!g_target_chosen) {                    /* by itself: the first empty adventure; none: the player clicks one */
+        g_target = 0;
+        for (int i = 1; i <= 3 && !g_target; i++) if (!g_slot_full[i]) g_target = i;
+    }
+}
+static void save_say(int good, const char* l1, const char* l2) {
+    snprintf(g_save_l1, sizeof g_save_l1, "%s", l1); snprintf(g_save_l2, sizeof g_save_l2, "%s", l2);
+    g_save_good = good; g_save_at = SDL_GetTicks();
+}
+static int settings_set(const char* key, const char* value);
+static void save_dropped(const char* path) {
+    SDL_LockMutex(g_m.lock); int busy = g_m.busy; SDL_UnlockMutex(g_m.lock);
+    if (busy) { save_say(0, tr("save_busy"), tr("save_busy2")); return; }
+    if (game_running()) { save_say(0, tr("save_running"), tr("save_running2")); return; }
+    slots_read(1);
+    int slot = g_target;
+    if (!slot) { save_say(0, tr("save_choose"), tr("save_choose2")); return; }
+    int had = g_slot_full[slot];
+    char l1[160], v[8];
+    switch (save_import(path, slot)) {
+    case SI_OK:
+        snprintf(v, sizeof v, "%d", slot);
+        settings_set("save_slot", v);                           /* the game loads it on its title screen */
+        snprintf(l1, sizeof l1, tr("save_ok"), slot); save_say(1, l1, tr(had ? "save_ok2" : "save_ok3")); break;
+    case SI_SAME: snprintf(l1, sizeof l1, tr("save_same"), slot); save_say(1, l1, tr("save_same2")); break;
+    case SI_BAD: save_say(0, tr("save_bad"), tr("save_kept")); break;
+    case SI_READ: save_say(0, tr("save_read"), tr("save_kept")); break;
+    case SI_BACKUP: save_say(0, tr("save_backup"), tr("save_kept")); break;
+    default: save_say(0, tr("save_write"), tr("save_write2")); break;
+    }
+    g_target_chosen = 0;                                        /* (the next one: again the first empty) */
+    slots_read(1);
+}
 /* 0 if settings.ini couldn't be written: the caller puts the old choice back, the screen says why */
 static int settings_set(const char* key, const char* value) {
     if (settings_update("settings.ini", key, value)) return 1;
@@ -128,7 +177,7 @@ static void set_language(int l) {
 /* ---- hit areas, made again every frame */
 enum { A_NONE, A_LANG, A_LANG1, A_LANG5 = A_LANG1 + 4, A_DISCORD, A_GITHUB, A_FOLDER, A_NEWS_ALL, A_VERIFY, A_OPTIONS,
        A_PLAY, A_RETRY, A_CLASSIC, A_MODERN, A_FULLSCREEN, A_VOLUME, A_KEYS_PAD, A_KEYS_KB, A_RESET, A_CLOSE_OPT, A_CHOOSE_ROM, A_SIZE,
-       A_KEYS_BACK, A_KEYS_DEFAULTS, A_KEYCELL = 1000 /* + action * 3 + slot */ };
+       A_KEYS_BACK, A_KEYS_DEFAULTS, A_SAVE, A_SLOT1, A_SLOT3 = A_SLOT1 + 2, A_KEYCELL = 1000 /* + action * 3 + slot */ };
 typedef struct { float x, y, w, h; int id; } Hit;
 static Hit g_hits[64]; static int g_nhits;
 static int g_mx = -1, g_my = -1;
@@ -202,6 +251,58 @@ static void draw_news(const Model* m) {
         if (i + 1 < m->nnews) ui_fill(X(x), Y(iy + 71), w * S, S, col(0xFFFFFF, 20));
     }
     if (m->news_offline) text(FONT_TEXT, 12, x + 18, y + h + 6, MUTE, tr("offline_news"), 0, 0);
+}
+
+/* a dashed edge (the drop zone) */
+static void dashed(float x, float y, float w, float h, Col c) {
+    for (float i = x + 6; i < x + w - 6; i += 12) { ui_fill(X(i), Y(y), 6 * S, 1.5f * S, c); ui_fill(X(i), Y(y + h - 1.5f), 6 * S, 1.5f * S, c); }
+    for (float i = y + 6; i < y + h - 6; i += 12) { ui_fill(X(x), Y(i), 1.5f * S, 6 * S, c); ui_fill(X(x + w - 1.5f), Y(i), 1.5f * S, 6 * S, c); }
+}
+static void draw_save(void) {
+    float x = 22, y = 352, w = 418, h = 124;
+    frame(x, y, w, h);
+    text(FONT_TITLE, 15, x + 18, y + 12, GOLD, tr("save_title"), 0, 0);
+    slots_read(0);
+    {   /* the three adventures: the one the save goes into, gold */
+        float cw = 84, cx = x + w - 16 - 3 * cw - 2 * 6;
+        text(FONT_BOLD, 12, cx - 8, y + 15, MUTE, tr("save_into"), 0, 2);
+        for (int i = 1; i <= 3; i++, cx += cw + 6) {
+            char l[40];
+            snprintf(l, sizeof l, "%d \xC2\xB7 %s", i, g_slot_full[i] ? g_slot_when[i] : tr("save_empty"));
+            int sel = g_target == i, hv = hover(cx, y + 9, cw, 26);
+            Col bg = sel ? col(0x3A3112, 255) : hv ? col(0x1A2B5E, 255) : col(0x0B1430, 200);
+            rrect(cx, y + 9, cw, 26, 7, bg, bg);
+            rborder(cx, y + 9, cw, 26, 7, sel ? 1.5f : 1, sel ? GOLD : hv ? col(0xE8C46A, 160) : col(0x3A4F86, 255));
+            text(FONT_BOLD, 12, cx + cw / 2, y + 14, sel ? GOLD : g_slot_full[i] ? INK : MUTE, l, cw - 8, 1);
+            hit(cx, y + 9, cw, 26, A_SLOT1 + i - 1);
+        }
+    }
+    float zx = x + 14, zy = y + 44, zw = w - 28, zh = h - 58;
+    Uint64 now = SDL_GetTicks();
+    int dragging = g_drag_at && now - g_drag_at < 300, hv = hover(zx, zy, zw, zh);
+    int said = g_save_at && now - g_save_at < 8000 && !dragging;
+    Col edge = dragging || hv ? GOLD : said ? (g_save_good ? OK : BAD) : col(0xC9D6FF, 150);
+    if (dragging || hv) rrect(zx, zy, zw, zh, 8, col(0x1F3370, 200), col(0x1A2B5E, 220));
+    dashed(zx, zy, zw, zh, edge);
+    {   /* the icon: an arrow down into a tray */
+        float cx = zx + 36, cy = zy + zh / 2;
+        Col ic = dragging || hv ? GOLD : said ? edge : INK;
+        ui_fill(X(cx - 2.5f), Y(cy - 17), 5 * S, 14 * S, ic);
+        ui_triangle(X(cx - 9), Y(cy - 4), X(cx + 9), Y(cy - 4), X(cx), Y(cy + 6), ic);
+        ui_fill(X(cx - 14), Y(cy + 10), 28 * S, 3 * S, ic);
+        ui_fill(X(cx - 14), Y(cy + 4), 3 * S, 8 * S, ic);
+        ui_fill(X(cx + 11), Y(cy + 4), 3 * S, 8 * S, ic);
+    }
+    float tx = zx + 66, tw = zw - 80;
+    if (dragging) text(FONT_BOLD, 16, tx, zy + zh / 2 - 11, GOLD, tr("save_release"), tw, 0);
+    else if (said) {
+        text(FONT_BOLD, 15, tx, zy + 12, g_save_good ? OK : BAD, g_save_l1, tw, 0);
+        text(FONT_TEXT, 12, tx, zy + 38, MUTE, g_save_l2, tw, 0);
+    } else {
+        text(FONT_BOLD, 15, tx, zy + 12, hv ? GOLD : INK, tr("save_drop"), tw, 0);
+        text(FONT_TEXT, 12, tx, zy + 38, MUTE, tr("save_hint"), tw, 0);
+    }
+    hit(zx, zy, zw, zh, A_SAVE);
 }
 
 static void draw_bar(float x, float y, float w, const char* label, const Bar* b, int blue) {
@@ -380,7 +481,7 @@ static void draw(int W, int H) {
     text(FONT_BOLD, 13, rx + 46, 14 + 8, INK, tr("lang_name"), 80, 1);      /* the name left of the ▾ */
     ui_triangle(X(rx + 84), Y(28), X(rx + 94), Y(28), X(rx + 89), Y(34), INK);   /* ▾: not in the fonts */
     /* middle */
-    if (g_options && g_keys) draw_keys(); else if (g_options) draw_options(); else draw_news(&m);
+    if (g_options && g_keys) draw_keys(); else if (g_options) draw_options(); else { draw_news(&m); draw_save(); }
     /* bottom */
     float by = 492;
     ui_vgrad(X(0) - OX, Y(by), (float)W, (674 - by) * S + OY + 1, col(0x070D22, 242), col(0x050916, 255));
@@ -426,6 +527,7 @@ static void draw(int W, int H) {
 }
 
 static int pick_rom(char* out, size_t n);
+static int pick_save(char* out, size_t n);
 
 /* the window's icon: the game's own, the one the DS menu shows, read from the
  * ROM copy of the last build (as the game does, runtime/frontend_sdl.c window_icon_for):
@@ -505,6 +607,8 @@ static void action(int a) {
     case A_NEWS_ALL: open_url(REPO_URL "/releases"); break;
     case A_FOLDER: open_here(""); break;
     case A_OPTIONS: g_options = !g_options; g_keys = 0; break;
+    case A_SLOT1: case A_SLOT1 + 1: case A_SLOT3: g_target = a - A_SLOT1 + 1; g_target_chosen = 1; break;
+    case A_SAVE: { char path[1024]; if (pick_save(path, sizeof path) > 0) save_dropped(path); break; }
     case A_CLOSE_OPT: g_options = 0; break;
     case A_KEYS_BACK: g_keys = 0; break;
     case A_KEYS_DEFAULTS: controls_defaults(); keys_done(KEYS_SET); break;
@@ -581,6 +685,14 @@ static void demo(const char* d) {
     snprintf(m->dl.text, sizeof m->dl.text, "%s", tr("dl_done")); m->dl.frac = 1; m->dl.state = 1;
     snprintf(m->in.text, sizeof m->in.text, "%s", tr("st_ready")); m->in.frac = 1; m->in.state = 1;
     snprintf(m->in.right, sizeof m->in.right, "v3.2 \xC2\xB7 hd-pack-2");
+    {   /* pictures of the SAVE panel: DQIX_LAUNCHER_SAVE=drag|ok|bad */
+        const char* sv = getenv("DQIX_LAUNCHER_SAVE");
+        char l1[160];
+        if (sv && !strcmp(sv, "drag")) g_drag_at = SDL_GetTicks();
+        else if (sv && !strcmp(sv, "full")) save_say(0, tr("save_choose"), tr("save_choose2"));
+        else if (sv && !strcmp(sv, "ok")) { snprintf(l1, sizeof l1, tr("save_ok"), 1); save_say(1, l1, tr("save_ok2")); }
+        else if (sv && !strcmp(sv, "bad")) save_say(0, tr("save_bad"), tr("save_kept"));
+    }
     if (!strcmp(d, "download") || !strncmp(d, "options", 7)) {
         m->st.pack_complete = 0; m->st.pack = ST_RUNNING;
         snprintf(m->dl.text, sizeof m->dl.text, tr("dl_pack"), 2, 3); m->dl.frac = 0.44f; m->dl.state = 0;
@@ -719,14 +831,14 @@ static int to_own_folder(void) {
 }
 
 /* the ROM, chosen in the system's own file window; 0 if cancelled, -1 if no window could open */
-static int pick_rom(char* out, size_t n) {
+static int pick_file(char* out, size_t n, const char* title_u8, const wchar_t* filter, const char* zfilter, const char* kfilter) {
 #ifdef _WIN32
     wchar_t file[1024] = L"", title[128];
-    MultiByteToWideChar(CP_UTF8, 0, tr("rom_title"), -1, title, 128);
+    MultiByteToWideChar(CP_UTF8, 0, title_u8, -1, title, 128);
     OPENFILENAMEW o; memset(&o, 0, sizeof o);
     o.lStructSize = sizeof o;
     o.hwndOwner = NULL;
-    o.lpstrFilter = L"Nintendo DS ROM (*.nds, *.zip)\0*.nds;*.zip\0";
+    o.lpstrFilter = filter;
     o.lpstrFile = file; o.nMaxFile = 1024;
     o.lpstrTitle = title;
     o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -734,8 +846,9 @@ static int pick_rom(char* out, size_t n) {
     return WideCharToMultiByte(CP_UTF8, 0, file, -1, out, (int)n, NULL, NULL) > 0;
 #else
     /* the desktop's own file window: zenity (GNOME, SteamOS), else kdialog (KDE) */
-    const char* z[] = {"zenity", "--file-selection", "--title", tr("rom_title"), "--file-filter", "Nintendo DS ROM | *.nds *.NDS *.zip *.ZIP", NULL};
-    const char* k[] = {"kdialog", "--getopenfilename", ".", "*.nds *.NDS *.zip *.ZIP", NULL};
+    (void)filter;
+    const char* z[] = {"zenity", "--file-selection", "--title", title_u8, "--file-filter", zfilter, NULL};
+    const char* k[] = {"kdialog", "--getopenfilename", ".", kfilter, NULL};
     const char* const* tries[2] = {z, k};
     for (int t = 0; t < 2; t++) {
         LProc* p = proc_start(tries[t], NULL, NULL);
@@ -750,6 +863,12 @@ static int pick_rom(char* out, size_t n) {
     }
     return -1;                                         /* neither zenity nor kdialog */
 #endif
+}
+static int pick_rom(char* out, size_t n) {
+    return pick_file(out, n, tr("rom_title"), L"Nintendo DS ROM (*.nds, *.zip)\0*.nds;*.zip\0", "Nintendo DS ROM | *.nds *.NDS *.zip *.ZIP", "*.nds *.NDS *.zip *.ZIP");
+}
+static int pick_save(char* out, size_t n) {
+    return pick_file(out, n, tr("save_pick"), L"Dragon Quest IX (*.sav, *.dsv)\0*.sav;*.dsv\0*.*\0*.*\0", "Dragon Quest IX | *.sav *.SAV *.dsv *.DSV", "*.sav *.SAV *.dsv *.DSV");
 }
 
 /* one launcher per game folder (Windows): two would download and build over each other */
@@ -804,6 +923,9 @@ int main(int argc, char** argv) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) run = 0;
+            else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !d) { g_drag_at = 0; if (!g_options) save_dropped(e.drop.data); }   /* a save to import (the SAVE panel) */
+            else if (e.type == SDL_EVENT_DROP_POSITION || e.type == SDL_EVENT_DROP_BEGIN) g_drag_at = SDL_GetTicks();   /* a file over us: the panel lights up */
+            else if (e.type == SDL_EVENT_DROP_COMPLETE) g_drag_at = 0;
             else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) ui_forget_fonts();
             else if (e.type == SDL_EVENT_MOUSE_MOTION) { g_mx = e.motion.x; g_my = e.motion.y; if (g_drag_volume) volume_from_mouse(g_mx); }
             else if (e.type == SDL_EVENT_MOUSE_WHEEL && g_options && g_keys) keys_scroll(-e.wheel.integer_y * 2);

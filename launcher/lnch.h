@@ -74,3 +74,10 @@ int         tr_has(int i, int lang);       /* key i has its own text in lang (no
 
 /* from runtime/update.c */
 int update_newer(const char* a, const char* b);
+
+/* ---- a save dropped on the window (lnch_save.c) */
+typedef enum { SI_OK, SI_SAME, SI_BAD, SI_READ, SI_BACKUP, SI_WRITE } SaveImport;
+int        save_bytes_ok(const unsigned char* d, size_t n);   /* a Dragon Quest IX save (64 KB chip, or more: .dsv, padded): a slot's name and CRC-32s right */
+SaveImport save_import(const char* src_utf8, int slot);        /* into slot 1-3 of this folder (dqix.sav, saves/slot<N>.sav), the old one first to save-backups */
+int        save_slot_state(int slot, char* when, size_t n);     /* 1 an adventure holds a save (when: "dd/mm"), 0 empty */
+int        game_running(void);                                 /* this folder's dqix is running (it would write its own save back) */

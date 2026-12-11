@@ -72,6 +72,11 @@ Claude.
   launcher checks the game starts after every update and repairs it if not).
   Since v4.8 the launcher updates itself first, from the version out, before
   anything else, and an older update left waiting is dropped.
+- **Import a save** (v5): drop a save (`.sav`, `.dsv`, an emulator's file) on
+  the launcher's SAVE panel, or click it to choose the file. It goes into the
+  adventure picked (by default the first empty one) and loads on the title
+  screen; the save it replaces is kept in `save-backups`, and anything that is
+  not a Dragon Quest IX save is refused.
 - **Modern title screen**: the opening movie plays behind "Start your
   adventure", and the adventure log menu sits small at the bottom right.
   **HD title picture** with the logo in the game's language (with the HD
@@ -296,6 +301,12 @@ avec l'aide de Claude.
   Depuis la v4.8, le lanceur se met d'abord à jour lui-même depuis la version
   sortie, avant tout le reste, et une ancienne mise à jour restée en attente
   est abandonnée.
+- **Importer une sauvegarde** (v5) : déposez une sauvegarde (`.sav`, `.dsv`,
+  fichier d'émulateur) sur le panneau SAUVEGARDE du lanceur, ou cliquez dessus
+  pour choisir le fichier. Elle va dans l'aventure choisie (par défaut la
+  première vide) et se charge à l'écran titre ; la sauvegarde remplacée est
+  gardée dans `save-backups`, et tout fichier qui n'est pas une sauvegarde de
+  Dragon Quest IX est refusé.
 - **Écran titre moderne** : le film d'ouverture joue derrière « Commencer
   l'aventure », et le menu du journal d'aventure se place en petit en bas à
   droite. **Image du titre en HD** avec le logo dans la langue du jeu (avec le
