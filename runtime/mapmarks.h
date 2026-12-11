@@ -45,6 +45,9 @@ int mapmarks_bag_list(int hero, uint16_t keys[8], int* sel);
  * 192 units (as mapmarks_shop()). 1: drawn again (gl_set_icons()). */
 int mapmarks_bag(const uint16_t* keys, int n, float x, float y0, float dy, float s, int sel, float bx, float by, float bs,
                  const char* first, float fx, float fy, float fh, const float* chev, int nchev, float ch, const uint8_t** rgba);
+/* ...the chosen item's description from the ROM, in its window (left x, middle y, width w; text h high): while the
+ * game's card isn't there yet (its fade in), drawn with the icons; NULL / "" none. Before mapmarks_bag(). */
+void mapmarks_bag_desc(const char* desc, float x, float y, float w, float h);
 /* The menus' path: its first word (left at fx, middle at fy, fh high) and
  * the marks "›" between its words (chev: x, y each, ch high). 1: drawn again. */
 int mapmarks_menu(const char* first, float fx, float fy, float fh, const float* chev, int nchev, float ch, const uint8_t** rgba);
