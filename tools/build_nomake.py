@@ -12,12 +12,21 @@ import glob, os, shlex, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 V = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
-CC = shlex.split(os.environ.get("CC") or "gcc")
+QUOTED = os.environ.get("DQIX_QUOTED", "").split()   # (written by linux_tools.py as words quoted for a shell)
+
+
+def words(name, value):
+    """a variable's words: quoted for a shell if linux_tools.py wrote it (a path
+    with spaces whole), else split at spaces (a Windows path's \\ left as it is)"""
+    return shlex.split(value) if name in QUOTED else value.split()
+
+
+CC = words("CC", os.environ.get("CC") or "gcc")
 GEN, GEN7, OBJ = V.get("GEN", "../build/recomp"), V.get("GEN7", "../build/recomp7"), V.get("OBJ", "obj")
 OUT, CORE = V.get("OUT", "dqix"), V.get("CORE")
 PIC, DEFS = shlex.split(V.get("PIC", "")), shlex.split(V.get("DEFS", ""))
 CFLAGS = shlex.split(V.get("CFLAGS", "-O1 -g -w"))
-SDL_CFLAGS, SDL_LIBS = shlex.split(V.get("SDL_CFLAGS", "")), shlex.split(V.get("SDL_LIBS", ""))
+SDL_CFLAGS, SDL_LIBS = words("SDL_CFLAGS", V.get("SDL_CFLAGS", "")), words("SDL_LIBS", V.get("SDL_LIBS", ""))
 DETERMINISM = ["-ftrivial-auto-var-init=zero"]
 
 SDL_ONLY = {"gl_render", "menu_win32", "gamemenu", "controls"}

@@ -29,10 +29,16 @@ ZIG = ("https://files.pythonhosted.org/packages/0c/b7/ecfdce6368cc3664d301f7f52d
        "3ce0c9f16547e5d61b32e0d226926e9a2552ef4b91fccf7ab5ea1a623a77824b")
 
 
+QUOTED = []
+
+
 def words(var, *w):
     """export var as a list of words, each quoted for a shell (the game's folder
     may have spaces in its path: "/home/deck/Games/Recomp Launcher/..."): read
-    back the same by make's recipes, build_nomake.py (shlex) and build-game.sh (eval)"""
+    back the same by build_nomake.py (shlex) and build-game.sh, which reads as
+    quoted only the variables named in DQIX_QUOTED (the others, from pkg-config
+    or MSYS2, as before: a Windows path's backslashes and brackets left alone)"""
+    QUOTED.append(var)
     return f"export {var}={shlex.quote(shlex.join(w))}"
 
 
@@ -122,4 +128,6 @@ if not (have("gcc") or have("cc") or have("clang")):
 elif not have("gcc"):
     out.append(f'export CC="{"cc" if have("cc") else "clang"}"')
 
+if QUOTED:
+    out.append(f'export DQIX_QUOTED="{" ".join(QUOTED)}"')
 print("\n".join(out))
