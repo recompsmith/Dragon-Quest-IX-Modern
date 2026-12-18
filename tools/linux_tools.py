@@ -14,7 +14,7 @@ only when missing, once, and checked against its SHA-256:
              (else the one Steam brings, copied beside the game)
   Zig        a C compiler in one folder (about 80 MB), when there's no gcc/cc
 """
-import ctypes.util, hashlib, io, os, shutil, stat, subprocess, sys, tarfile, urllib.request, zipfile
+import ctypes.util, hashlib, io, os, shlex, shutil, stat, subprocess, sys, tarfile, urllib.request, zipfile
 
 D = os.path.abspath(sys.argv[1])
 os.makedirs(D, exist_ok=True)
@@ -27,6 +27,13 @@ SDL = ("https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-
 ZIG = ("https://files.pythonhosted.org/packages/0c/b7/ecfdce6368cc3664d301f7f52db4fe1004aa7da7a12c4a9bf1de534ff6ab/"
        "ziglang-0.13.0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl",
        "3ce0c9f16547e5d61b32e0d226926e9a2552ef4b91fccf7ab5ea1a623a77824b")
+
+
+def words(var, *w):
+    """export var as a list of words, each quoted for a shell (the game's folder
+    may have spaces in its path: "/home/deck/Games/Recomp Launcher/..."): read
+    back the same by make's recipes, build_nomake.py (shlex) and build-game.sh (eval)"""
+    return f"export {var}={shlex.quote(shlex.join(w))}"
 
 
 def say(s):
@@ -91,8 +98,8 @@ if subprocess.run("pkg-config --cflags sdl3", shell=True, capture_output=True).r
             if len(parts) == 4 and parts[1] == "include" and parts[2] == "SDL3" and m.isfile() and parts[3].endswith(".h"):
                 with open(os.path.join(inc, "SDL3", parts[3]), "wb") as f:
                     f.write(t.extractfile(m).read())
-    out.append(f'export SDL_CFLAGS="-I{inc} -D_REENTRANT"')
-    out.append(f'export SDL_LIBS="{path} -lpthread -ldl"')
+    out.append(words("SDL_CFLAGS", "-I" + inc, "-D_REENTRANT"))
+    out.append(words("SDL_LIBS", path, "-lpthread", "-ldl"))
     if steam:
         out.append(f'export DQIX_SDL3_SO="{steam}"')
 
@@ -107,7 +114,7 @@ if not (have("gcc") or have("cc") or have("clang")):
         os.chmod(zig, os.stat(zig).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     # its cache stays in this folder too
     out.append(f'export ZIG_GLOBAL_CACHE_DIR="{D}/zig-cache" ZIG_LOCAL_CACHE_DIR="{D}/zig-cache"')
-    out.append(f'export CC="{zig} cc"')
+    out.append(words("CC", zig, "cc"))
     # Zig 0.13 knows glibc's symbols up to 2.39: a newer system SDL3 (SteamOS
     # with glibc 2.43: log10f@GLIBC_2.43...) is refused at link time though the
     # system has them; the system's libm gives them when the game starts

@@ -277,12 +277,14 @@ esac
 # becomes dqix-launcher.old and the new one is put in its place.
 mkdir -p build/pc
 case "$(uname -s)" in
-MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS="$SDL_CFLAGS $SDL_LIBS -lwinhttp -lcomdlg32 -mwindows ${RES:-}" ;;   # RES: the game's icon (make_icon)
-*)            LX=dqix-launcher;     LFLAGS="$SDL_CFLAGS $SDL_LIBS ${RP:-} ${DQIX_LDFLAGS:-}" ;;
+MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS='-lwinhttp -lcomdlg32 -mwindows ${RES:-}' ;;   # RES: the game's icon (make_icon)
+*)            LX=dqix-launcher;     LFLAGS='${RP:-} ${DQIX_LDFLAGS:-}' ;;
 esac
 # shellcheck disable=SC2086
 # the game's compiler (on the Steam Deck: Zig from linux_tools.py, no gcc there)
-if ${CC:-gcc} -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $LFLAGS -lm; then
+# (through eval: CC and SDL's flags are words quoted for a shell (linux_tools.py), a path
+# with spaces in them whole; RP and the rest expanded by eval itself, RP's $ORIGIN kept)
+if eval "${CC:-gcc} -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $SDL_CFLAGS $SDL_LIBS $LFLAGS -lm"; then
     if ! cmp -s build/pc/$LX game/$LX; then
         # copied whole first, then two renames (the old one to .old); a failure
         # here (an old .old still locked) never stops the game's build
