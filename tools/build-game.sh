@@ -277,14 +277,32 @@ esac
 # becomes dqix-launcher.old and the new one is put in its place.
 mkdir -p build/pc
 case "$(uname -s)" in
-MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS='-lwinhttp -lcomdlg32 -mwindows ${RES:-}' ;;   # RES: the game's icon (make_icon)
-*)            LX=dqix-launcher;     LFLAGS='${RP:-} ${DQIX_LDFLAGS:-}' ;;
+MINGW*|MSYS*) LX=dqix-launcher.exe; LFLAGS="-lwinhttp -lcomdlg32 -mwindows ${RES:-}" ;;   # RES: the game's icon (make_icon)
+*)            LX=dqix-launcher;     LFLAGS="${RP:-} ${DQIX_LDFLAGS:-}" ;;
 esac
+# the launcher's compile line, built word by word (no eval of the whole line):
+# CC and SDL's flags named in DQIX_QUOTED were written by linux_tools.py as words
+# quoted for a shell (on the Steam Deck: Zig in the game's folder, whose path may
+# have spaces: "Recomp Launcher"), read back whole; the others (gcc, pkg-config,
+# MSYS2 on Windows) split at spaces as always, a path's \ and ( ) left as they are
 # shellcheck disable=SC2086
-# the game's compiler (on the Steam Deck: Zig from linux_tools.py, no gcc there)
-# (through eval: CC and SDL's flags are words quoted for a shell (linux_tools.py), a path
-# with spaces in them whole; RP and the rest expanded by eval itself, RP's $ORIGIN kept)
-if eval "${CC:-gcc} -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o build/pc/$LX launcher/*.c runtime/update.c runtime/controls.c runtime/uitext.c $SDL_CFLAGS $SDL_LIBS $LFLAGS -lm"; then
+launcher_cc() {
+    set -f                                                       # (no * ? [ expanded in the flags)
+    set -- "$@" -std=c99 -D_DEFAULT_SOURCE -O2 -I launcher -I runtime -o "build/pc/$LX" $LSRC
+    for v in SDL_CFLAGS SDL_LIBS; do
+        eval "w=\${$v-}"
+        case " ${DQIX_QUOTED-} " in *" $v "*) eval "set -- \"\$@\" $w" ;; *) set -- "$@" $w ;; esac
+    done
+    set -- "$@" $LFLAGS -lm
+    case " ${DQIX_QUOTED-} " in
+    *" CC "*) eval "set -- ${CC:-gcc} \"\$@\"" ;;
+    *)        set -- ${CC:-gcc} "$@" ;;
+    esac
+    set +f
+    "$@"
+}
+LSRC="$(echo launcher/*.c) runtime/update.c runtime/controls.c runtime/uitext.c"
+if launcher_cc; then
     if ! cmp -s build/pc/$LX game/$LX; then
         # copied whole first, then two renames (the old one to .old); a failure
         # here (an old .old still locked) never stops the game's build
