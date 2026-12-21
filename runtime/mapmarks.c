@@ -2249,6 +2249,48 @@ static void draw_icon(uint16_t key, int x0, int y0, int size) {
 
 static uint16_t g_shop_sel_key;
 uint16_t mapmarks_shop_key(void) { return g_shop_sel_key; }
+/* An item's icon, size x size, its pixels as they are (each the icon's under it), straight
+ * RGBA (0 see-through): 1 drawn. For our pages' pictures (pg_pic). */
+int romdata_item_icon(uint16_t key, uint8_t* rgba, int size) {
+    char c, path[32]; int num;
+    memset(rgba, 0, (size_t)size * size * 4);
+    if (size <= 0 || !icon_of(key, &c, &num)) return 0;
+    snprintf(path, sizeof path, "data/ani/d_%c%03d.spr", c, num);
+    uint32_t n = 0;
+    const uint8_t* b = rom_file(path, &n);
+    if (!b || n < 12 || le16(b) != 1) return 0;
+    int W = le16(b + 4), H = le16(b + 6), cells = le16(b + 8);
+    if (W <= 0 || H <= 0 || W > 64 || H > 64) return 0;
+    uint8_t idx[64 * 64] = { 0 };
+    uint32_t p = 12;
+    for (int i = 0; i < cells; i++) {
+        if (p + 8 > n) return 0;
+        int cx = le16(b + p), cy = le16(b + p + 2), cw = 8 << (le16(b + p + 4) & 3), ch = 8 << (le16(b + p + 6) & 3);
+        p += 8;
+        if (p + (uint32_t)(cw * ch / 2) > n) return 0;
+        for (int j = 0; j < cw * ch; j++) {
+            int x = cx + j % cw, y = cy + j / cw, v = (b[p + j / 2] >> ((j & 1) * 4)) & 15;
+            if (x < W && y < H) idx[y * 64 + x] = (uint8_t)v;
+        }
+        p += (uint32_t)(cw * ch / 2);
+    }
+    if (p + 4 > n) return 0;
+    uint32_t ncol = le32(b + p); p += 4;
+    if (ncol > 16) ncol = 16;
+    if (p + ncol * 2 > n) return 0;
+    int M = W > H ? W : H, ox = (M - W) / 2, oy = (M - H) / 2;   /* (square, centred) */
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            int u = x * M / size - ox, v = y * M / size - oy;
+            if (u < 0 || v < 0 || u >= W || v >= H) continue;
+            int i = idx[v * 64 + u];
+            if (!i || (uint32_t)i >= ncol) continue;
+            uint16_t col = le16(b + p + 2 * i); uint8_t* o = &rgba[(y * size + x) * 4];
+            o[0] = (uint8_t)((col & 31) * 255 / 31); o[1] = (uint8_t)(((col >> 5) & 31) * 255 / 31); o[2] = (uint8_t)(((col >> 10) & 31) * 255 / 31); o[3] = 255;
+        }
+    return 1;
+}
+
 int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba, int* changed) {
     static uint32_t last_key;
     static int sel;                                               /* the line the hand points at (it blinks: kept while hidden) */
@@ -2319,7 +2361,7 @@ int mapmarks_shop(uint32_t* px, uint8_t* info, int desc_y, const uint8_t** rgba,
  * defence 42, block (tenths of a %) 64, deftness 96, agility 106, magical might 116,
  * magical mending 128, max HP 138, max MP 148, 10 bits each, signed. (Found against
  * the game's own figures: 70 items, every one right.) */
-typedef struct { uint16_t key, jobs; int8_t slot; int16_t st[EQ_N]; } Equip;
+typedef struct { uint16_t key, jobs; int8_t slot; int16_t st[EQ_N], ward; } Equip;   /* ward: its bit in the Wardrobe's (-1: none) */
 static Equip* g_eq; static int g_neq = -1;
 static int sbits(const uint8_t* r, int off, int w) {
     uint32_t v = 0;
@@ -2329,6 +2371,20 @@ static int sbits(const uint8_t* r, int off, int w) {
 static void load_equip(void) {
     static const char CAT[8] = { 'w', 'b', 's', 'h', 'a', 'u', 'l', 'd' };   /* (the slots: weapon, body, shield, head, arms, legs, feet, accessory) */
     static const int OFF[EQ_N] = { 32, 42, 96, 106, 116, 128, 138, 148, 64 }, WID[EQ_N] = { 10, 10, 10, 10, 12, 10, 10, 10, 10 };
+    /* (the Wardrobe: weapons, shields, head, torso, arms, legs, feet, accessories, each
+     * file's in its own order (the u16 before each record, 0x0C + 32 i), bit 7 the first) */
+    static const char WORDER[8] = { 'w', 's', 'h', 'b', 'a', 'u', 'l', 'd' };
+    int wbase[8] = { 0 };
+    for (int c = 0, at = 7; c < 8; c++) {
+        char path[40], name[40]; uint32_t n = 0, sz = 0;
+        snprintf(path, sizeof path, "data/prm/itemdt_%c.gp2", WORDER[c]);
+        snprintf(name, sizeof name, "itemdt_%c_en.nat", WORDER[c]);
+        const uint8_t* pack = rom_file(path, &n);
+        uint8_t* b = pack ? gpc_file(pack, n, name, &sz) : NULL;
+        for (int k = 0; k < 8; k++) if (CAT[k] == WORDER[c]) wbase[k] = at;
+        if (b && sz >= 16) at += le16(b);
+        free(b);
+    }
     g_neq = 0;
     for (int c = 0; c < 8; c++) {
         char path[40], name[40]; uint32_t n = 0, sz = 0;
@@ -2349,6 +2405,7 @@ static void load_equip(void) {
             if (at + 32 > sz) continue;
             Equip* q = &g_eq[g_neq++];
             q->key = le16(r + 0x14); q->slot = (int8_t)c; q->jobs = le16(b + at);
+            q->ward = (int16_t)(wbase[c] + le16(r - 4));
             for (int k = 0; k < EQ_N; k++) q->st[k] = (int16_t)sbits(b + at, OFF[k], WID[k]);
         }
         free(b);
@@ -2361,6 +2418,104 @@ int romdata_equip(uint16_t key, int* slot, int16_t st[EQ_N], uint16_t* jobs) {
         if (st) memcpy(st, g_eq[i].st, sizeof g_eq[i].st);
         if (jobs) *jobs = g_eq[i].jobs;
         return 1;
+    }
+    return 0;
+}
+
+/* The Wardrobe (Records): a kind's equipment (kind: weapons, shields, head, torso,
+ * arms, legs, feet, accessories) in the game's order; its bit (romdata_wardrobe_bit). */
+static int ward_cmp(const void* a, const void* b) { return ((const Equip*)a)->ward - ((const Equip*)b)->ward; }
+int romdata_wardrobe(int kind, uint16_t* keys, int max) {
+    static const int SLOT[8] = { 0, 2, 3, 1, 4, 5, 6, 7 };
+    if (g_neq < 0) load_equip();
+    if (kind < 0 || kind > 7 || !g_neq) return 0;
+    Equip* t = malloc(sizeof(Equip) * (size_t)g_neq);
+    if (!t) return 0;
+    int n = 0;
+    for (int i = 0; i < g_neq; i++) if (g_eq[i].slot == SLOT[kind] && g_eq[i].ward >= 0) t[n++] = g_eq[i];
+    qsort(t, (size_t)n, sizeof *t, ward_cmp);
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) keys[i] = t[i].key;
+    free(t);
+    return n;
+}
+int romdata_wardrobe_bit(uint16_t key) {
+    if (g_neq < 0) load_equip();
+    for (int i = 0; key && i < g_neq; i++) if (g_eq[i].key == key) return g_eq[i].ward;
+    return -1;
+}
+
+/* The Item list (Records): the items (data/prm/itemdt_t.gp2: 32-byte records from
+ * 0x10, +0x14 the key, +0x16 the price, +8 bits 12..23 its bit in the list's flags
+ * (counted from the file's first record's, its bit 7), +4 its use: 0x98 used (+6: 0xE8 heals,
+ * else on the field or in battles), 0xA8 seeds, 0xC8 alchemy's things, 0xB9 / 0xD9 / 0xF8
+ * important). Kinds: 0 heals, 1 others used, 2 alchemy's, 3 seeds, 4 others, 5 important. */
+typedef struct { uint16_t key, price; int16_t bit; int8_t kind; } ItemRec;
+static ItemRec* g_it; static int g_nit = -1;
+static void load_items(void) {
+    g_nit = 0;
+    uint32_t n = 0, sz = 0;
+    const uint8_t* pack = rom_file("data/prm/itemdt_t.gp2", &n);
+    uint8_t* b = pack ? gpc_file(pack, n, "itemdt_t_en.nat", &sz) : NULL;
+    if (!b || sz < 16) { free(b); return; }
+    uint32_t cnt = le16(b);
+    if (!cnt || 0x10 + 32 * cnt > sz) { free(b); return; }
+    uint32_t base = (le32(b + 0x10 + 8) >> 12) & 0xFFF;          /* (the first's: the medicinal herb, bit 7) */
+    g_it = calloc(cnt ? cnt : 1, sizeof *g_it);
+    for (uint32_t i = 0; g_it && i < cnt; i++) {
+        const uint8_t* r = b + 0x10 + 32 * i;
+        if ((int)((le32(r + 8) >> 12) & 0xFFF) - (int)base < 0) continue;   /* (not in the list: two test stones) */
+        ItemRec* q = &g_it[g_nit++];
+        q->key = le16(r + 0x14); q->price = le16(r + 0x16);
+        q->bit = (int16_t)(((le32(r + 8) >> 12) & 0xFFF) - base + 7);
+        int use = r[4];
+        q->kind = (int8_t)(use == 0x98 ? ((r[6] & 0xE0) == 0xE0 && r[5] != 0x03 && r[5] != 0x07 ? 0 : r[5] == 0x03 || r[5] == 0x07 || r[5] == 0xA7 ? 4 : 1)
+                         : use == 0xA8 ? 3 : use == 0xC8 ? 2 : 5);
+    }
+    free(b);
+}
+static int it_cmp(const void* a, const void* b) { return ((const ItemRec*)a)->bit - ((const ItemRec*)b)->bit; }
+int romdata_items(int kind, uint16_t* keys, int max) {
+    if (g_nit < 0) load_items();
+    ItemRec* t = malloc(sizeof(ItemRec) * (size_t)(g_nit ? g_nit : 1));
+    if (!t) return 0;
+    int n = 0;
+    for (int i = 0; i < g_nit; i++) if (g_it[i].kind == kind) t[n++] = g_it[i];
+    qsort(t, (size_t)n, sizeof *t, it_cmp);
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) keys[i] = t[i].key;
+    free(t);
+    return n;
+}
+int romdata_item_bit(uint16_t key, int* price) {
+    if (g_nit < 0) load_items();
+    for (int i = 0; key && i < g_nit; i++) if (g_it[i].key == key) { if (price) *price = g_it[i].price; return g_it[i].bit; }
+    return -1;
+}
+
+/* An item's description (data/prm/itemexpl.gp2, itemexpl_<language>.nat: u32
+ * count (low 12 bits), then u32 key and offset each, the texts after) */
+static uint8_t* g_expl; static uint32_t g_expl_n; static int g_expl_lang = -2;
+int romdata_item_desc(uint16_t key, char* out, size_t cap) {
+    if (!cap) return 0;
+    out[0] = 0;
+    if (g_expl_lang != g_fw_language) {
+        g_expl_lang = g_fw_language; free(g_expl); g_expl = NULL; g_expl_n = 0;
+        uint32_t n = 0; char name[40];
+        const uint8_t* pack = rom_file("data/prm/itemexpl.gp2", &n);
+        snprintf(name, sizeof name, "itemexpl_%s.nat", LANG_SUFFIX[lang_index()]);
+        if (pack) { g_expl = gpc_file(pack, n, name, &g_expl_n); if (!g_expl) g_expl = gpc_file(pack, n, "itemexpl_en.nat", &g_expl_n); }
+    }
+    if (!g_expl || g_expl_n < 4) return 0;
+    uint32_t cnt = le32(g_expl) & 0xFFF, base = 4 + 8 * cnt;
+    if (base > g_expl_n) return 0;
+    for (uint32_t i = 0; i < cnt; i++) {
+        if ((le32(g_expl + 4 + 8 * i) & 0xFFFF) != key) continue;
+        uint32_t at = base + le32(g_expl + 8 + 8 * i);
+        if (at >= g_expl_n) return 0;
+        char raw[600]; snprintf(raw, sizeof raw, "%.*s", (int)slen((const char*)g_expl + at, g_expl_n - at), (const char*)g_expl + at);
+        clean_name(raw, out, cap);
+        return out[0] != 0;
     }
     return 0;
 }
