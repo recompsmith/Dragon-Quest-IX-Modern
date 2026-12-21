@@ -8011,6 +8011,7 @@ static void xmenu_pieces(GlPresent* v) {
         for (int i = 0; i < g_xm_nf; i++) {
             const int* f = g_xm_fwin[i];
             if (f[4] != pass || v->npiece + 9 + 26 > GL_MAX_PIECES) continue;
+            if (g_xm_hold && g_xm_msg[2] && f[1] >= g_xm_msg_top - 2) continue;   /* (under the message's window on the DS: its words gone, an empty frame) */
             float fx = X + f[0], fw = (float)(f[2] - f[0] + 1), fh = (float)(f[3] - f[1] + 1);
             XM_WIN(fx, (float)f[1], fw, fh);
             for (int k = 0; k < 3 && g_xm_fsep[i][k]; k++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 4, 0, 0, 1), fx + 4, (float)g_xm_fsep[i][k], fw - 8, t);
@@ -8020,10 +8021,27 @@ static void xmenu_pieces(GlPresent* v) {
             if (fb >= f[1] + in)
                 bestiary_piece(v, 3, f[0] + in, f[1] + in, f[2] - f[0] - 2 * in + 1, fb - (f[1] + in) + 1, 30, fx + in, (float)f[1] + in, 1);   /* (30: its letters, greyed too, not the lines of the windows over it) */
         }
-    XM_WIN(wx, wy, w, h);
     int ly0 = (sep ? sep : top) + 1, in = g_xm_hold ? 3 : 1;   /* (kept between two windows: 3 pixels in, the lines of a window greyed not taken) */
     int lbot = bot - in, band1 = g_xm_band[3];               /* (its lines' last row, the band's bottom: above a message under it, not it again inside) */
-    if (g_xm_hold && g_xm_msg[2]) { if (lbot > g_xm_msg_top - 1) lbot = g_xm_msg_top - 1; if (band1 > g_xm_msg_top) band1 = g_xm_band[1]; }   /* (a band the message cuts: none, not a sliver of it) */
+    float hw = h;                                                /* (the window's height drawn) */
+    if (g_xm_hold && g_xm_msg[2]) {
+        if (lbot > g_xm_msg_top - 1) lbot = g_xm_msg_top - 1;
+        if (band1 > g_xm_msg_top) band1 = g_xm_band[1];          /* (a band the message cuts: none, not a sliver of it) */
+        /* the line the message's window cuts on the DS (its last row half hidden): left out whole, up to the blank between two
+         * lines; the window ends there (its lower lines are under the message, on the DS too) */
+        const uint32_t* px = g_engine_out[0];
+        for (int k = 0; k < 16 && lbot > ly0; k++, lbot--) {
+            int ink = 0;
+            for (int x = X0 + in; x <= X1 - in && !ink; x++) {
+                uint32_t c = px[lbot * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                ink = (r > 150 && g > 150 && b > 150) || (g_hdtext_on && g_hdtext_mask[0][lbot * 256 + x]);
+            }
+            if (!ink) break;
+        }
+        if (band1 > lbot) band1 = g_xm_band[1];
+        if (bot > lbot + in + 2) hw = (float)(lbot + in + 3 - top);
+    }
+    XM_WIN(wx, wy, w, hw);
     if (sep) {
         bestiary_piece(v, 3, X0 + in, top + in, X1 - X0 - 2 * in + 1, sep - top - 2 * in + 1, g_xm_hold ? 29 : 3, X0 + in + ox, top + in + oy, 1);   /* its name */
         set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 4, 0, 0, 1), wx + 4, sep + oy, w - 8, t);
@@ -8042,7 +8060,7 @@ static void xmenu_pieces(GlPresent* v) {
         for (int i = 0; i < g_xm_nisep; i++) set_rect(bestiary_piece(v, 0, 0, 0, 1, 1, 4, 0, 0, 1), wx + 4, g_xm_isep[i] + oy, w - 8, t);
         bestiary_piece(v, 3, X0 + 2, f[1] + 2, X1 - X0 - 3, f[3] - f[1] - 3, 30, X0 + 2 + ox, f[1] + 2 + oy, 1);   /* (30: its words, not its lines) */
     }
-    if (g_xm_box[2]) {                                           /* the box at the bottom, where it was */
+    if (g_xm_box[2] && !(g_xm_msg[2] && g_xm_box[1] + g_xm_box[3] > g_xm_msg_top)) {   /* the box at the bottom, where it was (not while a message covers it on the DS: empty, its gold gone) */
         const int* b = g_xm_box;
         XM_WIN(X + b[0], (float)b[1], (float)b[2], (float)b[3]);
         bestiary_piece(v, 3, b[0] + 2, b[1] + 2, b[2] - 4, b[3] - 4, 3, X + b[0] + 2, (float)b[1] + 2, 1);
