@@ -1768,8 +1768,9 @@ static void card_slots(const uint32_t* tp) {
     }
 }
 /* the bar's coloured edge (rows 161 and 174, inside its white one): the shown
- * character's own colour (the hero's blue, red, purple, pink...), the same all
- * along both rows; sat: how far from grey it must be (lower while fading) */
+ * character's own colour (one of 16: the hero's blue, red, purple, pink... or
+ * black (65, 65, 65), grey, near-white), the same all along both rows; sat: how far
+ * from grey it must be (0: any colour, grey too) */
 static int bar_colour(const uint32_t* px, int sat) {
     uint32_t c = px[161 * 256 + 6] & 0xFFFFFF;
     int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255, hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
@@ -1785,7 +1786,12 @@ static int bar_faded(const uint32_t* px) {                        /* the bar, th
         int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
         n += abs(ar - ag) < 10 && abs(ag - ab) < 10 && ar > 24;
     }
-    return n >= 13 && bar_colour(px, 12);
+    /* (the colour, any, grey too: darker than the edge, both fading alike; the
+     * near-white one, (239, 239, 239), as dark as the edge once nearly black,
+     * a white screen never) */
+    uint32_t e = px[160 * 256 + 6], c = px[161 * 256 + 6];
+    int el = (int)((e >> 16) & 255) + (int)((e >> 8) & 255) + (int)(e & 255), cl = (int)((c >> 16) & 255) + (int)((c >> 8) & 255) + (int)(c & 255);
+    return n >= 13 && bar_colour(px, 0) && (cl < el || (cl == el && el < 300));
 }
 static int hd_row(const uint8_t* m, int y, int x0, int x1) {   /* how many of a row's pixels are in a letter's box (the HD text's mask) */
     int n = 0;
@@ -1803,7 +1809,7 @@ static void equip_update(int a_on_top) {
      * colour inside them (rows 161 and 174: the character's, bar_colour()), on
      * the left half; the L sign over it */
     if (px_share(px, 6, 160, 8, 0, 15, 240, 255, 240, 255, 240, 255) < 9 || px_share(px, 6, 175, 8, 0, 15, 240, 255, 240, 255, 240, 255) < 9 ||
-        !bar_colour(px, 48) || px_share(px, 6, 149, 2, 0, 5, 70, 92, 100, 125, 150, 175) < 4) {
+        !bar_colour(px, 0) || px_share(px, 6, 149, 2, 0, 5, 70, 92, 100, 125, 150, 175) < 4) {   /* (any colour: a grey one too, (65, 65, 65)) */
         if (was && g_frame - seen < 60 && bar_faded(px)) g_equip = was;   /* (fading in or out: as it was, not the DS's screens a moment) */
         else if (was == 1 && g_frame - seen < 10) g_equip = was;  /* (another character coming: the bar redrawn a few frames; not the DS's screens either) */
         return;
