@@ -134,6 +134,10 @@ static int key_from_pad(Uint64 t) {
         if (!since[b]) since[b] = now;
         if (now - since[b] < 3000000000ull) held = 1;
     }
+    for (int x = SDL_GAMEPAD_AXIS_LEFTX; x <= SDL_GAMEPAD_AXIS_RIGHTY; x++) {   /* (a stick pushed: a layout's "stick as arrows / WASD" types along with it) */
+        int v = SDL_GetGamepadAxis(g_pad, (SDL_GamepadAxis)x);
+        if (v > 8000 || v < -8000) held = 1;
+    }
     return held;
 }
 static int g_minimap = 1;                                         /* widescreen: the map small in a corner of the one window (no second window), not in battles */
@@ -4568,15 +4572,20 @@ void frontend_init(int argc, char** argv) {
 static int key_from_pad(Uint64 t);
 static uint16_t key_bits(const bool* ks) { return key_from_pad(SDL_GetTicksNS()) ? 0 : controls_ds_keys(ks); }
 
+static uint16_t g_pb_out, g_pb_was; static uint8_t g_pb_up[16]; static int g_pb_quiet[4];   /* (pad_bits()'s memory: forgotten with the controller) */
 static uint16_t pad_bits(void) {
-    if (!g_pad) { g_fe_stick_x = g_fe_stick_y = g_fe_rstick_x = 0; g_fe_stick_keys = 0; return 0; }
+    if (!g_pad) {                                               /* (unplugged: what was held forgotten, not sent again 3 frames when it comes back) */
+        g_fe_stick_x = g_fe_stick_y = g_fe_rstick_x = 0; g_fe_stick_keys = 0;
+        g_pb_out = g_pb_was = 0; memset(g_pb_up, 0, sizeof g_pb_up); memset(g_pb_quiet, 0, sizeof g_pb_quiet);
+        return 0;
+    }
     SDL_Gamepad* p = g_pad;
     uint16_t k = controls_ds_pad(p);                           /* the buttons: Game > Controls (by position by default, like a DS) */
     int lx = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY);
     /* the stick as a D-pad (input.c decides). Pushed past 16000, let go under 11000: a stick
      * held near the line, or springing back, doesn't press twice; and for 8 frames after a
      * direction is let go its opposite isn't pressed (the stick overshooting the middle). */
-    static uint16_t was; static int quiet[4];
+    uint16_t was = g_pb_was; int* quiet = g_pb_quiet;
     const int axis[4] = { lx, -lx, -ly, ly };                    /* right, left, up, down: bits 4..7 */
     uint16_t s = 0;
     for (int d = 0; d < 4; d++) {
@@ -4585,21 +4594,20 @@ static uint16_t pad_bits(void) {
         if (axis[d] > (on ? 11000 : 16000) && !quiet[d]) s |= (uint16_t)(1 << (4 + d));
         else if (on) quiet[opp] = 8;
     }
-    was = s;
+    g_pb_was = s;
     /* No double press, whatever its cause (a worn button's bounce, a stick, a driver): a
      * button let go comes back as a new press only after 3 frames up (~50 ms, quicker than
      * any thumb); a shorter gap is as if it was held through. The game acts on presses, so
      * this delays nothing but a release, by those 3 frames. */
     {
-        static uint8_t up[16];
-        uint16_t now = k, held = 0;
-        static uint16_t out;
+        uint8_t* up = g_pb_up;
+        uint16_t now = k, held = 0, out = g_pb_out;
         for (int b = 0; b < 16; b++) {
             uint16_t m = (uint16_t)(1u << b);
             if (now & m) { up[b] = 0; held |= m; }
             else if ((out & m) && up[b] < 3) { up[b]++; held |= m; }
         }
-        out = held; k = held;
+        g_pb_out = held; k = held;
     }
     g_fe_stick_x = lx; g_fe_stick_y = ly; g_fe_stick_keys = s;
     g_fe_rstick_x = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX);
@@ -9128,13 +9136,15 @@ static void lobby_window(void) {
     }
 }
 
+static void pad_device_event(const SDL_Event* e);
 static void lobby_hook(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
         if (e.type == SDL_EVENT_QUIT) exit(0);
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+        if (e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) { pad_device_event(&e); continue; }   /* (a controller plugged in or out while waiting: kept track of, not lost for the game) */
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !key_from_pad(e.key.timestamp)) {   /* (not Steam's Escape for B: "Stop and play alone?") */
             SDL_Scancode k = e.key.scancode;
             SessionInfo si; session_info(&si);
             if (k == SDL_SCANCODE_ESCAPE) { if (si.state == 5) restart_with(NULL); else if (ask_yes("Cancel", "Stop and play alone? The game restarts.", "Stop")) restart_with(NULL); }
@@ -9596,6 +9606,7 @@ static int game_menu_event(const SDL_Event* e) {
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: {
         if (g_cap_action >= 0) return 0;                     /* Controls is waiting for a key */
+        if (key_from_pad(e->key.timestamp)) return 1;          /* (a key Steam types along with a button: the button alone counts, not twice; Escape for B not the whole menu shut, Enter for A not Quit chosen twice) */
         SDL_Scancode k = e->key.scancode;
         int a = controls_key_action(k, e->key.mod);
         if (k == SDL_SCANCODE_ESCAPE) { if (!e->key.repeat) gamemenu_close(); }
@@ -9702,6 +9713,7 @@ static int journal_event(const SDL_Event* e) {
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: {
         if (g_cap_action >= 0) return 0;
+        if (key_from_pad(e->key.timestamp) && !journal_searching()) return 1;   /* (a key Steam types along with a button: the button alone counts) */
         SDL_Scancode k = e->key.scancode;
         int a = controls_key_action(k, e->key.mod);
         if (journal_searching()) {   /* a page with a search: letters, digits, space go to it (SDL_EVENT_TEXT_INPUT), not to the shortcuts */
@@ -9823,6 +9835,7 @@ static void hotkey(int a) {
 /* Game > Controls: waiting for the key or button the player presses for an action */
 static int g_cap_action = -1, g_cap_what;                    /* what: 0 key, 1 second key, 2 controller button */
 static int g_pad_resync;                                     /* a button just given out: don't fire it while still held */
+static uint8_t g_pad_armed[CA_N];                             /* a controller shortcut: seen let go since plugged in (one resting pressed, reported late, fires nothing) */
 static void capture_done(const char* what) {
     if (what) notice("%s: %s", T(g_ctl[g_cap_action].name), T(what)); else notice("Not changed");
     g_cap_action = -1;
@@ -9934,6 +9947,7 @@ static void handle_events(void) {
             if (g_cap_action >= 0) capture_pad(e.gbutton.button);
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if ((e.gaxis.value > 8000 || e.gaxis.value < -8000) && e.gaxis.axis <= SDL_GAMEPAD_AXIS_RIGHTY) g_pad_ev_ns = e.gaxis.timestamp;   /* (Steam's keys sent with a stick: from the controller, key_from_pad()) */
             if (e.gaxis.value > 16000 || e.gaxis.value < -16000) g_hint_pad = 1;
             if (g_cap_action >= 0 && e.gaxis.value > 16000 && (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))
                 capture_pad(e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? CTL_PAD_LT : CTL_PAD_RT);
@@ -9972,17 +9986,21 @@ static void handle_events(void) {
             }
             if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED && g_opt.actual) { update_actual(); if (!g_fullscreen) layout_window(); }
             break;
-        case SDL_EVENT_GAMEPAD_ADDED:
-            if (!g_pad) { g_pad = SDL_OpenGamepad(e.gdevice.which); controls_pad_detect(g_pad); }
-            g_pad_resync = 20;                                   /* (its buttons as they are now, not pressed, for 20 frames (a driver's first report can come late): a shortcut given to one held or resting pressed (a trigger)
-                                                                  * at plugging in, Modern / Classic say, no longer fires by itself) */
-            break;
-        case SDL_EVENT_GAMEPAD_REMOVED:
-            if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = NULL;
-                if (!g_pad) g_pad = first_gamepad();   /* another one still plugged in */
-                controls_pad_detect(g_pad); g_pad_resync = 20;
-            }
-            break;
+        case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED: pad_device_event(&e); break;
+        }
+    }
+}
+
+/* a controller plugged in or out (handle_events(), and the session's lobby: lobby_hook()) */
+static void pad_device_event(const SDL_Event* e) {
+    if (e->type == SDL_EVENT_GAMEPAD_ADDED) {
+        if (!g_pad) { g_pad = SDL_OpenGamepad(e->gdevice.which); controls_pad_detect(g_pad); }
+        g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);   /* (its buttons as they are now, not pressed, for 20 frames; a shortcut only once seen let go: one held or resting pressed (a trigger) at plugging in, Modern / Classic say, fires nothing) */
+    } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        if (g_pad && SDL_GetGamepadID(g_pad) == e->gdevice.which) {
+            SDL_CloseGamepad(g_pad); g_pad = NULL;
+            g_pad = first_gamepad();                                 /* another one still plugged in */
+            controls_pad_detect(g_pad); g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);
         }
     }
 }
@@ -9998,6 +10016,9 @@ void frontend_frame(void) {
     { extern double g_t2d_ms; static double last; pr->d2 = (float)(g_t2d_ms - last); last = g_t2d_ms; }
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
+    if (g_pad && !SDL_GamepadConnected(g_pad)) {                  /* (gone without our hearing of it (an event lost): another one, if any) */
+        SDL_CloseGamepad(g_pad); g_pad = first_gamepad(); controls_pad_detect(g_pad); g_pad_resync = 20; memset(g_pad_armed, 0, sizeof g_pad_armed);
+    }
     if (g_win) {
         const bool* ks = SDL_GetKeyboardState(NULL);
         if (name_typing_active()) {                           /* typing the name: the keys that type aren't the game's buttons */
@@ -10008,12 +10029,13 @@ void frontend_frame(void) {
         } else g_fe_keys = key_bits(ks) | pad_bits();
         equip_triggers();
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
-        g_fast = controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad) || always_fast || g_turbo || (g_farm_on && g_farm_fast) || bootskip_active();
+        g_fast = (controls_key_held(CA_FAST, ks) && !key_from_pad(SDL_GetTicksNS())) || controls_pad_held(CA_FAST, g_pad) || always_fast || g_turbo || (g_farm_on && g_farm_fast) || bootskip_active();
         {   /* the controller's own shortcuts (stick clicks, triggers...): when pressed */
             static uint8_t was[CA_N];
             for (int a = CA_N_DS; a < CA_N; a++) {
                 int now = a != CA_FAST && controls_pad_held(a, g_pad);
-                if (now && !was[a] && !g_pad_resync) hotkey(a);
+                if (!now) g_pad_armed[a] = 1;
+                if (now && !was[a] && !g_pad_resync && g_pad_armed[a]) hotkey(a);
                 was[a] = (uint8_t)now;
             }
             if (g_pad_resync > 0) g_pad_resync--;
@@ -10043,6 +10065,12 @@ void frontend_frame(void) {
             static int select_for;
             int sel = g_pad && controls_pad_held(CA_SELECT, g_pad) && !controls_pad_held(CA_START, g_pad) &&
                       !controls_pad_held(CA_L, g_pad) && !controls_pad_held(CA_R, g_pad) && !session_requested();
+            /* the game gets SELECT when it's let go, if held under a second (a sort in the bag, its other uses):
+             * not while it's held (the bag was sorted before the menu came up) */
+            static int select_out;
+            if (sel) g_fe_keys &= (uint16_t)~(1u << g_ctl[CA_SELECT].ds_bit);
+            else if (select_for > 0 && select_for < 60) select_out = 4;
+            if (select_out > 0) { select_out--; g_fe_keys |= (uint16_t)(1u << g_ctl[CA_SELECT].ds_bit); }
             if (!sel) select_for = 0;
             else if (++select_for == 60) game_menu_toggle();
             capture_poll();                                       /* Game > Controls asked for a new key */
@@ -10079,7 +10107,7 @@ void frontend_frame(void) {
         } else if (g_tap_wait > 0) g_tap_wait--;
         game_menu_test();
         journal_test();
-        if (gamemenu_is_open() || journal_open()) g_fe_keys = 0;              /* the menu has the buttons (in a session the game goes on) */
+        if (gamemenu_is_open() || journal_open()) { g_fe_keys = 0; g_fe_stick_keys = 0; g_fe_stick_x = g_fe_stick_y = g_fe_rstick_x = 0; }              /* the menu has the buttons (in a session the game goes on) */
         uint64_t tp = SDL_GetPerformanceCounter();
         static int shown;                                     /* Modern > Start: the logos run unseen (the window stays as first drawn: black) */
         if (!shown || !bootskip_active()) { present(); if (!shown) { handover_ready(); if (g_win) present(); } shown = 1; }
