@@ -35,6 +35,8 @@ const ControlAction g_ctl[CA_N] = {
     [CA_REPORT] = { "bug_report", "Bug report", -1 },
     [CA_MENU] = { "menu", "Options menu (in the game; Esc or SELECT held, too)", -1 },
     [CA_JOURNAL] = { "journal", "Journal (quests, skills, vocations)", -1 },
+    [CA_WORLDMAP] = { "world_map", "World map", -1 },
+    [CA_AUTOWALK] = { "guide_walk", "Guide: walk to the destination", -1 },
 };
 
 int g_ctl_key[CA_N][2];
@@ -48,12 +50,12 @@ void controls_defaults(void) {
     K(CA_L, SDL_SCANCODE_Q, 0); K(CA_R, SDL_SCANCODE_W, 0);
     K(CA_START, SDL_SCANCODE_RETURN, 0); K(CA_SELECT, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_BACKSPACE);
     K(CA_UP, SDL_SCANCODE_UP, 0); K(CA_DOWN, SDL_SCANCODE_DOWN, 0); K(CA_LEFT, SDL_SCANCODE_LEFT, 0); K(CA_RIGHT, SDL_SCANCODE_RIGHT, 0);
-    K(CA_FAST, SDL_SCANCODE_TAB, 0); K(CA_PAUSE, SDL_SCANCODE_P, SDL_SCANCODE_PAUSE); K(CA_FULL, SDL_SCANCODE_F11, 0); K(CA_MINIMAP, SDL_SCANCODE_M, 0);
+    K(CA_FAST, SDL_SCANCODE_TAB, 0); K(CA_PAUSE, SDL_SCANCODE_P, SDL_SCANCODE_PAUSE); K(CA_FULL, SDL_SCANCODE_F11, 0); K(CA_MINIMAP, SDL_SCANCODE_N, 0);
     K(CA_WINSIZE, SDL_SCANCODE_F3, 0); K(CA_RES3D, SDL_SCANCODE_F4, 0); K(CA_MODE, SDL_SCANCODE_F5, 0);
     K(CA_LCD, SDL_SCANCODE_F6, 0); K(CA_SHELL, SDL_SCANCODE_F7, 0); K(CA_ACTUAL, SDL_SCANCODE_F8, 0);
     K(CA_VOLDOWN, SDL_SCANCODE_MINUS, 0); K(CA_VOLUP, SDL_SCANCODE_EQUALS, 0);
     K(CA_RESET, SDL_SCANCODE_R | CTL_MOD_CTRL, 0); K(CA_SHOT, SDL_SCANCODE_F12, 0); K(CA_REPORT, SDL_SCANCODE_F10, 0);
-    K(CA_JOURNAL, SDL_SCANCODE_J, 0);
+    K(CA_JOURNAL, SDL_SCANCODE_J, 0); K(CA_WORLDMAP, SDL_SCANCODE_M, 0); K(CA_AUTOWALK, SDL_SCANCODE_T, 0);
 #undef K
     /* the controller by position (like a DS): right = A, bottom = B, top = X, left = Y */
     g_ctl_pad[CA_A] = SDL_GAMEPAD_BUTTON_EAST; g_ctl_pad[CA_B] = SDL_GAMEPAD_BUTTON_SOUTH;
@@ -65,6 +67,7 @@ void controls_defaults(void) {
     g_ctl_pad[CA_MINIMAP] = SDL_GAMEPAD_BUTTON_RIGHT_STICK;     /* R3 */
     g_ctl_pad[CA_MENU] = SDL_GAMEPAD_BUTTON_GUIDE;             /* the PS / Xbox / Home button */
     g_ctl_pad[CA_JOURNAL] = SDL_GAMEPAD_BUTTON_LEFT_STICK;      /* L3 */
+    g_ctl_pad[CA_WORLDMAP] = SDL_GAMEPAD_BUTTON_MISC1;          /* Share / Capture */
 }
 
 /* ---------------------------------------------------------------- names */
@@ -239,11 +242,27 @@ static int parse_pad(const char* s) {
 }
 static void trim(char* s) { size_t n = strlen(s); while (n && (s[n - 1] == ' ' || s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == '\t')) s[--n] = 0; }
 
+static int g_wm_layout;                                           /* (the world map's key not in controls.ini yet: M as the keyboard says it, controls_layout()) */
+
+/* Once the keyboard is known (SDL's video up): the world map's key, when not
+ * chosen yet, is the key that says M (an AZERTY keyboard's is where QWERTY's ;
+ * is), unless it does something else already. */
+void controls_layout(void) {
+    if (!g_wm_layout) return;
+    g_wm_layout = 0;
+    SDL_Scancode m = SDL_GetScancodeFromKey(SDLK_M, NULL);
+    if (m == SDL_SCANCODE_UNKNOWN || m == SDL_SCANCODE_M || g_ctl_key[CA_WORLDMAP][0] != SDL_SCANCODE_M) return;
+    int owner = controls_key_owner(m, NULL);
+    if (owner >= 0 && owner != CA_WORLDMAP) return;
+    g_ctl_key[CA_WORLDMAP][0] = m;
+}
+
 void controls_load(void) {
     controls_defaults();
+    g_wm_layout = 1;
     FILE* f = fopen(INI, "r");
     if (!f) return;
-    char line[300];
+    char line[300]; int has_wm = 0;
     while (fgets(line, sizeof line, f)) {
         if (line[0] == '#') continue;
         char* eq = strchr(line, '='); if (!eq) continue;
@@ -255,8 +274,15 @@ void controls_load(void) {
         char* f3 = strstr(f2, " | "); if (!f3) continue; *f3 = 0; f3 += 3;
         trim(f1); trim(f2); trim(f3);
         g_ctl_key[a][0] = parse_key(f1); g_ctl_key[a][1] = parse_key(f2); g_ctl_pad[a] = parse_pad(f3);
+        if (a == CA_WORLDMAP) { has_wm = 1; g_wm_layout = 0; }
     }
     fclose(f);
+    /* a controls.ini from before the world map: M was the small map's; the world map takes it, the small map N */
+    if (!has_wm) {
+        for (int s = 0; s < 2; s++) if (g_ctl_key[CA_MINIMAP][s] == SDL_SCANCODE_M) g_ctl_key[CA_MINIMAP][s] = controls_key_owner(SDL_SCANCODE_N, NULL) < 0 ? SDL_SCANCODE_N : 0;
+        for (int a = 0; a < CA_N; a++) if (a != CA_WORLDMAP) for (int s = 0; s < 2; s++) if (g_ctl_key[a][s] == SDL_SCANCODE_M) g_ctl_key[CA_WORLDMAP][0] = 0;
+        if (g_ctl_pad[CA_WORLDMAP] != CTL_NONE && controls_pad_owner(g_ctl_pad[CA_WORLDMAP]) != CA_WORLDMAP) g_ctl_pad[CA_WORLDMAP] = CTL_NONE;
+    }
 }
 
 int controls_save(void) {

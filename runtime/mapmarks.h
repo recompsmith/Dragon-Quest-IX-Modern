@@ -60,3 +60,23 @@ extern int g_map_hero_ok;
  * overlay's scale (MAPMARKS_R pixels per DS pixel); *rgba NULL: none. 1 if
  * it changed. */
 int mapmarks_species(const uint8_t** rgba, int* w, int* h);
+
+/* Where the party is (the world map, worldmap.c): the place's code in
+ * maplist9.bin ("F01" a field, "M01M0000" a town...); on a field, the hero's
+ * x, z there. 0: unknown (no adventure yet), 1: a place (code only), 2: a
+ * field (x, z too). */
+int mapmarks_whereabouts(char* code, int n, float* x, float* z);
+
+/* The field's gathering spots now (the world map): their item, their places
+ * (the field's x, z), which sparkle now (bits), and where the save keeps the
+ * spot's state (its address, for mapmarks_gather_state()); code: the field. */
+typedef struct { int item, n, now; uint32_t save; float x[8], z[8]; } MapGather;
+int mapmarks_gather_list(MapGather* out, int max, char* code, int ncode);
+/* A spot's state in the save (any field): -1 off or unknown, 0 none due, else
+ * the places due (bits) the next time its field is entered. */
+int mapmarks_gather_state(uint32_t save, int n);
+/* The treasure map followed: 1 if any; its field's number (20000 + n), the
+ * way in (the field's x, z), found yet. */
+int mapmarks_tmap(int* field, float* x, float* z, int* found);
+/* A field's collision triangles (the guide): x0 y0 z0 x1 y1 z1 x2 y2 z2 ny each, in field units (malloc'ed); their count. */
+int mapmarks_field_tris(const char* code, float** out);

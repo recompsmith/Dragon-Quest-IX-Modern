@@ -26,6 +26,7 @@ enum { GL_LAYER_HINT,                                 /* a button's sign over th
        GL_LAYER_PAGE,                                 /* a page drawn again by us over its windows: its words, lines, bars (frontend_sdl.c pg_show) */
        GL_LAYER_CREST,                                /* changing vocation: the job's coat of arms (frontend_sdl.c voc_page) */
        GL_LAYER_VOCS,                                 /* ...the jobs' signs down its list */
+       GL_LAYER_GUIDE,                                /* the guide's arrow to the world map's destination, top middle (guide.c) */
        GL_LAYERS };
 
 int gl_render_init(int scale);                        /* 0 on failure (use the software path) */
