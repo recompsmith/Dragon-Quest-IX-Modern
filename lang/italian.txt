@@ -396,6 +396,21 @@ it = Salta i loghi e il &filmato iniziale
 en = &Battle speed
 it = Velocità delle &battaglie
 
+en = &Text speed
+it = Velocità del &testo
+
+en = &Normal (as on a DS)
+it = &Normale (come su DS)
+
+en = &Fast
+it = &Veloce
+
+en = &Instant
+it = &Istantanea
+
+en = Hold &B: the whole text at once
+it = Tieni premuto &B: tutto il testo subito
+
 en = &Normal
 it = &Normale
 
@@ -413,6 +428,9 @@ it = Solo durante il &turno (comandi al ritmo solito)
 
 en = &Victory messages go by themselves (not after a level up)
 it = Messaggi di &vittoria automatici (non dopo un aumento di livello)
+
+en = Battles: each &monster's name, weaknesses, HP and MP over it
+it = Battaglie: &nome, debolezze, PV e PM di ogni mostro sopra di lui
 
 en = Sa&ve by itself every 10 minutes (on the field, as at a church)
 it = Sal&vataggio automatico ogni 10 minuti (sul campo, come in chiesa)
