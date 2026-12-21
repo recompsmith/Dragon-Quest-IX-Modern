@@ -302,6 +302,9 @@ static int g_reload_pace;       /* into or out of Attributes, the game reloading
 static int g_gpu_cap = GL_MAX_SCALE;                          /* 3D resolution Auto: the most this graphics card draws fast enough (gpu_budget) */
 static float g_gpu_load = -1;                                     /* ...the share of the time its GPU was busy, the last second (-1: not measured) */
 static int g_battle_speed = 1;  /* Modern > Battle speed: 1 to 4 times as fast (not in a session) */
+static int g_text_speed = 0;    /* Modern > Text speed: 0 as on a DS, 1 fast, 2 instant (while a message types out; textspeed.c) */
+static int g_text_hold_b = 0;   /* ...B held: the whole text at once */
+int textspeed_typing(void);
 static int g_battle_turn_only;  /* ...only while the turn plays out: choosing the commands at the usual pace */
 static int g_skip_intro = BOOTSKIP_LOGOS;   /* Modern > Start: skip the logos (1), and the opening movie (2) */
 static int g_all_options;       /* every option in the menus and on the keys (settings.ini all_options), else only the project's own setup */
@@ -3969,6 +3972,8 @@ static void settings_load(void) {
         else if (!strcmp(key, "trophy_sound")) trophies_sound_enable(atoi(val) != 0);
         else if (!strcmp(key, "battle_speed")) { int v = atoi(val); if (v >= 1 && v <= 4) g_battle_speed = v; }
         else if (!strcmp(key, "battle_speed_turn_only")) g_battle_turn_only = atoi(val) != 0;
+        else if (!strcmp(key, "text_speed")) { int v = atoi(val); if (v >= 0 && v <= 2) g_text_speed = v; }
+        else if (!strcmp(key, "text_hold_b")) g_text_hold_b = atoi(val) != 0;
         else if (!strcmp(key, "battle_victory_auto")) g_battle_auto_victory = atoi(val) != 0;
         else if (!strcmp(key, "save_backups")) g_save_backups = atoi(val) != 0;
         else if (!strcmp(key, "autosave")) g_autosave = atoi(val) != 0;
@@ -4094,6 +4099,8 @@ static void settings_save(void) {
     fprintf(f, "# victory_auto 1: after a win, the messages turn their page by themselves (not after a level up): 0 or 1\n");
     fprintf(f, "battle_speed = %d\n", g_battle_speed);
     fprintf(f, "battle_speed_turn_only = %d\n", g_battle_turn_only);
+    fprintf(f, "text_speed = %d\n", g_text_speed);
+    fprintf(f, "text_hold_b = %d\n", g_text_hold_b);
     fprintf(f, "battle_victory_auto = %d\n", g_battle_auto_victory);
     fprintf(f, "# Modern > Save by itself every 10 minutes (on the field, while free to walk; not while playing with friends): 0 or 1\n");
     fprintf(f, "autosave = %d\n", g_autosave);
@@ -8524,6 +8531,8 @@ static void menu_sync(void) {
     menu_check(MI_CONFIRM_BOTTOM, g_ctl_pad[CA_A] == SDL_GAMEPAD_BUTTON_SOUTH);
     for (int i = 0; i < 3; i++) menu_check(MI_SKIP0 + i, g_skip_intro == i);
     for (int i = 0; i < 4; i++) { int id = i < 3 ? MI_BSPEED1 + i : MI_BSPEED4; menu_check(id, g_battle_speed == i + 1); menu_enable(id, !session_requested()); }
+    for (int i = 0; i < 3; i++) { menu_check(MI_TSPEED0 + i, g_text_speed == i); menu_enable(MI_TSPEED0 + i, !session_requested()); }
+    menu_check(MI_TSPEED_HOLDB, g_text_hold_b); menu_enable(MI_TSPEED_HOLDB, !session_requested());
     menu_check(MI_BSPEED_TURN, g_battle_turn_only); menu_enable(MI_BSPEED_TURN, !session_requested() && g_battle_speed > 1);
     menu_check(MI_BVICTORY, g_battle_auto_victory); menu_enable(MI_BVICTORY, !session_requested());
     menu_check(MI_SAVEBAK, g_save_backups);
@@ -9312,6 +9321,8 @@ static void do_action(int id) {
     case MI_SKIP0: case MI_SKIP0 + 1: case MI_SKIP0 + 2: g_skip_intro = id - MI_SKIP0; break;
     case MI_BSPEED1: case MI_BSPEED1 + 1: case MI_BSPEED1 + 2: g_battle_speed = id - MI_BSPEED1 + 1; break;
     case MI_BSPEED4: g_battle_speed = 4; break;
+    case MI_TSPEED0: case MI_TSPEED0 + 1: case MI_TSPEED0 + 2: g_text_speed = id - MI_TSPEED0; break;
+    case MI_TSPEED_HOLDB: g_text_hold_b = !g_text_hold_b; break;
     case MI_BSPEED_TURN: g_battle_turn_only = !g_battle_turn_only; break;
     case MI_BVICTORY: g_battle_auto_victory = !g_battle_auto_victory; break;
     case MI_SAVEBAK: g_save_backups = !g_save_backups; break;
@@ -10132,9 +10143,19 @@ void frontend_frame(void) {
     }
     int speed = battle && g_battle_speed > 1 && !g_fast && !session_requested() ? g_battle_speed : 1;   /* Modern > Battle speed */
     if (g_reload_pace && !g_fast && !session_requested() && speed < 4) speed = 4;   /* (Attributes' reload: as faster battles, its sound kept) */
+    /* Modern > Text speed: while a message types out letter by letter, the game 3 times as fast
+     * (fast), or as fast as it goes (instant, or B held): the page whole at once, then the usual
+     * pace (the game waits for A as ever). Not in a session (its PCs keep the same pace). */
+    int text_rush = 0;
+    { static int dbg = -1; if (dbg < 0) dbg = getenv("DQIX_TSDBG") != NULL; if (dbg && textspeed_typing()) fprintf(stderr, "typing f%llu t%llu\n", (unsigned long long)g_frame, (unsigned long long)SDL_GetTicks()); }   /* (tests) */
+    if ((g_text_speed || g_text_hold_b) && !g_fast && !session_requested() && textspeed_typing()) {
+        int b_held = g_text_hold_b && (g_fe_keys & (1u << g_ctl[CA_B].ds_bit));
+        if (g_text_speed == 2 || b_held) text_rush = 1;
+        else if (speed < 3) speed = 3;
+    }
     sound_set_speed(speed);
     g_battle_pace = speed;
-    if (g_fast) {
+    if (g_fast || text_rush) {
         sound_discard();
         g_next_frame = now;
     } else {
