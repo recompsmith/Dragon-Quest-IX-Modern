@@ -7126,7 +7126,10 @@ static int caract_page(GlPresent* v, int ww, int wh) {
         pg_text(x, 205, 34, stats && greyed ? LABEL : WHITE, 0, job);
         if (lv[0]) pg_text(x + wj + 22, 207, 28, LABEL, 0, lv);
         if (pg_n > 1) { pg_tri(1146, 205, 30, 0, GOLD); pg_tri(1822, 205, 30, 1, GOLD); }
-        if (pg_n > 1) for (int i = 0; i < pg_n && i < 8; i++) pg_box(1846 - (pg_n - 1 - i) * 20, 260, 12, 12, i + 1 == pg_at ? GOLD : 0x5B5F66, 1);
+        if (pg_n > 1) {                                            /* (its pages: a dot each under the job's name, between the arrows; not on the Exp. line, where they read as stray squares) */
+            int n = pg_n < 8 ? pg_n : 8; float x0 = 1496 - (n - 1) * 10;
+            for (int i = 0; i < n; i++) pg_box(x0 + i * 20 - 5, 228, 10, 10, i + 1 == pg_at ? GOLD : 0x5B5F66, 1);
+        }
     }
     if (stats) {
         static const char* const ON[5] = { "Current job", "Vocation actuelle", "Aktuelle Berufung", "Vocazione attuale", "Vocaci\xC3\xB3n actual" };
@@ -7169,14 +7172,53 @@ static int caract_page(GlPresent* v, int ww, int wh) {
             line = nl ? nl + 1 : NULL;
         }
     } else {
-        char all[2400]; int lic[16][4], nli = 0, used = 0; hdtext_text(eb, 2, 17, 254, 162, all, sizeof all, NULL, lic, &nli, 16);
+        /* another category: the game's words. Abilities and traits come in two columns (a skill each,
+         * its name over its list), job levels in a grid (each job's name over its level): each half
+         * read alone, laid out side by side, a job's level beside its name (issue #241's page) */
+        char col[2][1400]; int lic[2][16][4], nli[2] = { 0, 0 };
+        hdtext_text(eb, 2, 17, 127, 162, col[0], sizeof col[0], NULL, lic[0], &nli[0], 16);
+        hdtext_text(eb, 129, 17, 254, 162, col[1], sizeof col[1], NULL, lic[1], &nli[1], 16);
+        int two = tab >= 2 && tab <= 4;                             /* (spells: one column, its words across) */
+        if (!two) { hdtext_text(eb, 2, 17, 254, 162, col[0], sizeof col[0], NULL, lic[0], &nli[0], 16); }
         pg_box(1146, 304, 700, 1.5f, LINE, 1);
-        char* line = all; int r = 0;
-        while (line && *line && r < 13) {
-            char* nl = strchr(line, '\n'); if (nl) *nl = 0;
-            pg_words(v, C, mid, oy, 1146, 340 + 44 * r, 27, greyed ? LABEL : WHITE, 0, line, 1, lic, &used, nli);
-            r++;
-            line = nl ? nl + 1 : NULL;
+        if (tab == 4) {                                            /* (job levels: one list, the game's order (its grid row by row), each name at the left, its level on one column at the right: never against a name, the DS's wider letters as the HD's) */
+            char* jn[2][8]; char* jl[2][8]; int nj[2] = { 0, 0 };
+            for (int c = 0; c < 2; c++) {
+                char* line = col[c];
+                while (line && *line && nj[c] < 8) {
+                    char* nl = strchr(line, '\n'); if (nl) *nl = 0;
+                    while (*line == ' ') line++;
+                    if (!*line) { line = nl ? nl + 1 : NULL; continue; }
+                    char* lv = nl ? nl + 1 : NULL; char* nl2 = lv ? strchr(lv, '\n') : NULL;
+                    if (nl2) *nl2 = 0;
+                    while (lv && *lv == ' ') lv++;
+                    jn[c][nj[c]] = line; jl[c][nj[c]] = lv; nj[c]++;
+                    line = nl2 ? nl2 + 1 : NULL;
+                }
+            }
+            for (int i = 0, r = 0; i < 8 && r < 13; i++)
+                for (int c = 0; c < 2 && r < 13; c++) {
+                    if (i >= nj[c]) continue;
+                    float cy = 340 + 44 * r++;
+                    pg_text(1146, cy, 27, greyed ? LABEL : WHITE, 0, jn[c][i]);
+                    if (jl[c][i] && *jl[c][i]) pg_text(1846, cy, 27, GOLD, 2, jl[c][i]);
+                    pg_box(1146, cy + 22, 700, 1, LINE, 0.35f);
+                }
+            two = 0;
+        }
+        for (int c = 0; c < (two ? 2 : tab == 4 ? 0 : 1); c++) {
+            const float x0 = c ? 1520 : 1146;
+            char* line = col[c]; int r = 0, used = 0;
+            while (line && *line && r < 13) {
+                char* nl = strchr(line, '\n'); if (nl) *nl = 0;
+                while (*line == ' ') line++;
+                if (!*line) { line = nl ? nl + 1 : NULL; continue; }
+                float cy = 340 + 44 * r;
+                int head = two && r == 0;                         /* (a column's first line: its skill, as a heading) */
+                pg_words(v, C, mid, oy, x0, cy, 27, head ? GOLD : greyed ? LABEL : WHITE, 0, line, 1, lic[c], &used, nli[c]);
+                r++;
+                line = nl ? nl + 1 : NULL;
+            }
         }
     }
     {   /* the keys, as the mockup: each its round(s), what it does */
