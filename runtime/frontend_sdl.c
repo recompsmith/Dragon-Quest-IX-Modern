@@ -175,8 +175,12 @@ static int g_cc_step, g_cc_topeng, g_cc_fade, g_cc_fade_kb;      /* the creation
 static void cc_take_back(const uint32_t* tp);
 static int g_cc_n, g_cc_box[2][4];                               /* widescreen, the character's creation: its windows on the touch screen (creation_update): x, y, w, h */
 static int g_cc_at[2][2];                                         /* ...where each goes in the pop-up (DS pixels; as on the touch screen, but for Patty's last question) */
+static float g_cc_msg_at[4], g_cc_ok_at[4]; static uint64_t g_cc_msg_drawn; static int g_cc_keys_put;   /* (the message's window and its Confirm key on the canvas, the frame drawn: a click on them closes it) */
+static int g_cc_msg, g_cc_held, g_cc_hints;                       /* ...the game's message over the keyboard (the name refused: g_cc_box[0] its text box); the last pop-ups kept a few frames (creation_update); the keys' hints still over the last question (its first frame) */
 static int g_name_typing = 1;                                     /* Modern > Type the name with the keyboard (on by default since settings_version 5) (the character's creation: name_typing_step()) */
 static uint32_t g_type_q[64]; static int g_type_n;                /* ...the letters typed, not yet pressed on the game's keyboard ('\b' erase, '\n' OK) */
+static int g_type_armed;                                          /* ...no key that types held since its keyboard came back (a key held to close a message types nothing) */
+static uint8_t g_key_latch[SDL_SCANCODE_COUNT];                  /* the creation's message: a key pressed and let go between two frames still pressed (2 frames) */
 static int g_tap_x, g_tap_y, g_tap_frames, g_tap_wait, g_tap_tries;   /* ...the game's key being pressed, for how long; then the frames to wait */
 static int g_pop_win[4];                                          /* widescreen: a page on the top screen without its backdrop, popped up (pop_update): x, y, w, h (w 0: none) */
 static float g_pop_at[3];                                         /* ...where on the canvas: x, y, scale (pop_place) */
@@ -3099,7 +3103,10 @@ static void creation_back(const GlPresent* v, int W, int H, float s) {
     gl_set_layer(GL_LAYER_BACK, img, W, H);
 }
 /* where a line's letters are in a box of a screen: its own pixels' (light ones), or its HD letters' */
-static int cc_extent(int screen_top, int x0, int y0, int x1, int y1, int* ex0, int* ex1) {
+static int cc_extent_c(int screen_top, int x0, int y0, int x1, int y1, int* ex0, int* ex1, int colon);
+static int cc_extent(int screen_top, int x0, int y0, int x1, int y1, int* ex0, int* ex1) { return cc_extent_c(screen_top, x0, y0, x1, y1, ex0, ex1, 1); }
+/* (colon 0: what was chosen, a name: no colon after them, their last narrow letter kept: "Type 1", "Bill" without the HD text) */
+static int cc_extent_c(int screen_top, int x0, int y0, int x1, int y1, int* ex0, int* ex1, int colon) {
     int eng = screen_top ? g_cc_topeng : !g_cc_topeng, a = 256, b = -1;
     uint8_t col[256] = { 0 };
     const uint32_t* px = g_engine_out[eng];
@@ -3108,13 +3115,32 @@ static int cc_extent(int screen_top, int x0, int y0, int x1, int y1, int* ex0, i
     if (b >= a) {                                                 /* (a colon after the word, apart: not the word's) */
         int c0 = b; while (c0 > a && col[c0 - 1]) c0--;
         int g = c0 - 1; while (g > a && !col[g]) g--;
-        if (b - c0 <= 2 && c0 - g >= 3 && g > a) b = g;
+        if (colon && b - c0 <= 2 && c0 - g >= 3 && g > a) b = g;
     }
     const HdGlyph* gl = NULL; int ng = g_hdtext_on ? hdtext_glyphs(eng, &gl) : 0;
     for (int i = 0; i < ng; i++) if (gl[i].y >= y0 - 2 && gl[i].y < y1 && gl[i].x >= x0 && gl[i].x < x1) { if (gl[i].x < a) a = gl[i].x; if (gl[i].x + gl[i].w + 2 > b) b = gl[i].x + gl[i].w + 2; }   /* (+2: an HD letter a little wider than its box) */
     if (b < a) return 0;
     if (b > 255) b = 255;
     *ex0 = a; *ex1 = b + 1;
+    return 1;
+}
+/* ...all the letters' box (a message's lines: its last full stop too), the same way (HD letters: 13 rows) */
+static int cc_ink(int screen_top, int x0, int y0, int x1, int y1, int* e) {
+    int eng = screen_top ? g_cc_topeng : !g_cc_topeng, a = 256, b = -1, t = 192, u = -1;
+    const uint32_t* px = g_engine_out[eng];
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        uint32_t c = px[y * 256 + x];
+        if (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) > 450) { if (x < a) a = x; if (x > b) b = x; if (y < t) t = y; u = y; }
+    }
+    const HdGlyph* gl = NULL; int ng = g_hdtext_on ? hdtext_glyphs(eng, &gl) : 0;
+    for (int i = 0; i < ng; i++) if (gl[i].y >= y0 - 2 && gl[i].y < y1 && gl[i].x >= x0 && gl[i].x < x1) {
+        if (gl[i].x < a) a = gl[i].x;
+        if (gl[i].x + gl[i].w + 2 > b) b = gl[i].x + gl[i].w + 2;
+        if (gl[i].y < t) t = gl[i].y;
+        if (gl[i].y + 13 > u) u = gl[i].y + 13;
+    }
+    if (b < a || u < t) return 0;
+    e[0] = a < x0 ? x0 : a; e[1] = b + 1 > x1 ? x1 : b + 1; e[2] = t < y0 ? y0 : t; e[3] = u + 1 > y1 ? y1 : u + 1;
     return 1;
 }
 enum { CC_ROW0 = 46, CC_RH = 16 };                                /* the character screen's list: its rows */
@@ -3187,7 +3213,7 @@ static void creation_pieces(GlPresent* v, int ww, int wh) {
     for (int i = 0; i < 8; i++) {
         float ry = l.ry0 + i * l.rh, kl = 0.62f, y = ry + (l.rh - 14 * kl) / 2;
         int a, b, va, vb, ry_ds = CC_ROW0 + i * CC_RH;
-        int val = cc_extent(1, g_cc_val_x, ry_ds, 254, ry_ds + 14, &va, &vb);
+        int val = cc_extent_c(1, g_cc_val_x, ry_ds, 254, ry_ds + 14, &va, &vb, 0);
         if (cc_extent(1, g_cc_lab_x, ry_ds, g_cc_lab_x1, ry_ds + 14, &a, &b)) {
             float room = l.lw - 27 * C - (val ? (float)(vb - va + 2) * kl + 8 * C : 0), kn = fminf(kl, room / (float)(b - a + 2));   /* (a long name and what was chosen: the name smaller, not over it (Italian)) */
             bestiary_piece(v, 0, (float)a - 1, (float)ry_ds, (float)(b - a) + 2, 14, 3, l.lx + 15 * C, ry + (l.rh - 14 * kn) / 2, kn);   /* its name (not its number) */
@@ -3202,7 +3228,21 @@ static void creation_pieces(GlPresent* v, int ww, int wh) {
         int a, b, ry_ds = CC_ROW0 + (step - 1) * CC_RH;
         if (cc_extent(1, g_cc_lab_x, ry_ds, g_cc_lab_x1, ry_ds + 14, &a, &b)) bestiary_piece(v, 0, (float)a - 1, (float)ry_ds, (float)(b - a) + 2, 14, 3, l.px, l.head_y - 4 * C - 14 * 1.05f, 1.05f);
     }
-    if (g_cc_n && step == 9) {                                    /* the last question: its words big across the right, Yes / No under them */
+    if (g_cc_msg) {                                               /* the game's message (the name refused): its words in our window, in the panel under the step's name */
+        const int* b = g_cc_box[0]; int ex[4] = { b[0] + 4, b[0] + b[2] - 4, b[1] + 4, b[1] + 18 };
+        cc_ink(0, b[0], b[1], b[0] + b[2], g_cc_keys_put && b[1] + b[3] > 162 ? 162 : b[1] + b[3], ex);   /* (not the Confirm put back under it) */
+        int a = ex[0] - 2, e = ex[1] + 2, t = ex[2] - 2, u = ex[3] + 2;                          /* (a letter's shadow, an HD letter a little bigger than its box) */
+        if (a < b[0]) a = b[0];
+        if (e > b[0] + b[2]) e = b[0] + b[2];
+        if (t < b[1]) t = b[1];
+        if (u > b[1] + b[3]) u = b[1] + b[3];
+        float pad = 14 * C, x0 = l.px - 24 * C, w = v->cw - 24 * C - x0;   /* (a little wider than the panel, not over the character) */
+        float k = fminf(0.85f, (w - 2 * pad) / (float)(e - a));
+        float wh = (float)(u - t) * k + 2 * pad, y0 = l.head_y + 24 * C;
+        modern_window(v, x0, y0, w, wh);
+        bestiary_piece(v, 1, (float)a, (float)t, (float)(e - a), (float)(u - t), 3, x0 + (w - (float)(e - a) * k) / 2, y0 + pad, k);
+        g_cc_msg_at[0] = x0; g_cc_msg_at[1] = y0; g_cc_msg_at[2] = w; g_cc_msg_at[3] = wh; g_cc_msg_drawn = g_frame;   /* (its Confirm: g_cc_ok_at, kept from the frame drawn) */
+    } else if (g_cc_n && step == 9) {                                    /* the last question: its words big across the right, Yes / No under them */
         const int* yn = g_cc_box[0], *tb = g_cc_box[1];
         float x0 = l.cx + 95 * C, w = v->cw - 32 * C - x0, kt = fminf(0.75f, w / (float)tb[2]), ky = 0.85f;
         float* q = v->piece[v->npiece++];
@@ -3234,32 +3274,35 @@ static void creation_pieces(GlPresent* v, int ww, int wh) {
         }
         if (named) {                                              /* the name, its letters big, under the step's name */
             const int* b = g_cc_box[0]; int a, e;
-            if (!cc_extent(0, b[0], b[1], b[0] + b[2], b[1] + b[3], &a, &e)) { a = b[0]; e = b[0] + b[2]; }
+            if (!cc_extent_c(0, b[0], b[1], b[0] + b[2], b[1] + b[3], &a, &e, 0)) { a = b[0]; e = b[0] + b[2]; }
             float kn = 1.6f, w = (float)(e - a + 2) * kn;
             if (w > l.pw) { kn *= l.pw / w; w = l.pw; }
             bestiary_piece(v, 1, (float)a - 1, (float)b[1], (float)(e - a) + 2, (float)b[3], 3, l.px, l.head_y + 14 * C, kn);
         }
         if (step >= 2 && step <= 7) {                             /* what is chosen, under them */
             int a, b, ry_ds = CC_ROW0 + (step - 1) * CC_RH;
-            if (cc_extent(1, g_cc_val_x, ry_ds, 254, ry_ds + 14, &a, &b)) {
+            if (cc_extent_c(1, g_cc_val_x, ry_ds, 254, ry_ds + 14, &a, &b, 0)) {
                 float kv = 0.8f;
                 bestiary_piece(v, 0, (float)a - 1, (float)ry_ds, (float)(b - a) + 2, 14, 3, l.px + l.pw / 2 - (float)(b - a + 2) * kv / 2, y + (float)(uy1 - uy0) * k + 14 * C, kv);
             }
         }
     }
-    /* the keys, the game's words for them: L R Pivot under the character, A and B at the bottom right */
-    {   const float kh = 24 * C, kw = 0.62f, by = v->ch - 18 * C - kh;
+    /* the keys, the game's words for them: L R Pivot under the character, A and B at the bottom right
+     * (under the game's message: Confirm alone, in its place (creation_update() put its words back);
+     * not on the last question's first frame: g_cc_hints) */
+    if (!g_cc_hints) {   const float kh = 24 * C, kw = 0.62f, by = v->ch - 18 * C - kh;
         int a, b;
         float x = v->cw - 30 * C;
         if (cc_extent(0, 209, 166, 246, 181, &a, &b)) {           /* B: back */
-            x -= (float)(b - a + 2) * kw; bestiary_piece(v, 1, (float)a - 1, 166, (float)(b - a) + 2, 15, 12, x, by + (kh - 15 * kw) / 2, kw);
-            bestiary_key(v, GL_LAYER_KEY3, CA_B, 0, by, kh); { float* q = v->layer[GL_LAYER_KEY3]; x -= 7 * C + q[2]; q[0] = x; } x -= 20 * C;
+            x -= (float)(b - a + 2) * kw; if (!g_cc_msg) bestiary_piece(v, 1, (float)a - 1, 166, (float)(b - a) + 2, 15, 12, x, by + (kh - 15 * kw) / 2, kw);
+            bestiary_key(v, GL_LAYER_KEY3, CA_B, 0, by, kh); { float* q = v->layer[GL_LAYER_KEY3]; x -= 7 * C + q[2]; q[0] = x; if (g_cc_msg) q[2] = q[3] = 0; } x -= 20 * C;
         }
         if (cc_extent(0, 150, 166, 200, 181, &a, &b)) {           /* A: confirm */
             x -= (float)(b - a + 2) * kw; bestiary_piece(v, 1, (float)a - 1, 166, (float)(b - a) + 2, 15, 12, x, by + (kh - 15 * kw) / 2, kw);
             bestiary_key(v, GL_LAYER_KEY2, CA_A, 0, by, kh); { float* q = v->layer[GL_LAYER_KEY2]; x -= 7 * C + q[2]; q[0] = x; }
+            if (g_cc_msg) { float* q = v->layer[GL_LAYER_KEY2]; g_cc_ok_at[0] = q[0]; g_cc_ok_at[1] = by; g_cc_ok_at[2] = v->cw - 30 * C - q[0]; g_cc_ok_at[3] = kh; }
         }
-        if (step >= 1 && step <= 8 && cc_extent(0, 26, 166, 60, 181, &a, &b)) {   /* L R: turn the character */
+        if (!g_cc_msg && step >= 1 && step <= 8 && cc_extent(0, 26, 166, 60, 181, &a, &b)) {   /* L R: turn the character */
             float kk = 18 * C, yy = l.ring_y + 30 * C, w = (float)(b - a + 2) * 0.5f;
             bestiary_key(v, GL_LAYER_KEY0, CA_L, 0, yy, kk); bestiary_key(v, GL_LAYER_KEY1, CA_R, 0, yy, kk);
             float* q0 = v->layer[GL_LAYER_KEY0], *q1 = v->layer[GL_LAYER_KEY1], tot = q0[2] + q1[2] + w + 16 * C;
@@ -4609,6 +4652,15 @@ static uint16_t pad_bits(void) {
 /* Window pixel -> bottom-screen pixel; returns 0 when outside it, unless
  * clamp is set (a drag that started on the screen stays on its edge, as a
  * stylus would at the rim). */
+static int cc_msg_hit(float lx, float ly) {                     /* (the refusal's window or its Confirm key, on the canvas) */
+    if (!g_cc_msg || g_frame - g_cc_msg_drawn > 2) return 0;
+    for (int i = 0; i < 2; i++) {
+        const float* r = i ? g_cc_ok_at : g_cc_msg_at;
+        if (r[2] > 0 && lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) return 1;
+    }
+    return 0;
+}
+static void type_tap(int x, int y);
 static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int clamp) {
     float lx, ly;
     GlPresent v;
@@ -4618,6 +4670,7 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         canvas_layout_for(&v, ww, wh, win == g_win2);
         lx = ((float)wx + 0.5f - v.ox) / v.sc; ly = ((float)wy + 0.5f - v.oy) / v.sc;
     } else { canvas_layout(&v, 1, 1); SDL_RenderCoordinatesFromWindow(g_ren, wx, wy, &lx, &ly); }
+    if (g_gl && cc_msg_hit(lx, ly)) return 0;                     /* (the refusal's window: its click a tap of its own, cc_msg_click()) */
     if (g_skill && g_frame - g_skp.at < 3 && !clamp)                  /* the skill points' page: a click on a character's tab (g_skm) */
         for (int i = 0; i < g_skp.n; i++) {
             const float* r = g_skp.tab[i];
@@ -5277,9 +5330,10 @@ static int card_page(const uint32_t* px) {
  * in them (g_cc_box: the choices or the name's keyboard, and the
  * name above it), popped up over the big screen (canvas_layout_for()). None
  * once the name is done (OK) or outside the creation. */
-static void creation_update(int a_on_top) {
+static int g_cc_title_ok;                                         /* (creation_detect: the character screen's title window seen this frame) */
+static void creation_detect(int a_on_top) {
     static uint64_t asked; static uint32_t lit; uint32_t now = 0;  /* (the last question seen: its frame, how bright the backdrop was) */
-    g_cc_n = 0; g_cc_step = 0; g_cc_fade = 0; g_cc_fade_kb = 0;
+    g_cc_n = 0; g_cc_step = 0; g_cc_fade = 0; g_cc_fade_kb = 0; g_cc_msg = 0; g_cc_hints = 0; g_cc_title_ok = 0;
     int side = 0;
     if (!g_gl || !(WIDE_GL && g_wide && !g_side_by_side && !(g_two && !g_single)) || !g_minimap || g_small_blank) return;
     if (gl_wide_shown(&side) != 0) return;
@@ -5301,6 +5355,7 @@ static void creation_update(int a_on_top) {
         }
 #undef TP_SUM
         g_cc_topeng = a_on_top ? 0 : 1;
+        g_cc_title_ok = 1;
         cc_take_back(tp);
     }
     int lp = CC_SUM(6, 100);                                      /* the parchment: about 520 when bright (260 greyed under Patty's last question) */
@@ -5331,6 +5386,24 @@ static void creation_update(int a_on_top) {
         if (!(r * 100 > b * 140 && CC_SUM(probe[i][0], probe[i][1]) * 100 > lp * 70)) parchment = 0;   /* (warm, as bright as the rim) */
     }
     if (!parchment) {
+        /* The game's message over the keyboard (the name refused: "Sorry, but that name
+         * isn't allowed."): its text box along the bottom of the touch screen, dark from
+         * side to side, the parchment still bright at the right (not Patty's last
+         * question, its Yes / No there): our page stays, the message in our window */
+        uint32_t c = px[100 * 256 + 249];
+        int r = (c >> 16) & 255, b = c & 255, dark = 0, y0 = 186;
+        for (int x = 8; x < 248; x++) dark += CC_SUM(x, 186) < dark_below;
+        while (y0 > 40 && CC_SUM(8, y0 - 1) < dark_below && CC_SUM(247, y0 - 1) < dark_below) y0--;   /* (up its inside's margins to its top edge) */
+        if (r * 100 > b * 140 && CC_SUM(249, 100) * 100 > lp * 70 && dark >= 230 && y0 < 150 && y0 > 40) {
+            int y1 = 186;
+            while (y1 < 191 && CC_SUM(8, y1 + 1) < dark_below) y1++;
+            int tb[4] = { 7, y0, 242, y1 + 1 - y0 };
+            memcpy(g_cc_box[0], tb, sizeof tb);
+            g_cc_at[0][0] = tb[0]; g_cc_at[0][1] = tb[1];
+            g_cc_n = 1; g_cc_msg = 1;
+            if (!g_cc_step) g_cc_step = 8;
+            return;
+        }
         /* Patty's last question ("Add this character...?"): the game's text box
          * along the bottom and Yes / No at the right over the keyboard, greyed: those
          * two pop up alone (on No the keyboard comes back, and with it its pop-up) */
@@ -5343,8 +5416,13 @@ static void creation_update(int a_on_top) {
 #undef CC_L
         /* the text box as wide as its text (its longest line, in any language), Yes / No
          * just over its right end (their right edges in line), as close as their windows allow */
-        int tx = 120, ty = 140;                                   /* the text's right end and bottom */
-        for (int yy = 121; yy < 186; yy++)
+        int tx = 120, ty = 140, red = 0;                          /* the text's right end and bottom */
+        for (int yy = 160; yy < 186; yy++) for (int x = 8; x < 248; x++) {   /* (the frame it opens: the keys' hints still over it, L R / A / B: the A's red) */
+            uint32_t c = px[yy * 256 + x];
+            red += ((c >> 16) & 255) > 170 && ((c >> 8) & 255) < 100 && (c & 255) < 100;
+        }
+        g_cc_hints = red >= 4;
+        for (int yy = 121; yy < (g_cc_hints ? 160 : 186); yy++)
             for (int x = 248; x > 8; x--) {
                 if (CC_SUM(x, yy) * 100 > lp * 87) { if (x > tx) tx = x; if (yy > ty) ty = yy; break; }   /* (the text's light letters: 450 when bright) */
             }
@@ -5400,6 +5478,51 @@ static void creation_update(int a_on_top) {
 #undef CC_WIN
 #undef CC_SUM
 }
+/* creation_detect(), and while the creation is on screen (its title window there, no
+ * fade) a frame or a few where its windows aren't found (a message opening or closing
+ * over them): the last ones kept, never a frame of the DS screens between two of ours */
+static void creation_update(int a_on_top) {
+    static int n, step, msg, box[2][4], at[2][2]; static uint64_t seen;
+    static uint32_t keys[16][97]; static int keys_ok;              /* (the touch screen's Confirm / Back hints, last seen: x 150-246, rows 166-181) */
+    creation_detect(a_on_top);
+    g_cc_held = 0; g_cc_keys_put = 0;
+    do {                                                          /* (the creation found, or kept a few frames) */
+        if (g_cc_fade || !g_cc_title_ok) { seen = 0; break; }
+        if (g_cc_n && g_cc_step) {
+            n = g_cc_n; step = g_cc_step; msg = g_cc_msg; memcpy(box, g_cc_box, sizeof box); memcpy(at, g_cc_at, sizeof at);
+            seen = g_frame;
+            break;
+        }
+        uint16_t ma, mb; memcpy(&ma, &g_io[0x6C], 2); memcpy(&mb, &g_io[0x106C], 2);
+        int fading = ((ma >> 14) && (ma & 31)) || ((mb >> 14) && (mb & 31));
+        if (seen && g_frame - seen <= 20 && !fading) {
+            g_cc_n = n; g_cc_step = step; g_cc_msg = msg; memcpy(g_cc_box, box, sizeof box); memcpy(g_cc_at, at, sizeof at);
+            g_cc_held = 1;
+        }
+    } while (0);
+    {   /* the game's message over the hints: its Confirm drawn as without it (creation_pieces(),
+         * the same pieces): the hints last seen put back where the box hides them, this frame */
+        uint32_t* px = g_engine_out[a_on_top ? 1 : 0];
+        if (g_cc_n && g_cc_step >= 1 && g_cc_step <= 8 && !g_cc_msg && !g_cc_held) {
+            int lit = 0;
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 97; x++) {
+                uint32_t c = px[(166 + y) * 256 + 150 + x];
+                keys[y][x] = c; lit += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) > 450;
+            }
+            keys_ok = lit >= 20;
+        } else if (g_cc_msg && keys_ok && g_cc_box[0][1] < 160) {    /* (not over the message's own words: a long one down there, no Confirm) */
+            int words = 0, eng = a_on_top ? 1 : 0;
+            for (int y = 162; y < 184 && y < 192; y++) for (int x = 146; x < 250; x++) { uint32_t c = px[y * 256 + x]; words += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) > 450; }
+            const HdGlyph* gl = NULL; int ng = g_hdtext_on ? hdtext_glyphs(eng, &gl) : 0;
+            for (int i = 0; i < ng; i++) words += gl[i].y + 13 >= 162 && gl[i].y < 184 && gl[i].x + gl[i].w >= 146 && gl[i].x < 250;
+            if (!words) {
+                for (int y = 0; y < 16; y++) memcpy(&px[(166 + y) * 256 + 150], keys[y], sizeof keys[y]);
+                g_cc_keys_put = 1;
+            }
+        }
+        if (!g_cc_title_ok) keys_ok = 0;
+    }
+}
 
 /* Modern > Type the name with the keyboard: while the name's keyboard pops
  * up (creation_update: the name, then the keyboard), each letter typed on
@@ -5408,7 +5531,7 @@ static void creation_update(int a_on_top) {
  * in touch screen pixels: the letters (a..z, or A..Z after Shift (one letter)
  * or Caps (until pressed again)), the accents (A with an accent) and the signs
  * (@). Which one shows is read from the picture before each press. */
-static int name_typing_active(void) { return g_name_typing && g_cc_n == 2 && g_cc_box[1][3] > 80; }
+static int name_typing_active(void) { return g_name_typing && g_cc_n == 2 && g_cc_box[1][3] > 80 && !g_cc_msg && !g_cc_held; }
 typedef struct { int page, upper, x, y; } TypeKey;               /* page 0 the letters, 1 the accents, 2 the signs; upper: 1 needs A..Z, 0 a..z, -1 either */
 static int type_key_for(uint32_t c, TypeKey* k) {
     static const uint32_t row0[] = { '1','2','3','4','5','6','7','8','9','0','-','=' };
@@ -5437,6 +5560,15 @@ static int type_key_for(uint32_t c, TypeKey* k) {
     return 0;
 }
 static void type_tap(int x, int y) { g_tap_x = x; g_tap_y = y; g_tap_frames = 4; }
+/* a click on the refusal's window or its Confirm key (however short): the game's message touched, as A
+ * (a tap held 4 frames: not lost between two frames on a slow machine) */
+static void cc_msg_click(SDL_Window* win, float wx, float wy) {
+    if (!g_gl || !g_cc_msg || win != g_win) return;
+    GlPresent v; int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
+    canvas_layout_for(&v, ww, wh, 0);
+    float lx = (wx + 0.5f - v.ox) / v.sc, ly = (wy + 0.5f - v.oy) / v.sc;
+    if (cc_msg_hit(lx, ly) && g_tap_frames == 0) type_tap(128, g_cc_box[0][1] + g_cc_box[0][3] / 2);
+}
 static void name_typing_step(int a_on_top) {
     if (!name_typing_active()) { g_type_n = 0; g_tap_tries = 0; return; }
     if (!g_type_n || g_tap_frames || g_tap_wait) return;
@@ -9901,7 +10033,9 @@ static void handle_events(void) {
             SDL_Scancode k = e.key.scancode;
             if (g_cap_action >= 0) { capture_key(k, e.key.mod); break; }   /* Game > Controls: the new key */
             int in2 = g_win2 && e.key.windowID == SDL_GetWindowID(g_win2);   /* typed in the second window */
+            if ((g_cc_msg || g_cc_held) && (int)k < SDL_SCANCODE_COUNT && !key_from_pad(e.key.timestamp)) g_key_latch[k] = 2;
             if (name_typing_active() && text_key(k) && !(e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI))) {   /* the name's keyboard (letters: SDL_EVENT_TEXT_INPUT) */
+                if (!g_type_armed || key_from_pad(e.key.timestamp)) break;   /* (a key Steam sends with a controller button: not typed) */
                 if (k == SDL_SCANCODE_BACKSPACE) name_typed('\b');
                 else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) name_typed('\n');
                 break;
@@ -9919,7 +10053,7 @@ static void handle_events(void) {
             break;
         }
         case SDL_EVENT_TEXT_INPUT:
-            if (name_typing_active())                         /* UTF-8 -> the letters, one by one */
+            if (name_typing_active() && g_type_armed && !key_from_pad(e.text.timestamp))                         /* UTF-8 -> the letters, one by one */
                 for (const unsigned char* t = (const unsigned char*)e.text.text; *t; ) {
                     uint32_t c = *t++; int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
                     if (more) c &= 0x3F >> more;
@@ -9939,6 +10073,7 @@ static void handle_events(void) {
                 capture_pad(e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? CTL_PAD_LT : CTL_PAD_RT);
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 1) cc_msg_click(SDL_GetWindowFromID(e.button.windowID), e.button.x, e.button.y);
             /* fullscreen: a double click outside the touch screen (the top screen, the
              * console, the edges) goes back to the window; on the touch screen
              * clicks are the stylus */
@@ -10005,7 +10140,17 @@ void frontend_frame(void) {
             memcpy(kc, ks, sizeof kc);
             for (int i = 0; i < SDL_SCANCODE_COUNT; i++) if (text_key((SDL_Scancode)i)) kc[i] = 0;
             g_fe_keys = key_bits(kc) | pad_bits();
-        } else g_fe_keys = key_bits(ks) | pad_bits();
+        } else {
+            static bool kl[SDL_SCANCODE_COUNT]; int any = 0;
+            for (int i = 0; i < SDL_SCANCODE_COUNT; i++) if (g_key_latch[i]) { if (!any) memcpy(kl, ks, sizeof kl); any = 1; kl[i] = 1; g_key_latch[i]--; }
+            g_fe_keys = key_bits(any ? kl : ks) | pad_bits();
+        }
+        if (!name_typing_active()) g_type_armed = 0;              /* (its keyboard back: typing once no key that types is held) */
+        else if (!g_type_armed) {
+            int held = 0;
+            for (int i = 0; i < SDL_SCANCODE_COUNT && !held; i++) held = ks[i] && text_key((SDL_Scancode)i);
+            g_type_armed = !held;
+        }
         equip_triggers();
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
         g_fast = controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad) || always_fast || g_turbo || (g_farm_on && g_farm_fast) || bootskip_active();
