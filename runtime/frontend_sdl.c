@@ -7248,7 +7248,7 @@ static int voc_screen(void) {                                     /* the parchme
     if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs)) return 0;
     static int last; static uint64_t seen;
     for (int e = 0; e < 2; e++) if (voc_parchment(e) && voc_list(!e)) { last = e + 1; seen = g_frame; return last; }
-    if (last && g_frame - seen <= 8 && (voc_parchment(last - 1) || voc_list(2 - last))) return last;   /* (the game redrawing one of them: a frame or two, the page kept) */
+    if (last && g_frame - seen <= 8 && voc_list(2 - last)) return last;   /* (the parchment redrawn a frame or two: the page kept; the list gone: the abbot's question, voc_card_screen()) */
     return 0;
 }
 /* a job by its name, in the five languages (the start of its name; -1: not known) */
@@ -7270,6 +7270,7 @@ static void voc_trim(char* s) {
 /* the list as the game shows it now (row by row), merged into the whole one gathered */
 static int voc_read(int ea, int* sel) {
     char nm[12][48]; int lv[12], n = 0, hx = -1, hy = -1;
+    *sel = -1;                                                    /* (none: the list not up) */
     if (!voc_list(ea)) return 0;
     const int y0 = g_vl_t + 2, rows = g_vl_rows;
     for (int r = 0; r < rows; r++) for (int c = 0; c < 2; c++) {
@@ -7293,8 +7294,11 @@ static int voc_read(int ea, int* sel) {
     for (int i = 0; i < g_voc_n && o < 0; i++) if (!strcmp(g_voc[i].name, nm[0])) o = i;
     if (o < 0) {                                                   /* (scrolled up past its start: the shown ones before it) */
         int k = -1; for (int j = 1; j < n && k < 0; j++) if (g_voc_n && !strcmp(nm[j], g_voc[0].name)) k = j;
-        if (k > 0 && g_voc_n + k <= VOC_MAX) { memmove(&g_voc[k], &g_voc[0], g_voc_n * sizeof g_voc[0]); g_voc_n += k; o = 0; }
-        else { g_voc_n = 0; o = 0; }
+        if (k > 0 && g_voc_n + k <= VOC_MAX) {                    /* (the new first ones: no description, no stats yet, not the moved ones') */
+            memmove(&g_voc[k], &g_voc[0], g_voc_n * sizeof g_voc[0]); g_voc_n += k; o = 0;
+            for (int i = 0; i < k; i++) { g_voc[i].desc[0] = 0; for (int q = 0; q < 9; q++) g_voc[i].st[q] = -1; }
+        }
+        else { memset(g_voc, 0, sizeof g_voc); g_voc_n = 0; o = 0; }
     }
     for (int j = 0; j < n && o + j < VOC_MAX; j++) {
         snprintf(g_voc[o + j].name, sizeof g_voc[0].name, "%s", nm[j]); g_voc[o + j].lv = lv[j]; g_voc[o + j].id = voc_job(nm[j]);
@@ -7312,7 +7316,7 @@ static int voc_who(char* name, size_t cap, int* job, int* jlv) {
         if (g_main_ram[rec] < 0x20 || voc >= 13) continue;
         int m = 0, bad = 0;
         for (int i = 0; i < g_voc_n; i++) {
-            if (g_voc[i].id < 1) continue;
+            if (g_voc[i].id < 1 || !g_voc[i].lv) continue;            /* (its level not read again yet: not counted) */
             uint16_t l; memcpy(&l, &g_main_ram[rec + 0x130 + 2 * g_voc[i].id], 2);
             if (l == g_voc[i].lv) m++; else bad++;
         }
@@ -7426,6 +7430,7 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
     const int eb = e, ea = !e;                                    /* (the parchment's engine; the list's) */
     static int sel_kept = -1;
     if (g_frame - g_voc_at > 60) g_voc_n = 0, sel_kept = -1, memset(g_voc, 0, sizeof g_voc);   /* (a new visit: the list gathered afresh) */
+    else if (g_frame - g_voc_at > 8) for (int i = 0; i < VOC_MAX; i++) { g_voc[i].lv = 0; for (int q = 0; q < 9; q++) g_voc[i].st[q] = -1; }   /* (back soon, maybe for another of the party: their levels, stats read again) */
     int sel; voc_read(ea, &sel);
     if (sel >= 0) sel_kept = sel; else sel = sel_kept;
     g_voc_sel = sel;
@@ -7440,8 +7445,12 @@ static int voc_page(GlPresent* v, int ww, int wh, int e) {
     {   static char prev[600]; static int same; char d[600];      /* (the description the same two frames on with this job shown: its) */
         snprintf(d, sizeof d, "%s", desc); for (char* q = d; *q; q++) if (*q == '\n') *q = ' ';
         static int psel = -2, ssame;                              /* (and the hand on it 10 frames: the parchment redrawn after the hand moved, not the last job's) */
-        same = d[0] && !strcmp(d, prev) ? same + 1 : 0; snprintf(prev, sizeof prev, "%s", d);
-        ssame = sel == psel ? ssame + 1 : 0; psel = sel;
+        static uint64_t cf;                                       /* (counted once a frame: the page is laid out more than once a frame) */
+        if (g_frame != cf) {
+            cf = g_frame;
+            same = d[0] && !strcmp(d, prev) ? same + 1 : 0; snprintf(prev, sizeof prev, "%s", d);
+            ssame = sel == psel ? ssame + 1 : 0; psel = sel;
+        }
         if (same >= 2 && ssame >= 10 && sel >= 0 && sel < g_voc_n && g_voc_goto < 0) {
             for (int i = 0; i < g_voc_n; i++) if (i != sel && !strcmp(g_voc[i].desc, d)) g_voc[i].desc[0] = 0;   /* (one description, one job) */
             snprintf(g_voc[sel].desc, sizeof g_voc[sel].desc, "%s", d); stable = 1;
@@ -7522,7 +7531,7 @@ static int voc_keys(uint16_t* keys) {
     enum { K_A = 1, K_RIGHT = 1 << 4, K_LEFT = 1 << 5, K_UP = 1 << 6, K_DOWN = 1 << 7, DIRS = K_RIGHT | K_LEFT | K_UP | K_DOWN };
     static uint16_t was, key; static int target = -1, step, rep, steps, a_for, a_then;
     uint16_t now = *keys, pr = now & ~was; was = now;
-    if (g_frame - g_voc_at > 2 || g_voc_sel < 0 || !g_voc_n) { target = -1; step = 0; a_for = a_then = 0; g_voc_click = -1; g_voc_goto = -1; return 0; }
+    if (g_frame - g_voc_at > 2 || g_voc_sel < 0 || !g_voc_n || voc_card_screen()) { target = -1; step = 0; a_for = a_then = 0; g_voc_click = -1; g_voc_goto = -1; return 0; }
     const int sel = g_voc_sel;
     int dir = 0;
     if (pr & K_DOWN) dir = 1; else if (pr & K_UP) dir = -1;
@@ -7568,8 +7577,10 @@ static int voc_mouse(int mx, int my, int press) {
  * still up without the list. Its card alone at the top, compact, over the field as it is (the
  * parchment not cut by pop_update()). The engine + 1 of the parchment; 0: not this. */
 static int voc_card_screen(void) {
-    if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs) || !g_voc_n) return 0;   /* (as long as the abbot asks: no time limit) */
-    for (int e = 0; e < 2; e++) if (voc_parchment(e) && !voc_list(!e)) return e + 1;
+    static uint64_t seen;
+    if (g_winstyle != 2 || g_classic || !(g_hdtext_on || g_hdtext_obs) || !g_voc_n) return 0;
+    if (g_frame - g_voc_at > 8 && g_frame - seen > 8) return 0;   /* (right after our page, then as long as the abbot asks: not any parchment-like screen later on) */
+    for (int e = 0; e < 2; e++) if (voc_parchment(e) && !voc_list(!e)) { seen = g_frame; return e + 1; }
     return 0;
 }
 static void voc_letters(const char* s, char* o, size_t cap) {   /* (a text's letters alone, lower case: compared whatever its spaces, its line breaks) */
